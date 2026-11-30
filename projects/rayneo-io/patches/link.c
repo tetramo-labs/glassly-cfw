@@ -258,6 +258,10 @@ void cfw_control(customCfwContext *ctx, uint8_t ctrl, uint8_t arg) {
     case CTRL_COMPASS:
         cfw_compass_control(ctx, arg);
         break;
+    case CTRL_IMU:
+        cfw_imu_control(ctx, arg);
+        cfw_send_diag(ctx);
+        break;
     case CTRL_DISPLAY_PROBE:
         cfw_display_probe(ctx, arg);
         break;

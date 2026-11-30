@@ -88,15 +88,9 @@ static uint32_t cp_atan2_deci(int32_t y, int32_t x) {
 #define CP_SPAN_MIN    1500          /* 15 uT: an axis counts for accuracy past this */
 #define CP_SPAN_GOOD   3000          /* 30 uT */
 
-void cfw_compass_cb(uint32_t ts_lo, uint32_t ts_hi, uint32_t unused,
-                    uint32_t fax, uint32_t fay, uint32_t faz, uint32_t fgx, uint32_t fgy, uint32_t fgz,
-                    uint32_t fmx, uint32_t fmy, uint32_t fmz) {
-    (void)ts_lo; (void)ts_hi; (void)unused;
-    customCfwContext *ctx = cfw_ctx_peek();
-    if (!ctx || !ctx->compass_mode) return;
-    int32_t a[3] = { cp_f2i(fax, CP_ACCEL_SCALE), cp_f2i(fay, CP_ACCEL_SCALE), cp_f2i(faz, CP_ACCEL_SCALE) };
-    int32_t g[3] = { cp_f2i(fgx, CP_GYRO_SCALE), cp_f2i(fgy, CP_GYRO_SCALE), cp_f2i(fgz, CP_GYRO_SCALE) };
-    int32_t m[3] = { cp_f2i(fmx, CP_MAG_SCALE), cp_f2i(fmy, CP_MAG_SCALE), cp_f2i(fmz, CP_MAG_SCALE) };
+void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int32_t g[3], const int32_t m_in[3]) {
+    int32_t a[3] = { a_in[0], a_in[1], a_in[2] };
+    int32_t m[3] = { m_in[0], m_in[1], m_in[2] };
     int32_t m0[3] = { m[0], m[1], m[2] };
     /* hard iron: midpoint of the range seen since the stream started, but
      * only once an axis has swept enough of it. Before that the midpoint is
@@ -174,25 +168,24 @@ void cfw_compass_control(customCfwContext *ctx, uint8_t arg) {
     uint8_t mode = arg & 3u;
     ctx->compass_axes = arg & 0xf0u;
     if (!mode) {
-        if (ctx->compass_started) { fw_sensor_stop_sync_imu_mag(); ctx->compass_started = 0; }
-        ctx->compass_mode = 0;
+        cfw_compass_stop(ctx);
         return;
     }
-    ctx->compass_mode = mode;
-    if (!ctx->compass_started) {
+    if (!ctx->compass_mode) {
         ctx->compass_span_valid = 0;
         ctx->compass_seq = ctx->compass_sent_seq = 0;
         ctx->compass_last_heading = 0xffffu;
-        fw_sensor_register_sync_imu_mag(cfw_compass_cb);
-        int rc = fw_sensor_start_sync_imu_mag();
-        ctx->compass_started = rc == 0;
-        ctx->compass_rc = (int8_t)rc;
     }
+    ctx->compass_mode = mode;
+    cfw_sensor_acquire(ctx, SENSOR_COMPASS);
+    ctx->compass_started = ctx->sensor_started;
+    ctx->compass_rc = ctx->sensor_rc;
 }
 
 void cfw_compass_stop(customCfwContext *ctx) {
-    if (ctx->compass_started) { fw_sensor_stop_sync_imu_mag(); ctx->compass_started = 0; }
     ctx->compass_mode = 0;
+    ctx->compass_started = 0;
+    cfw_sensor_release(ctx, SENSOR_COMPASS);
 }
 
 /* Page timer: report a moved heading, and the raw record in raw mode. */

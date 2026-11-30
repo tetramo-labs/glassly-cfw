@@ -2,15 +2,21 @@
  * Hook the dispatch, BEFORE the stock handler's re-pairing early return. */
 #include "cfw.h"
 
+int cfw_head_emit(customCfwContext *ctx, uint8_t state, uint8_t source) {
+    if (state == ctx->head_state) return 0;
+    if (!cfw_gesture(ctx, state == HEAD_UP ? GEST_HEAD_UP : GEST_HEAD_DOWN, source)) return 0;
+    ctx->head_state = state;
+    return 1;
+}
+
 void cfw_head_hook(void *handler, const TIONativeMessage *message) {
     customCfwContext *ctx = cfw_ctx_peek();
     uint32_t direction = message ? message->reserved : 0u;
     if (ctx && ctx->queried && message && message->id == 0x1du &&
-        (direction == 1u || direction == 2u)) {
+        (direction == HEAD_DOWN || direction == HEAD_UP)) {
         ctx->head_events++;
         ctx->head_direction = (uint8_t)direction;
-        /* Source 2 is the head detector, not the button (1) or wheel (0). */
-        cfw_gesture(ctx, direction == 2u ? GEST_HEAD_UP : GEST_HEAD_DOWN, 2);
+        cfw_head_emit(ctx, (uint8_t)direction, HEAD_SRC_STOCK);
         /* Do not depend on the sleeping page timer or stock wake processing. */
         cfw_uplink_flush(ctx);
     }
@@ -18,9 +24,21 @@ void cfw_head_hook(void *handler, const TIONativeMessage *message) {
     fw_handle_head(handler, message);
 }
 
+void cfw_head_tick(customCfwContext *ctx) {
+    uint8_t pending = ctx->head_pending;
+    if (!pending) return;
+    ctx->head_pending = 0;
+    if (!cfw_head_emit(ctx, pending, HEAD_SRC_CFW) || pending != HEAD_UP) return;
+    if (fw_display_is_screen_on() || fw_focus_mode()) return;
+    void *monitor = fw_sysstate_monitor();
+    if (monitor) fw_headup_screen_on(monitor);
+}
+
 void cfw_head_angle(customCfwContext *ctx, uint8_t angle) {
     if (angle > 90u) angle = 90u;
     ctx->head_angle = angle;
+    ctx->head_armed = 1;
+    cfw_sensor_acquire(ctx, SENSOR_HEAD);
     ctx->head_config_status = 2;
     void *monitor = fw_sysstate_monitor();
     if (!monitor) return;

@@ -7,7 +7,12 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/15`** (host-tested and built; v15 has not been flashed or hardware-validated).
+**Revision: `GLASSLYCFW-IO/16`** (host-tested and built; v16 has not been flashed or hardware-validated).
+
+Revision 16 detects head up/down from the accelerometer, since the stock
+detector's events never reached the relay on hardware, wakes the screen on a
+head-up, and streams accelerometer and gyro samples to the phone. See
+[v16 changes and validation](docs/V16.md).
 
 Revision 15 draws cached-font text from its font, decodes images straight into
 the canvas, ends the session when the phone link goes down, clips inline text

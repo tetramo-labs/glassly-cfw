@@ -177,6 +177,7 @@ static void cfw_page_link_check(customCfwContext *ctx) {
     ctx->wake_takeover = 0;
     ctx->page_by_takeover = 0;
     cfw_compass_stop(ctx);
+    cfw_imu_link_lost(ctx);
     ctx->uplink_head = ctx->uplink_tail;       /* replies of the lost connection */
 }
 
@@ -209,7 +210,9 @@ static void cfw_page_service(customCfwContext *ctx) {
 void cfw_page_tick(customCfwContext *ctx) {
     cfw_page_link_check(ctx);
     if (ctx->wake_pending) { ctx->wake_pending = 0; cfw_page_wake(ctx); }
+    cfw_head_tick(ctx);
     cfw_compass_tick(ctx);
+    cfw_imu_tick(ctx);
     cfw_uplink_flush(ctx);
     if (ctx->page_open) cfw_page_service(ctx);
     cfw_uplink_flush(ctx);   /* gestures, SETTLED and lease replies of this tick */

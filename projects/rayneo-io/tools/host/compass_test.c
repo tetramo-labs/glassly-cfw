@@ -15,10 +15,10 @@
 static customCfwContext g_ctx;
 customCfwContext *cfw_ctx_peek(void) { return &g_ctx; }
 int cfw_uplink_push(customCfwContext *ctx, const uint8_t *data, uint8_t len) { (void)ctx; (void)data; (void)len; return 1; }
+void cfw_sensor_acquire(customCfwContext *ctx, uint8_t user) { ctx->sensor_users |= user; ctx->sensor_started = 1; }
+void cfw_sensor_release(customCfwContext *ctx, uint8_t user) { ctx->sensor_users &= (uint8_t)~user; }
 
 #include "compass.c"
-
-static uint32_t fbits(double v) { float f = (float)v; uint32_t b; memcpy(&b, &f, 4); return b; }
 
 int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "atan2")) {
@@ -41,11 +41,9 @@ int main(int argc, char **argv) {
     while (fgets(line, sizeof line, stdin)) {
         char *p = strstr(line, "compass raw a=(");
         if (!p) continue;
-        int a[3], g[3], m[3];
+        int32_t a[3], g[3], m[3];
         if (sscanf(p, "compass raw a=(%d,%d,%d)/1000 g=(%d,%d,%d)/100 m=(%d,%d,%d)/100", &a[0], &a[1], &a[2], &g[0], &g[1], &g[2], &m[0], &m[1], &m[2]) != 9) continue;
-        cfw_compass_cb(0, 0, 0, fbits(a[0] / 1000.0), fbits(a[1] / 1000.0), fbits(a[2] / 1000.0),
-                       fbits(g[0] / 100.0), fbits(g[1] / 100.0), fbits(g[2] / 100.0),
-                       fbits(m[0] / 100.0), fbits(m[1] / 100.0), fbits(m[2] / 100.0));
+        cfw_compass_sample(&g_ctx, a, g, m);
         printf("%.12s heading %5.1f accuracy %u  g=(%d,%d,%d)\n", line, g_ctx.compass_heading / 10.0, g_ctx.compass_accuracy, g[0], g[1], g[2]);
         n++;
     }

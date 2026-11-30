@@ -10,7 +10,7 @@ iO and for the Even Realities G2 CFW. Panel is 540×180, single display, 1-bit
 ```
 AA55 frame  (phone BLE transport)  -> payload after the business byte
   packets          [opt u8][stream u8][chunk]  (3.1)   opt: 0x01 LENS, 0x80 RESET, 0x40 END, 0x10 CONTROL
-    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on]; revision 5 tooling)
+    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 7 HEAD_ANGLE(arg = degrees) 8 IMU(arg: 1 start, 0 stop; revision 16) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on]; revision 5 tooling)
     record stream  [flags][len u16 LE][crc u16 LE][body]   (3.3 L1)
       flags: bits 0-1 lens targets (0x01 left, 0x02 right, 0x03 both; revision 5 keeps a scene per lens, before only 0x01), 0x04 COMPRESSED (zlib SYNC_FLUSH, body ends 00 00 FF FF), 0x08 RESET_CONTEXT
       crc = CRC-16/CCITT-FALSE(poly 0x1021, init 0xFFFF) of the DECODED message
@@ -94,11 +94,13 @@ ACK   [01][stream][ordinal u16][lens=1][size u16][crc u16]
 NACK  [03][stream][ordinal u16][lens][size u16][crc u16]
 REPLY [05][stream][ordinal u16][lens][mode][request u16][status u8][epoch u16][revision u32]   (before the ACK)
 GESTURE [07][eventType u8][source u8][tick u32 LE]
-IDENT [11][ver u8][w u16 LE][h u16 LE][maxChunk u16 LE][storeKiB u16 LE][revision u16 LE][flags u8]"GLASSLYCFW-IO/15"[00][lineHeight u8]   (w,h = 540x220 since revision 5; flags bit 3 = stereo: two lens scenes, bit 4 = raster family, bit 5 = remote mic stream, bit 6 = head gestures + angle control; the NUL and the builtin font's line pitch in px follow the name since revision 8)
+IDENT [11][ver u8][w u16 LE][h u16 LE][maxChunk u16 LE][storeKiB u16 LE][revision u16 LE][flags u8]"GLASSLYCFW-IO/16"[00][lineHeight u8]   (w,h = 540x220 since revision 5; flags bit 3 = stereo: two lens scenes, bit 4 = raster family, bit 5 = remote mic stream, bit 6 = head gestures + angle control, bit 7 = head detection from the accelerometer + IMU stream; the NUL and the builtin font's line pitch in px follow the name since revision 8)
 PAGE  [13][state u8][reason u8]
 DIAG  [15][source u8][entry u32][ctx u32][uiModule u8][regRc i8][sendRc i8][timer u32][tick u32][arena u32][free u32][largest u32][inuse u32][storeKiB u16]   (the heap fields since revision 10: mallinfo of the stock heap; storeKiB = the store the heap granted)
        [sceneRenders u32][sceneCopies u32][sceneLastMs u16][sceneMaxMs u16] (revision 11; appended at byte 39)
        [headEvents u32][headDirection u8][headAngle u8][headConfig u8] (revision 13; appended at byte 51)
+       [headPitch i16 deci-degrees][cfwHeadEvents u16][sensors u8][sensorRc i8] (revision 16; appended at byte 58)
+IMU   [1f][count u8][period ms u8][tick u32 LE][count x (ax ay az i16 milli-g, gx gy gz i16 deci-degrees/s)]   (revision 16, oldest first, count <= 8)
 ANCS  [17][seq u8][total u16 LE][offset u16 LE][json chunk]   (iOS notification relay, ancs.c)
 DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8]   (display probe, disp.c; tooling only, the phone ignores it)
 ```
@@ -110,8 +112,8 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   frame's left and right SHOWs into one stream (ordinals 0 and 1) so both
   lenses apply them in the same handler call; each lens acks and replies to
   the record addressed to it.
-* IDENT: `ver=15`, `w=540`, `h=220`, `maxChunk=240`, `storeKiB` = 64..256 (revision 10 takes the largest of 256/192/128/96/64 KiB the heap grants; before it was a fixed 64), `revision=15`,
-  `flags = 0x7F` normally. Flag bits: **bit0** = zlib COMPRESSED records
+* IDENT: `ver=16`, `w=540`, `h=220`, `maxChunk=240`, `storeKiB` = 64..256 (revision 10 takes the largest of 256/192/128/96/64 KiB the heap grants; before it was a fixed 64), `revision=16`,
+  `flags = 0xFF` normally. Flag bits: **bit0** = zlib COMPRESSED records
   accepted (the stock inflater is used); **bit1** = raw packets accepted on
   business 0xF0; **bit2** = the heap context existed when IDENT was built
   (diagnostic; the phone only logs it); **bit3** = stereo (a scene per lens);
@@ -123,6 +125,7 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   takes the recorder. Stock firmware answers type 58 with "open rejected"
   (its gate is a `return 0` stub) and only streams inside a wake session.
 * IDENT **bit6** = real head up/down events and HEAD_ANGLE control (revision 12).
+* IDENT **bit7** = the CFW's own head detector and the IMU stream (revision 16).
 * DIAG is a diagnostics reply the phone logs. `source` 1 = sent directly from
   the RNLink RX callback (right after IDENT), 2 = queued from the LVGL message
   handler (proves the thread hop). `entry` is the module's RNLink registry
@@ -185,7 +188,8 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   x1000, gyro x100, mag x100) every 100 ms in raw mode, for calibration.
 * GESTURE `eventType`: 0 single_tap, 1 swipe_up, 2 swipe_down, 3 double_tap,
   11 tap_then_hold, 12 head_up, 15 head_down; `source` 0 touchpad/crown,
-  1 button, 2 head detector. Head events (revision 12, IDENT bit 6) are relayed
+  1 button, 2 stock head detector, 3 the CFW's head detector (revision 16).
+  Both head sources share one up/down state, so a transition is sent once. Head events (revision 12, IDENT bit 6) are relayed
   after QUERY even with the page closed; the stock handler still runs.
 * HEAD_ANGLE control `[10][stream][07][degrees]` (revision 12, IDENT bit 6):
   enables the stock head detector and applies the threshold, clamped to 0..90.
@@ -195,6 +199,26 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   3 threshold write failed, 4 enable write failed. Head-event counts include
   valid detector messages dropped by the uplink reserve. The relay now precedes
   the stock re-pairing gate; the original handler still runs.
+  Since revision 16 the control also arms the CFW's head detector at the same
+  angle; it stays armed until the phone link goes down.
+* Head detector (revision 16, imu.c): pitch is the forward axis's elevation
+  from the low-passed accelerometer of the synchronized IMU stream, less the
+  26° mount tilt measured on 2026-10-10. Up at `angle` or more for 150 ms,
+  down at `angle - 10°` or less for 250 ms; samples more than 25% off gravity
+  are ignored. The first reading sets the state without an event. A head_up
+  with the screen off and DND off calls the stock
+  `SysStateMonitor::headupScreenOn`, which also needs the stock head-wake
+  preference the angle control sets.
+* IMU control `[10][stream][08][1|0]` (revision 16, IDENT bit 7) starts or
+  stops IMU replies and sends a DIAG. Samples are kept every 40 ms and sent
+  in batches of 4 to 8 (at least every 120 ms) while 4 uplink slots are free.
+  Accelerometer readings are scaled to milli-g whichever unit the hub reports;
+  gyro is reported as deci-degrees/s assuming the hub reports rad/s. The
+  stream stops on link loss. One sensor-hub stream serves the compass, the
+  head detector and the IMU replies; it stops when none of them needs it.
+  DIAG `sensors` is that set (1 compass, 2 head, 4 IMU), `sensorRc` the last
+  start result, `headPitch` the current pitch and `cfwHeadEvents` the
+  detector's transitions.
 * PAGE `state` 1 open/0 closed; `reason` 0 ok, 1 launcher busy, 2 not paired (no longer sent),
   3 lease expired, 4 user backed out, 5 phone link lost (revision 15; never reaches the phone: the
   uplink queue of the lost connection is dropped).

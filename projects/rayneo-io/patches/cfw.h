@@ -92,6 +92,13 @@ static inline int fw_pref_write(uint32_t key, int32_t value) {
 static inline void fw_apply_wakeup(void *monitor) {
     FW(void (*)(void *), FWA_sysstate_apply_wakeup)(monitor);
 }
+static inline void fw_headup_screen_on(void *monitor) {
+    FW(void (*)(void *), FWA_sysstate_headup_screen_on)(monitor);
+}
+static inline int fw_focus_mode(void) {
+    void *fm = FW(void *(*)(void), FWA_focus_mode_instance)();
+    return fm ? FW(int (*)(void *), FWA_focus_mode_enabled)(fm) == 1 : 0;
+}
 static inline int fw_wheel_register(void *monitor, void *fn, void *user) {
     return FW(int (*)(void *, void *, void *), FWA_input_register_wheel)(monitor, fn, user);
 }
@@ -210,9 +217,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 15u
-#define REV_TEXT  "15"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/15"
+#define REV_MAJOR 16u
+#define REV_TEXT  "16"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/16"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */
@@ -228,7 +235,8 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define IDENT_FLAG_RASTER   0x10u  /* the direct-framebuffer family (modes 3/6/8/9/11/15/19/20/36, raster.c; revision 7) */
 #define IDENT_FLAG_MIC      0x20u  /* the assistant's remote audio stream is allowed: business 13 type 58 {"rc":1|2} opens/closes it, Opus frames arrive as type 59 (revision 10) */
 #define IDENT_FLAG_HEAD     0x40u  /* real head events + angle control (revision 12) */
-#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_MIC | IDENT_FLAG_HEAD)
+#define IDENT_FLAG_IMU      0x80u
+#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_MIC | IDENT_FLAG_HEAD | IDENT_FLAG_IMU)
 #define RAW_MAX_BYTES 4096u        /* one frame payload: [opt][stream][chunk <= MAX_CHUNK] */
 #define CFW_STORE_MAX_BYTES (STORE_KIB_MAX * 1024u)
 
@@ -244,7 +252,8 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CTRL_KEEPALIVE  4u
 #define CTRL_DISPLAY_PROBE 5u   /* [0x10][stream][5][mode]: disp.c, revision 5 probe */
 #define CTRL_COMPASS    6u      /* [0x10][stream][6][arg]: compass.c (bits 0-1 mode, 4-5 forward axis, 6 negate, 7 mirror) */
-#define CTRL_HEAD_ANGLE 7u      /* [0x10][stream][7][degrees 0..90]: enable and configure stock head detector */
+#define CTRL_HEAD_ANGLE 7u      /* [0x10][stream][7][degrees 0..90]: arm the head detector (imu.c) and configure the stock one */
+#define CTRL_IMU        8u
 /* display probe modes */
 #define DISP_REPORT       0u
 #define DISP_FB_PATTERN   1u
@@ -379,6 +388,7 @@ typedef struct {
 #define RPL_DISP    0x19u          /* display probe report (disp.c) */
 #define RPL_COMPASS 0x1bu          /* [heading u16 deci-degrees][accuracy u8] on change (compass.c) */
 #define RPL_COMPASS_RAW 0x1du      /* [ax ay az gx gy gz mx my mz i16][heading u16][accuracy] (raw mode) */
+#define RPL_IMU     0x1fu
 #define DIAG_SRC_RX 1u             /* sent from the RNLink RX callback */
 #define DIAG_SRC_UI 2u             /* queued from the LVGL message handler */
 /* REPLY status */
@@ -407,6 +417,14 @@ typedef struct {
 #define GEST_TAP_HOLD 11u
 #define GEST_HEAD_UP 12u
 #define GEST_HEAD_DOWN 15u
+#define HEAD_SRC_STOCK 2u
+#define HEAD_SRC_CFW 3u
+#define HEAD_DOWN 1u
+#define HEAD_UP 2u
+#define SENSOR_COMPASS 1u
+#define SENSOR_HEAD 2u
+#define SENSOR_IMU 4u
+#define IMU_RING 16u
 /* PAGE reason codes */
 #define PAGE_OK 0u
 #define PAGE_BUSY 1u
@@ -643,6 +661,25 @@ typedef struct {
     int32_t compass_min[3], compass_max[3];
     int32_t compass_avg_m[3], compass_avg_a[3];
     volatile int16_t compass_raw[9];
+
+    uint8_t sensor_users;
+    uint8_t sensor_started;
+    int8_t sensor_rc;
+    uint8_t head_armed;
+    uint8_t head_state;
+    uint8_t head_detect;
+    uint8_t head_candidate;
+    volatile uint8_t head_pending;
+    volatile int16_t head_pitch;
+    uint16_t head_cfw_events;
+    uint8_t head_avg_valid;
+    uint32_t head_since;
+    int32_t head_avg[3];
+    int32_t head_gravity;
+    volatile uint8_t imu_w, imu_r;
+    uint32_t imu_kept_tick, imu_sent_tick;
+    int16_t imu_ring[IMU_RING][6];
+    uint32_t imu_tick[IMU_RING];
     /* diagnostics */
     uint16_t nack_count;
     uint8_t last_nack;
@@ -681,7 +718,9 @@ void cfw_input_wheel_listen(customCfwContext *ctx, int on);
 void cfw_input_btn_listen(customCfwContext *ctx);
 void cfw_input_poll(customCfwContext *ctx);
 void cfw_head_angle(customCfwContext *ctx, uint8_t angle);
-void cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source);
+int cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source);
+int cfw_head_emit(customCfwContext *ctx, uint8_t state, uint8_t source);
+void cfw_head_tick(customCfwContext *ctx);
 
 /* ident.c */
 void cfw_ident_direct(const customCfwContext *ctx);
@@ -752,6 +791,14 @@ static inline const char *fw_i18n_text_for_language(void *i18n, const char *lang
 void cfw_compass_control(customCfwContext *ctx, uint8_t arg);
 void cfw_compass_stop(customCfwContext *ctx);
 void cfw_compass_tick(customCfwContext *ctx);
+void cfw_compass_sample(customCfwContext *ctx, const int32_t a[3], const int32_t g[3], const int32_t m[3]);
+
+void cfw_sensor_acquire(customCfwContext *ctx, uint8_t user);
+void cfw_sensor_release(customCfwContext *ctx, uint8_t user);
+void cfw_imu_control(customCfwContext *ctx, uint8_t arg);
+void cfw_imu_tick(customCfwContext *ctx);
+void cfw_imu_link_lost(customCfwContext *ctx);
+void cfw_head_sample(customCfwContext *ctx, const int32_t a[3], uint32_t now);
 
 /* hint.c */
 const char *cfw_disconnect_hint(void *i18n, const char *key);

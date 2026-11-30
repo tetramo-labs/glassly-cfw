@@ -27,3 +27,4 @@
 #include "hint.c"
 #include "launcher.c"
 #include "compass.c"
+#include "imu.c"

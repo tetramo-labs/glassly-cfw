@@ -27,3 +27,16 @@ def test_diag_head_metrics_and_truncated_extension():
     assert out["head_config"] == 1
     for length in range(51, 58):
         assert "head_events" not in parse_diag(v13[:length])
+
+
+def test_diag_imu_metrics_and_truncated_extension():
+    prefix = bytes([0x15, 2]) + bytes(49) + struct.pack("<IBBB", 3, 1, 30, 1)
+    v16 = prefix + struct.pack("<hHBb", -123, 7, 6, -5)
+    out = parse_diag(v16)
+    assert out["head_pitch"] == -12.3
+    assert out["cfw_head_events"] == 7
+    assert out["sensors"] == 6
+    assert out["sensor_rc"] == -5
+    assert out["head_config"] == 1
+    for length in range(58, 64):
+        assert "head_pitch" not in parse_diag(v16[:length])

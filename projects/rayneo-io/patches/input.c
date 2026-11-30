@@ -6,10 +6,10 @@
  */
 #include "cfw.h"
 
-void cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source) {
-    if (!ctx->page_open && !ctx->queried) return;
+int cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source) {
+    if (!ctx->page_open && !ctx->queried) return 0;
     /* gestures never take the last two uplink slots: replies come first */
-    if ((uint8_t)((ctx->uplink_head + UPLINK_QUEUE - ctx->uplink_tail - 1u) % UPLINK_QUEUE) < 3u) return;
+    if ((uint8_t)((ctx->uplink_head + UPLINK_QUEUE - ctx->uplink_tail - 1u) % UPLINK_QUEUE) < 3u) return 0;
     uint8_t b[7];
     b[0] = RPL_GESTURE;
     b[1] = type;
@@ -17,7 +17,7 @@ void cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source) {
     uint32_t t = fw_tick();
     b[3] = (uint8_t)t; b[4] = (uint8_t)(t >> 8);
     b[5] = (uint8_t)(t >> 16); b[6] = (uint8_t)(t >> 24);
-    cfw_uplink_push(ctx, b, sizeof(b));
+    return cfw_uplink_push(ctx, b, sizeof(b));
 }
 
 /* ---- button: the RayNeo button driver's interceptor chain ---------------- */

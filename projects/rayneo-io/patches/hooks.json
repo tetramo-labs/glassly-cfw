@@ -1,20 +1,20 @@
 {
   "base": "nuttx_ap.bin (Strix OS 1.0.4.12)",
-  "revision": "GLASSLYCFW-IO/15",
+  "revision": "GLASSLYCFW-IO/16",
   "ap_load_base": "0x10190000",
   "partition_capacity": "0x9f0000",
   "size_ceiling_bytes": 9600000,
   "build_info_footer": "1d3457be00001930",
   "module_va": "0x10a972c0",
-  "module_bytes": 79048,
-  "ap_sha256": "4be6aec53995ad702e79778ef22b62fec82dc4f112b35aadf20ec4b3b33084b1",
+  "module_bytes": 80992,
+  "ap_sha256": "4585fdcdef6ebaab4b735eb516e0ab489d89943b5f36eca53f952e3249afb5b6",
   "hooks": [
     {
       "site_va": "0x106d9d1a",
       "file_offset": "0x549d1a",
       "length": 10,
       "displaced": "00241f48204b84610360",
-      "new": "c3f387fd00bf00bf00bf",
+      "new": "c3f373ff00bf00bf00bf",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "LinkMonitor::registerLinkCallback -> cfw_register_shim (registers the 0xF0 receiver)"
@@ -24,7 +24,7 @@
       "file_offset": "0x572e7e",
       "length": 4,
       "displaced": "fff7a7fd",
-      "new": "9af3e5fc",
+      "new": "9af3d1fe",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "NotificationMessageHandler::handleMessage: bl handleAncsNotificationReceived -> cfw_ancs_hook (ANCS relay)"
@@ -34,7 +34,7 @@
       "file_offset": "0x55bcae",
       "length": 4,
       "displaced": "fff715fc",
-      "new": "b0f3f5fd",
+      "new": "b0f33afe",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "LauncherThreadMsgHandler::handleMessage -> cfw_head_hook (relay before stock rebond gate)"
@@ -44,7 +44,7 @@
       "file_offset": "0x5c5db2",
       "length": 4,
       "displaced": "fef73ff9",
-      "new": "47f3e1fd",
+      "new": "47f3cdff",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "rayneo_pandisp_exec @0x10755db2: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present)"
@@ -54,7 +54,7 @@
       "file_offset": "0x5c5e68",
       "length": 4,
       "displaced": "fef7e4f8",
-      "new": "47f386fd",
+      "new": "47f372ff",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "rayneo_pandisp_exec @0x10755e68: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present)"
@@ -64,7 +64,7 @@
       "file_offset": "0x604c2a",
       "length": 4,
       "displaced": "45f0e1f9",
-      "new": "09f313fa",
+      "new": "09f3fffb",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"
@@ -74,7 +74,7 @@
       "file_offset": "0x604c7e",
       "length": 4,
       "displaced": "45f0bffc",
-      "new": "09f3fffa",
+      "new": "09f3ebfc",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"
@@ -84,7 +84,7 @@
       "file_offset": "0x6b1ee6",
       "length": 4,
       "displaced": "98f783f8",
-      "new": "5cf2b5f8",
+      "new": "5cf2a1fa",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"
@@ -94,7 +94,7 @@
       "file_offset": "0x6b1f42",
       "length": 4,
       "displaced": "98f75dfb",
-      "new": "5cf29df9",
+      "new": "5cf289fb",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
@@ -104,7 +104,7 @@
       "file_offset": "0x6b1fe4",
       "length": 4,
       "displaced": "98f704f8",
-      "new": "5cf236f8",
+      "new": "5cf222fa",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"
@@ -114,7 +114,7 @@
       "file_offset": "0x6b203c",
       "length": 4,
       "displaced": "98f7e0fa",
-      "new": "5cf220f9",
+      "new": "5cf20cfb",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
@@ -124,7 +124,7 @@
       "file_offset": "0x6b2050",
       "length": 4,
       "displaced": "97f7ceff",
-      "new": "5cf200f8",
+      "new": "5cf2ecf9",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"
@@ -134,7 +134,7 @@
       "file_offset": "0x6b20a8",
       "length": 4,
       "displaced": "98f7aafa",
-      "new": "5cf2eaf8",
+      "new": "5cf2d6fa",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
@@ -144,7 +144,7 @@
       "file_offset": "0x6b216a",
       "length": 4,
       "displaced": "97f741ff",
-      "new": "5bf273ff",
+      "new": "5cf25ff9",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"
@@ -154,7 +154,7 @@
       "file_offset": "0x6b21c4",
       "length": 4,
       "displaced": "98f71cfa",
-      "new": "5cf25cf8",
+      "new": "5cf248fa",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
@@ -164,7 +164,7 @@
       "file_offset": "0x6af87c",
       "length": 4,
       "displaced": "c1f540fa",
-      "new": "5ef2f7fc",
+      "new": "5ef2e3fe",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"
@@ -174,7 +174,7 @@
       "file_offset": "0x6af83c",
       "length": 4,
       "displaced": "c1f560fa",
-      "new": "5ef217fd",
+      "new": "5ef203ff",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"
@@ -184,7 +184,7 @@
       "file_offset": "0x6af904",
       "length": 4,
       "displaced": "fff7daff",
-      "new": "5ef232fc",
+      "new": "5ef21efe",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"
@@ -194,7 +194,7 @@
       "file_offset": "0x6af910",
       "length": 4,
       "displaced": "9af76efb",
-      "new": "5ef22efc",
+      "new": "5ef21afe",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"
@@ -222,19 +222,19 @@
     {
       "site_va": "0x10a972c0",
       "file_offset": "0x9072c0",
-      "length": 79056,
+      "length": 81000,
       "displaced": "",
-      "new": "<79056 bytes; see cfw_patches.json>",
+      "new": "<81000 bytes; see cfw_patches.json>",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
-      "purpose": "append CFW module (79048 B) 32-aligned at 0x10a972c0 + relocated footer"
+      "purpose": "append CFW module (80992 B) 32-aligned at 0x10a972c0 + relocated footer"
     },
     {
       "site_va": "0x107a1b76",
       "file_offset": "0x611b76",
       "length": 4,
       "displaced": "f8f705fe",
-      "new": "fcf284fb",
+      "new": "fcf270fd",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "ViewManager::onEnterState: bl AppListView::show -> cfw_applist_show (launcher app list hidden while a phone is linked)"
@@ -244,7 +244,7 @@
       "file_offset": "0x611ab4",
       "length": 4,
       "displaced": "9af006f8",
-      "new": "fcf2fefb",
+      "new": "fcf2eafd",
       "verified": true,
       "verification": "build.py stock-byte/size/footer checks and apply_patches.py --verify passed",
       "purpose": "ViewManager::onEnterState: bl BoardView::show -> cfw_board_show (launcher board hidden while a phone is linked)"

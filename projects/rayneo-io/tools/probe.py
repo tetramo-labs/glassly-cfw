@@ -79,6 +79,9 @@ def parse_diag(payload):
     if len(payload) >= 58:   # revision 13: launcher head events and angle configuration
         events, direction, angle, status = struct.unpack_from("<IBBB", payload, 51)
         out.update(head_events=events, head_direction=direction, head_angle=angle, head_config=status)
+    if len(payload) >= 64:
+        pitch, cfw_events, sensors, sensor_rc = struct.unpack_from("<hHBb", payload, 58)
+        out.update(head_pitch=pitch / 10, cfw_head_events=cfw_events, sensors=sensors, sensor_rc=sensor_rc)
     return out
 
 

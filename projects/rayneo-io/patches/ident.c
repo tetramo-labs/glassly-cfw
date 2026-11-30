@@ -64,17 +64,21 @@ static uint32_t cfw_diag_fill(uint8_t *b, uint8_t source, const customCfwContext
     *p++ = ctx ? ctx->head_direction : 0u;
     *p++ = ctx ? ctx->head_angle : 0u;
     *p++ = ctx ? ctx->head_config_status : 0u;
+    cfw_put16(p, ctx ? (uint16_t)ctx->head_pitch : 0u); p += 2;
+    cfw_put16(p, ctx ? ctx->head_cfw_events : 0u); p += 2;
+    *p++ = ctx ? ctx->sensor_users : 0u;
+    *p++ = ctx ? (uint8_t)ctx->sensor_rc : 0u;
     return (uint32_t)(p - b);
 }
 
 void cfw_diag_direct(const customCfwContext *ctx) {
-    uint8_t b[64];
+    uint8_t b[80];
     uint32_t n = cfw_diag_fill(b, DIAG_SRC_RX, ctx);
     fw_send(BIZ_GLASSLY, b, n, 0);
 }
 
 void cfw_send_diag(customCfwContext *ctx) {
-    uint8_t b[64];
+    uint8_t b[80];
     uint32_t n = cfw_diag_fill(b, DIAG_SRC_UI, ctx);
     cfw_uplink_push(ctx, b, (uint8_t)n);
 }

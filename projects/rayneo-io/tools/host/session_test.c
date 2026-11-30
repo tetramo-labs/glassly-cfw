@@ -13,7 +13,7 @@
 
 static customCfwContext ctx;
 static uint32_t now = 1000;
-static int link_up = 1, business_idle = 1, send_rc = 0, compass_stops, pushed_gesture;
+static int link_up = 1, business_idle = 1, send_rc = 0, compass_stops, imu_losses, imu_controls, head_ticks, pushed_gesture;
 static uint8_t sent[64][UPLINK_MAX];
 static uint8_t sent_len[64];
 static int sends;
@@ -88,6 +88,10 @@ void cfw_page_present(customCfwContext *c) { c->disp_dirty = 1; }
 void cfw_compass_stop(customCfwContext *c) { (void)c; compass_stops++; }
 void cfw_compass_tick(customCfwContext *c) { (void)c; }
 void cfw_compass_control(customCfwContext *c, uint8_t arg) { (void)c; (void)arg; }
+void cfw_imu_control(customCfwContext *c, uint8_t arg) { (void)c; (void)arg; imu_controls++; }
+void cfw_imu_tick(customCfwContext *c) { (void)c; }
+void cfw_imu_link_lost(customCfwContext *c) { (void)c; imu_losses++; }
+void cfw_head_tick(customCfwContext *c) { (void)c; head_ticks++; }
 void cfw_anim_stop(customCfwContext *c) { (void)c; }
 void cfw_anim_tick(customCfwContext *c) { (void)c; }
 void cfw_scene_render(customCfwContext *c, cfw_lens *L) { (void)c; L->canvas_valid = 1; }
@@ -135,7 +139,7 @@ int main(void) {
     link_up = 0;
     int before = sends;
     cfw_page_tick(&ctx);
-    assert(!ctx.page_open && !ctx.queried && !ctx.wake_takeover && compass_stops == 1);
+    assert(!ctx.page_open && !ctx.queried && !ctx.wake_takeover && compass_stops == 1 && imu_losses == 1 && head_ticks > 0);
     assert(sends == before && !queued());                    /* the close is not sent into a dead link */
     ctx.wake_pending = 1; link_up = 1;
     cfw_page_tick(&ctx);

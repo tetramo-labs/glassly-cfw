@@ -95,6 +95,8 @@ static inline void fw_apply_wakeup(void *monitor) {
 static inline void fw_headup_screen_on(void *monitor) {
     FW(void (*)(void *), FWA_sysstate_headup_screen_on)(monitor);
 }
+static inline void fw_neck_debug_head_up(void) { FW(void (*)(void), FWA_neck_debug_head_up)(); }
+static inline void fw_neck_debug_head_down(void) { FW(void (*)(void), FWA_neck_debug_head_down)(); }
 static inline int fw_focus_mode(void) {
     void *fm = FW(void *(*)(void), FWA_focus_mode_instance)();
     return fm ? FW(int (*)(void *), FWA_focus_mode_enabled)(fm) == 1 : 0;
@@ -217,9 +219,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 16u
-#define REV_TEXT  "16"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/16"
+#define REV_MAJOR 17u
+#define REV_TEXT  "17"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/17"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */
@@ -461,6 +463,16 @@ typedef struct {
 /* interceptor list head (rayneo_intercept_btn_event's literal; build.py asserts it):
  * nodes {name, cb, result, next}, walked in order until a cb returns nonzero */
 #define BTN_LIST_HEAD 0x1980fcd8u
+#define NECK_MANAGER_FLAGS 0x1973b3a8u
+#define NECK_HEAD_UP_HANDLER 0x1973b340u
+#define NECK_HEAD_DOWN_HANDLER 0x1973b33cu
+#define NECK_THRESHOLD 0x1973b348u
+#define NECK_THRESHOLD_PENDING 0x1973b34cu
+#define NECK_BOUND 0x1973b34du
+#define SM_STATE 0x199264fau
+#define HEAD_PROBE_MS 1500u
+static inline uint8_t cfw_ram8(uint32_t a) { return *(volatile const uint8_t *)(uintptr_t)a; }
+static inline uint32_t cfw_ram32(uint32_t a) { return *(volatile const uint32_t *)(uintptr_t)a; }
 typedef struct cfw_btn_node { const char *name; int (*cb)(int); uint32_t result; struct cfw_btn_node *next; } cfw_btn_node;
 #define KEYQ_SIZE 16u
 
@@ -680,6 +692,9 @@ typedef struct {
     uint32_t imu_kept_tick, imu_sent_tick;
     int16_t imu_ring[IMU_RING][6];
     uint32_t imu_tick[IMU_RING];
+    uint8_t probe_active;
+    uint8_t probe_seen;
+    uint32_t probe_deadline;
     /* diagnostics */
     uint16_t nack_count;
     uint8_t last_nack;
@@ -721,6 +736,7 @@ void cfw_head_angle(customCfwContext *ctx, uint8_t angle);
 int cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source);
 int cfw_head_emit(customCfwContext *ctx, uint8_t state, uint8_t source);
 void cfw_head_tick(customCfwContext *ctx);
+void cfw_head_probe(customCfwContext *ctx);
 
 /* ident.c */
 void cfw_ident_direct(const customCfwContext *ctx);

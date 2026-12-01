@@ -68,6 +68,13 @@ static uint32_t cfw_diag_fill(uint8_t *b, uint8_t source, const customCfwContext
     cfw_put16(p, ctx ? ctx->head_cfw_events : 0u); p += 2;
     *p++ = ctx ? ctx->sensor_users : 0u;
     *p++ = ctx ? (uint8_t)ctx->sensor_rc : 0u;
+    *p++ = ctx ? ctx->probe_seen : 0u;
+    for (unsigned i = 0; i < 4; i++) *p++ = ctx ? cfw_ram8(NECK_MANAGER_FLAGS + i) : 0u;
+    *p++ = ctx ? (uint8_t)((cfw_ram32(NECK_HEAD_UP_HANDLER) ? 1u : 0u) | (cfw_ram32(NECK_HEAD_DOWN_HANDLER) ? 2u : 0u)) : 0u;
+    *p++ = ctx ? cfw_ram8(NECK_THRESHOLD_PENDING) : 0u;
+    *p++ = ctx ? cfw_ram8(NECK_BOUND) : 0u;
+    *p++ = ctx ? cfw_ram8(SM_STATE) : 0u;
+    cfw_put32(p, ctx ? cfw_ram32(NECK_THRESHOLD) : 0u); p += 4;
     return (uint32_t)(p - b);
 }
 

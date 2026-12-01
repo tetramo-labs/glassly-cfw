@@ -9,9 +9,22 @@ int cfw_head_emit(customCfwContext *ctx, uint8_t state, uint8_t source) {
     return 1;
 }
 
+void cfw_head_probe(customCfwContext *ctx) {
+    if (!cfw_ram8(NECK_BOUND)) { ctx->probe_active = 0; ctx->probe_seen = 0xffu; return; }
+    ctx->probe_active = 1;
+    ctx->probe_seen = 0;
+    ctx->probe_deadline = fw_tick() + HEAD_PROBE_MS;
+    fw_neck_debug_head_up();
+    fw_neck_debug_head_down();
+}
+
 void cfw_head_hook(void *handler, const TIONativeMessage *message) {
     customCfwContext *ctx = cfw_ctx_peek();
     uint32_t direction = message ? message->reserved : 0u;
+    if (ctx && ctx->probe_active && message && message->id == 0x1du) {
+        ctx->probe_seen++;
+        return;
+    }
     if (ctx && ctx->queried && message && message->id == 0x1du &&
         (direction == HEAD_DOWN || direction == HEAD_UP)) {
         ctx->head_events++;
@@ -25,6 +38,10 @@ void cfw_head_hook(void *handler, const TIONativeMessage *message) {
 }
 
 void cfw_head_tick(customCfwContext *ctx) {
+    if (ctx->probe_active && (ctx->probe_seen >= 2 || (int32_t)(fw_tick() - ctx->probe_deadline) >= 0)) {
+        ctx->probe_active = 0;
+        cfw_send_diag(ctx);
+    }
     uint8_t pending = ctx->head_pending;
     if (!pending) return;
     ctx->head_pending = 0;

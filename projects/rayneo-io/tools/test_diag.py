@@ -40,3 +40,16 @@ def test_diag_imu_metrics_and_truncated_extension():
     assert out["head_config"] == 1
     for length in range(58, 64):
         assert "head_pitch" not in parse_diag(v16[:length])
+
+
+def test_diag_neck_probe_and_truncated_extension():
+    v16 = bytes([0x15, 2]) + bytes(49) + struct.pack("<IBBB", 0, 0, 18, 1) + struct.pack("<hHBb", -500, 4, 2, 0)
+    v17 = v16 + struct.pack("<BBBBBBBBBf", 2, 0, 1, 1, 1, 3, 0, 1, 0, 18.0)
+    out = parse_diag(v17)
+    assert out["probe"] == 2
+    assert (out["neck_started"], out["neck_resumed"], out["neck_initialized"]) == (1, 1, 1)
+    assert out["neck_handlers"] == 3
+    assert out["neck_bound"] == 1
+    assert out["neck_threshold"] == 18.0
+    for length in range(64, 77):
+        assert "probe" not in parse_diag(v17[:length])

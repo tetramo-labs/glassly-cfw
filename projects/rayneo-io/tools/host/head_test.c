@@ -5,7 +5,7 @@
 static customCfwContext context, *active;
 static int stock_calls, pushes, flushes, writes, applies, available = 1, fail_key;
 static int32_t prefs[0x30];
-static uint8_t packet[7];
+static uint8_t packet[80];
 customCfwContext *cfw_ctx_peek(void) { return active; }
 static int rebonding, stock_wakes;
 static void test_handle(void *handler, const void *arg) {
@@ -18,7 +18,8 @@ static void deliver(uint32_t direction) {
     TIONativeMessage message = {0}; message.id = 0x1d; message.reserved = direction;
     cfw_head_hook(&context, &message);
 }
-static uint32_t test_tick(void) { return 0x12345678u; }
+static uint32_t test_now = 0x12345678u;
+static uint32_t test_tick(void) { return test_now; }
 static void *test_monitor(void) { return available ? &context : NULL; }
 static int test_read(uint32_t key, int32_t *value) { *value = prefs[key]; return 0; }
 static int test_write(uint32_t key, int32_t value) {
@@ -33,7 +34,7 @@ static int test_focus(void) { return focus; }
 static void test_headup_screen_on(void *monitor) { assert(monitor == &context); screen_wakes++; }
 void cfw_sensor_acquire(customCfwContext *ctx, uint8_t user) { assert(ctx == &context); ctx->sensor_users |= user; acquired++; }
 int cfw_uplink_push(customCfwContext *ctx, const uint8_t *data, uint8_t len) {
-    assert(ctx == &context && len == sizeof(packet)); memcpy(packet, data, len); pushes++; return 1;
+    assert(ctx == &context && len <= sizeof(packet)); memcpy(packet, data, len); pushes++; return 1;
 }
 void cfw_uplink_flush(customCfwContext *ctx) { assert(ctx == &context); flushes++; }
 #define fw_handle_head test_handle
@@ -45,6 +46,29 @@ void cfw_uplink_flush(customCfwContext *ctx) { assert(ctx == &context); flushes+
 #define fw_display_is_screen_on test_screen_on
 #define fw_focus_mode test_focus
 #define fw_headup_screen_on test_headup_screen_on
+static int debug_ups, debug_downs, deliver_probe = 1;
+static void deliver(uint32_t direction);
+static void test_debug_up(void) { debug_ups++; if (deliver_probe) deliver(2); }
+static void test_debug_down(void) { debug_downs++; if (deliver_probe) deliver(1); }
+#define fw_neck_debug_head_up test_debug_up
+#define fw_neck_debug_head_down test_debug_down
+static uint8_t ram[16] = {0, 1, 1, 1};
+static uint8_t bound = 1;
+static uint8_t test_ram8(uint32_t a) {
+    if (a >= NECK_MANAGER_FLAGS && a < NECK_MANAGER_FLAGS + 4) return ram[a - NECK_MANAGER_FLAGS];
+    if (a == NECK_THRESHOLD_PENDING) return 0;
+    if (a == NECK_BOUND) return bound;
+    if (a == SM_STATE) return 0;
+    assert(0); return 0;
+}
+static uint32_t test_ram32(uint32_t a) {
+    if (a == NECK_HEAD_UP_HANDLER) return 0x106dc1ddu;
+    if (a == NECK_HEAD_DOWN_HANDLER) return 0;
+    if (a == NECK_THRESHOLD) return 0x41a00000u;
+    assert(0); return 0;
+}
+#define cfw_ram8 test_ram8
+#define cfw_ram32 test_ram32
 #include "input.c"
 #include "head.c"
 static void test_mallinfo(cfw_mallinfo *info) { memset(info, 0, sizeof(*info)); }
@@ -84,13 +108,16 @@ int main(void) {
     assert(prefs[0x2f] == 73);
     context.head_pitch = -123; context.head_cfw_events = 0x0102; context.sensor_rc = -7;
     uint8_t diag[80]; memset(diag, 0xa5, sizeof(diag));
-    assert(cfw_diag_fill(diag, DIAG_SRC_UI, &context) == 64);
+    assert(cfw_diag_fill(diag, DIAG_SRC_UI, &context) == 77);
     assert(diag[0] == RPL_DIAG && diag[51] == 3 && diag[52] == 0 && diag[53] == 0 && diag[54] == 0);
     assert(diag[55] == 2 && diag[56] == 50 && diag[57] == 2);
     assert(diag[58] == 0x85 && diag[59] == 0xff && diag[60] == 0x02 && diag[61] == 0x01);
-    assert(diag[62] == context.sensor_users && diag[63] == 0xf9 && diag[64] == 0xa5);
-    assert(cfw_diag_fill(diag, DIAG_SRC_RX, NULL) == 64);
-    for (int i = 51; i < 64; i++) assert(diag[i] == 0);
+    assert(diag[62] == context.sensor_users && diag[63] == 0xf9);
+    assert(diag[64] == 0 && diag[65] == 0 && diag[66] == 1 && diag[67] == 1 && diag[68] == 1);
+    assert(diag[69] == 1 && diag[70] == 0 && diag[71] == 1 && diag[72] == 0);
+    assert(diag[73] == 0x00 && diag[74] == 0x00 && diag[75] == 0xa0 && diag[76] == 0x41 && diag[77] == 0xa5);
+    assert(cfw_diag_fill(diag, DIAG_SRC_RX, NULL) == 77);
+    for (int i = 51; i < 77; i++) assert(diag[i] == 0);
 
     context.uplink_tail = context.uplink_head = 0;
     context.head_state = HEAD_DOWN; available = 1;
@@ -109,5 +136,23 @@ int main(void) {
     focus = 0; context.uplink_tail = UPLINK_QUEUE - 2;
     context.head_pending = HEAD_DOWN; cfw_head_tick(&context);
     assert(pushes == before + 5 && context.head_state == HEAD_UP);
+    context.uplink_tail = context.uplink_head = 0;
+    int stock_before = stock_calls, pushes_before = pushes, events_before = (int)context.head_events;
+    cfw_head_probe(&context);
+    assert(debug_ups == 1 && debug_downs == 1 && context.probe_seen == 2 && context.probe_active);
+    assert(stock_calls == stock_before && pushes == pushes_before && (int)context.head_events == events_before);
+    cfw_head_tick(&context);
+    assert(!context.probe_active && pushes == pushes_before + 1 && packet[0] == RPL_DIAG && packet[64] == 2);
+    deliver_probe = 0;
+    cfw_head_probe(&context);
+    cfw_head_tick(&context);
+    assert(context.probe_active && pushes == pushes_before + 1);
+    test_now += HEAD_PROBE_MS;
+    cfw_head_tick(&context);
+    assert(!context.probe_active && pushes == pushes_before + 2 && packet[64] == 0);
+    deliver(2); assert(stock_calls == stock_before + 1);
+    bound = 0; int ups = debug_ups;
+    cfw_head_probe(&context);
+    assert(!context.probe_active && context.probe_seen == 0xff && debug_ups == ups);
     puts("head: stock forwarding, query gating, closed-page uplink, reply reserve, angle bounds, preference failures, de-duplication and head-up wake passed");
 }

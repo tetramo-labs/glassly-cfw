@@ -92,6 +92,12 @@ void cfw_imu_control(customCfwContext *c, uint8_t arg) { (void)c; (void)arg; imu
 void cfw_imu_tick(customCfwContext *c) { (void)c; }
 void cfw_imu_link_lost(customCfwContext *c) { (void)c; imu_losses++; }
 void cfw_head_tick(customCfwContext *c) { (void)c; head_ticks++; }
+static int probes;
+void cfw_head_probe(customCfwContext *c) { (void)c; probes++; }
+static uint8_t t_ram8(uint32_t a) { (void)a; return 0; }
+static uint32_t t_ram32(uint32_t a) { (void)a; return 0; }
+#define cfw_ram8 t_ram8
+#define cfw_ram32 t_ram32
 void cfw_anim_stop(customCfwContext *c) { (void)c; }
 void cfw_anim_tick(customCfwContext *c) { (void)c; }
 void cfw_scene_render(customCfwContext *c, cfw_lens *L) { (void)c; L->canvas_valid = 1; }

@@ -253,6 +253,7 @@ void cfw_control(customCfwContext *ctx, uint8_t ctrl, uint8_t arg) {
         break;
     case CTRL_HEAD_ANGLE:
         cfw_head_angle(ctx, arg);
+        cfw_head_probe(ctx);
         cfw_send_diag(ctx);
         break;
     case CTRL_COMPASS:

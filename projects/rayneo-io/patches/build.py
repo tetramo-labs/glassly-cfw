@@ -53,6 +53,8 @@ FW_SYMBOLS = [
     ("sysstate_headup_screen_on", "rayneo::service::launcher::SysStateMonitor::headupScreenOn", 0x106DC531),
     ("focus_mode_instance", "rayneo::service::launcher::FocusModeManager::getInstance", 0x106E6AD1),
     ("focus_mode_enabled", "rayneo::service::launcher::FocusModeManager::isFocusModeEnabled", 0x106E6B11),
+    ("neck_debug_head_up", "neck_monitor_rpmsg_debug_head_up", 0x106B0979),
+    ("neck_debug_head_down", "neck_monitor_rpmsg_debug_head_down", 0x106B09C5),
     ("preference_read", "preference_read", 0x107D6C91),
     ("preference_write", "preference_write", 0x107D6C21),
     ("memalign", "memalign", None),
@@ -200,6 +202,13 @@ SHIM_ASSERTS = [
     (0x1075D03C, 0x1980FCD8),    # rayneo_intercept_btn_event's literal: the button interceptor list head (cfw.h BTN_LIST_HEAD)
     (0x106D9D9C, 0x19750D2C),    # &launcher business-15 callback table
     (0x106D9DA0, 0x106D97F1),    # its stock slot-0 data callback (preserved at [0])
+    (0x106B10E4, 0x1973B3A8),
+    (0x106AFE34, 0x1973B340),
+    (0x106AFE7C, 0x1973B33C),
+    (0x106AFF5C, 0x1973B34D),
+    (0x106AFF64, 0x1973B34C),
+    (0x106AFF68, 0x1973B348),
+    (0x1077F62C, 0x199264FA),
 ]
 # RNLink callback registry (24 entries x 0x2c): the literal loaded by both
 # rnlink_if_register_callback (0x107763dc: ldr r3,[pc,#0x80]) and

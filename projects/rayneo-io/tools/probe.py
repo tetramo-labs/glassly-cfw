@@ -82,6 +82,12 @@ def parse_diag(payload):
     if len(payload) >= 64:
         pitch, cfw_events, sensors, sensor_rc = struct.unpack_from("<hHBb", payload, 58)
         out.update(head_pitch=pitch / 10, cfw_head_events=cfw_events, sensors=sensors, sensor_rc=sensor_rc)
+    if len(payload) >= 77:
+        probe, pending, started, resumed, initialized, handlers, thr_pending, bound, sm_state, threshold = \
+            struct.unpack_from("<BBBBBBBBBf", payload, 64)
+        out.update(probe=probe, neck_pending_suspend=pending, neck_started=started, neck_resumed=resumed,
+                   neck_initialized=initialized, neck_handlers=handlers, neck_threshold_pending=thr_pending,
+                   neck_bound=bound, sm_state=sm_state, neck_threshold=threshold)
     return out
 
 

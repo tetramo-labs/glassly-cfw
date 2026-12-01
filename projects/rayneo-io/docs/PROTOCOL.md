@@ -100,6 +100,7 @@ DIAG  [15][source u8][entry u32][ctx u32][uiModule u8][regRc i8][sendRc i8][time
        [sceneRenders u32][sceneCopies u32][sceneLastMs u16][sceneMaxMs u16] (revision 11; appended at byte 39)
        [headEvents u32][headDirection u8][headAngle u8][headConfig u8] (revision 13; appended at byte 51)
        [headPitch i16 deci-degrees][cfwHeadEvents u16][sensors u8][sensorRc i8] (revision 16; appended at byte 58)
+       [probe u8][neckPendingSuspend u8][neckStarted u8][neckResumed u8][neckInitialized u8][neckHandlers u8][neckThresholdPending u8][neckBound u8][smState u8][neckThreshold f32] (revision 17; appended at byte 64)
 IMU   [1f][count u8][period ms u8][tick u32 LE][count x (ax ay az i16 milli-g, gx gy gz i16 deci-degrees/s)]   (revision 16, oldest first, count <= 8)
 ANCS  [17][seq u8][total u16 LE][offset u16 LE][json chunk]   (iOS notification relay, ancs.c)
 DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8]   (display probe, disp.c; tooling only, the phone ignores it)
@@ -219,6 +220,17 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   DIAG `sensors` is that set (1 compass, 2 head, 4 IMU), `sensorRc` the last
   start result, `headPitch` the current pitch and `cfwHeadEvents` the
   detector's transitions.
+* Neck monitor probe (revision 17): HEAD_ANGLE also calls the stock
+  `neck_monitor_rpmsg_debug_head_up` and `_down`, which make the sensor hub
+  send a head-up and a head-down back through the path a real one takes.
+  Launcher head messages that arrive in the next 1.5 s are counted in
+  `probe` and neither relayed nor handed to the stock handler; a DIAG follows
+  when both arrived or the time ran out. `probe` is 255 when the hub's rpmsg
+  endpoint is not bound (the stock send would wait on it). The DIAG also
+  copies the stock state: the neck posture manager's suspend-before-init,
+  started, resumed and initialized bytes, which head handlers are registered
+  (bit 0 up, bit 1 down), the threshold pending and endpoint-bound bytes, the
+  power state machine's state (0 Running) and the last pending threshold.
 * PAGE `state` 1 open/0 closed; `reason` 0 ok, 1 launcher busy, 2 not paired (no longer sent),
   3 lease expired, 4 user backed out, 5 phone link lost (revision 15; never reaches the phone: the
   uplink queue of the lost connection is dropped).

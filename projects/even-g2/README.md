@@ -538,6 +538,18 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Stabilizer travel across the whole panel (revision 59)
+
+Revision 59 (`GLASSLYCFW/59`) lets the stabilized frame travel up to 320
+pixels sideways and 480 vertically, where revisions 57 and 58 stopped at 64 and
+96. The two reserved bytes at the end of the configuration carry the high
+bytes of the travel, so an older phone still gets what it asked for. A
+direction whose gain is 0 goes back to the middle at once, where it used to
+keep its last offset until the recentre time wore it off. Host test: the
+shifted copy is checked against the reference at the new extremes, and the
+random traffic uses offsets up to them. Revision 59 has not been tested on
+hardware.
+
 ### Stabilizer presents on sample arrival (revision 58)
 
 Revision 57 ran on glasses: the lowered gyro batch works (about 98 samples a

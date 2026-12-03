@@ -7,7 +7,8 @@ the phone sends that field under a framebuffer lease.
 
 Revision 57 ran on glasses on 2026-12-03; what that showed, and what is still
 open, is at the end. Revision 58 presents as soon as samples arrive and reports
-its own latency; it has not run on glasses.
+its own latency, and revision 59 lets the frame travel across the whole panel;
+neither has run on glasses.
 
 ## Control: settings field 134
 
@@ -30,18 +31,21 @@ Configuration, little-endian:
 | 0 | flags | | bit 0 on, bit 1 keep the stock FIFO batch |
 | 1 | horizontal axis | 0..2, bit 7 inverts | gyro axis that moves the frame sideways |
 | 2 | vertical axis | 0..2, bit 7 inverts | gyro axis that moves the frame up and down |
-| 3 | horizontal travel | 0..64, even | most pixels the frame may move sideways |
-| 4 | vertical travel | 0..96 | most pixels the frame may move up or down |
+| 3 | horizontal travel, low byte | 0..320, even | most pixels the frame may move sideways |
+| 4 | vertical travel, low byte | 0..480 | most pixels the frame may move up or down |
 | 5 | lead | 0..100 ms | how far ahead the offset is extrapolated from the current rate |
 | 6 | frame period | 10..100 ms, 0 = 20 | how often a moved offset is put on the panel |
 | 7 | batch | 1..10, 0 = 2 | gyro samples the IMU hands over at a time |
 | 8..9 | horizontal gain | 0..960 | pixels per degree, in sixteenths |
 | 10..11 | vertical gain | 0..960 | pixels per degree, in sixteenths |
 | 12..13 | recentre time | 0..65535 | time constant in units of 10 ms; 0 never recentres |
-| 14..15 | reserved | 0 | |
+| 14 | horizontal travel, high byte | | revision 59; before it travel stops at 64 |
+| 15 | vertical travel, high byte | | revision 59; before it travel stops at 96 |
 
-A gain of 0 switches that direction off, and with both at 0 the configuration
-counts as off. Values outside a range are clamped; an axis above 2 or a short
+A gain of 0 switches that direction off (from revision 59 it also puts that
+direction back in the middle at once), and with both at 0 the configuration
+counts as off. Travel beyond the room the content has on the panel moves it
+off the edge. Values outside a range are clamped; an axis above 2 or a short
 message is ignored.
 
 The two modes the app offers are the same filter with different recentre times.
@@ -154,8 +158,9 @@ stabilizer holds the IMU leaves it open, and the stabilizer closes it later.
  * A nod shows on gyro Z. A head turn shows mostly on Y with about minus half
    of it on X, so the IMU sits rotated about Z by roughly 25 degrees and X is
    not the yaw axis. The app's horizontal default moved from X to Y.
- * Vertical was the wrong way round with Z inverted, so the default is Z as it
-   comes. The sign for horizontal is still a guess.
+ * Vertical is right with Z inverted, in both directions. Horizontal on X went
+   the wrong way; Y as it comes is the same correction with about twice the
+   movement per degree of head turn, and is the app's default now.
  * Nearly every offset change was presented within its own 20 ms tick, and the
    display gate was busy for 4 ticks in about 2,400. The wearer still saw a
    large delay, which is why revision 58 presents on sample arrival and the app
@@ -163,8 +168,8 @@ stabilizer holds the IMU leaves it open, and the stabilizer closes it later.
 
 ## Not verified on hardware
 
- * The sign of the horizontal axis, and the horizontal crosstalk from head
-   roll that using Y alone leaves.
+ * Horizontal on Y, and the crosstalk from head roll that using Y alone
+   leaves.
  * Where the delay the wearer sees comes from. The gyro's own low-pass filter,
    the QSPI refresh and the panel are not measured by status bytes 56..57.
  * Whether the IMU runs correctly with a FIFO batch of 1, and what a low batch

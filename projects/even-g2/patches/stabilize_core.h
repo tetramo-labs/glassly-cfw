@@ -9,8 +9,8 @@
 #define STAB_AXIS_MASK         0x03u
 
 #define STAB_GAIN_MAX          960u
-#define STAB_TRAVEL_H_MAX      64u
-#define STAB_TRAVEL_V_MAX      96u
+#define STAB_TRAVEL_H_MAX      320u
+#define STAB_TRAVEL_V_MAX      480u
 #define STAB_LEAD_MAX_MS       100u
 #define STAB_PERIOD_MIN_MS     10u
 #define STAB_PERIOD_MAX_MS     100u
@@ -34,11 +34,11 @@ typedef struct {
     uint8_t  flags;
     uint8_t  axis_h;
     uint8_t  axis_v;
-    uint8_t  max_h;
-    uint8_t  max_v;
     uint8_t  lead_ms;
     uint8_t  period_ms;
     uint8_t  batch;
+    uint16_t max_h;
+    uint16_t max_v;
     uint16_t gain_h;
     uint16_t gain_v;
     uint16_t recenter_cs;
@@ -106,8 +106,8 @@ static __attribute__((noinline)) int stab_parse_config(stab_config *c, const uin
     c->axis_h = b[1] & (STAB_AXIS_MASK | STAB_AXIS_INVERT);
     c->axis_v = b[2] & (STAB_AXIS_MASK | STAB_AXIS_INVERT);
     if ((c->axis_h & STAB_AXIS_MASK) > 2u || (c->axis_v & STAB_AXIS_MASK) > 2u) return 0;
-    c->max_h = (uint8_t)stab_clamp_u(b[3], 0u, STAB_TRAVEL_H_MAX) & 0xfeu;
-    c->max_v = (uint8_t)stab_clamp_u(b[4], 0u, STAB_TRAVEL_V_MAX);
+    c->max_h = (uint16_t)(stab_clamp_u((uint32_t)b[3] | ((uint32_t)b[14] << 8), 0u, STAB_TRAVEL_H_MAX) & ~1u);
+    c->max_v = (uint16_t)stab_clamp_u((uint32_t)b[4] | ((uint32_t)b[15] << 8), 0u, STAB_TRAVEL_V_MAX);
     c->lead_ms = (uint8_t)stab_clamp_u(b[5], 0u, STAB_LEAD_MAX_MS);
     c->period_ms = (uint8_t)stab_clamp_u(b[6] ? b[6] : STAB_PERIOD_DEFAULT_MS,
                                          STAB_PERIOD_MIN_MS, STAB_PERIOD_MAX_MS);
@@ -120,12 +120,12 @@ static __attribute__((noinline)) int stab_parse_config(stab_config *c, const uin
 }
 
 static inline void stab_write_config(const stab_config *c, uint8_t *b) {
-    b[0] = c->flags; b[1] = c->axis_h; b[2] = c->axis_v; b[3] = c->max_h;
-    b[4] = c->max_v; b[5] = c->lead_ms; b[6] = c->period_ms; b[7] = c->batch;
+    b[0] = c->flags; b[1] = c->axis_h; b[2] = c->axis_v; b[3] = (uint8_t)c->max_h;
+    b[4] = (uint8_t)c->max_v; b[5] = c->lead_ms; b[6] = c->period_ms; b[7] = c->batch;
     b[8] = (uint8_t)c->gain_h; b[9] = (uint8_t)(c->gain_h >> 8);
     b[10] = (uint8_t)c->gain_v; b[11] = (uint8_t)(c->gain_v >> 8);
     b[12] = (uint8_t)c->recenter_cs; b[13] = (uint8_t)(c->recenter_cs >> 8);
-    b[14] = 0u; b[15] = 0u;
+    b[14] = (uint8_t)(c->max_h >> 8); b[15] = (uint8_t)(c->max_v >> 8);
 }
 
 static __attribute__((noinline)) void stab_configure(stab_state *s, const stab_config *c) {
@@ -142,8 +142,8 @@ static __attribute__((noinline)) void stab_configure(stab_state *s, const stab_c
     s->cfg.recenter_cs = c->recenter_cs;
     if (s->sample_us == 0u) s->sample_us = STAB_SAMPLE_US_DEFAULT;
     stab_retune(s);
-    s->pos[0] = stab_clamp_s(s->pos[0], (int32_t)c->max_h << 16);
-    s->pos[1] = stab_clamp_s(s->pos[1], (int32_t)c->max_v << 16);
+    s->pos[0] = c->gain_h ? stab_clamp_s(s->pos[0], (int32_t)c->max_h << 16) : 0;
+    s->pos[1] = c->gain_v ? stab_clamp_s(s->pos[1], (int32_t)c->max_v << 16) : 0;
     if (!(c->flags & STAB_FLAG_ENABLED)) stab_recenter(s);
 }
 

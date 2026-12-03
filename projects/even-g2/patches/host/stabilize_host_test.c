@@ -359,6 +359,26 @@ static void test_core_measures_the_sample_period(void) {
     assert(s.sample_us == 10000);
 }
 
+static void test_direction_switched_off_returns_to_the_middle(void) {
+    stab_state s;
+    uint32_t now = 5000;
+    int16_t dx, dy;
+    uint8_t raw[16] = {STAB_FLAG_ENABLED, 0, 2, 64, 0xe0, 0, 20, 2, 0xc0, 0x01, 0xc0, 0x01, 0, 0, 0, 1};
+    stab_config c;
+    core_state(&s, 28 * 16, 0, 0, 0);
+    feed_state(&s, &now, DPS(20), 0, DPS(20), 10);
+    stab_output(&s, &dx, &dy);
+    assert(dx == 56 && dy == 56);
+    raw[8] = raw[9] = 0;
+    assert(stab_parse_config(&c, raw, sizeof raw));
+    stab_configure(&s, &c);
+    stab_output(&s, &dx, &dy);
+    assert(dx == 0 && dy == 56 && s.cfg.max_v == 480);
+    feed_state(&s, &now, DPS(20), 0, DPS(100), 100);
+    stab_output(&s, &dx, &dy);
+    assert(dx == 0 && dy == 480);
+}
+
 static void test_core_output_hysteresis_and_lead(void) {
     stab_state s;
     int16_t dx, dy;
@@ -393,7 +413,19 @@ static void test_config_is_clamped(void) {
     assert(stab_parse_config(&c, raw, sizeof raw));
     assert(c.flags == (STAB_FLAG_ENABLED | STAB_FLAG_STOCK_BATCH));
     assert(c.axis_h == 0x82 && c.axis_v == 0x01);
-    assert(c.max_h == 64 && c.max_v == 96 && c.lead_ms == 100);
+    assert(c.max_h == 200 && c.max_v == 200 && c.lead_ms == 100);
+    raw[14] = 1; raw[15] = 1;
+    assert(stab_parse_config(&c, raw, sizeof raw));
+    assert(c.max_h == 320 && c.max_v == 456);
+    raw[3] = 0x2d; raw[4] = 0x2c; raw[15] = 2;
+    assert(stab_parse_config(&c, raw, sizeof raw));
+    assert(c.max_h == 300 && c.max_v == 480);
+    {
+        uint8_t echo[16];
+        stab_write_config(&c, echo);
+        assert(echo[3] == 0x2c && echo[14] == 1 && echo[4] == 0xe0 && echo[15] == 1);
+    }
+    raw[14] = raw[15] = 0;
     assert(c.period_ms == 10 && c.batch == 10);
     assert(c.gain_h == STAB_GAIN_MAX && c.gain_v == STAB_GAIN_MAX && c.recenter_cs == 0x1234);
     raw[6] = 0; raw[7] = 0;
@@ -408,12 +440,12 @@ static void test_config_is_clamped(void) {
 }
 
 static void test_phone_default_configuration_is_understood(void) {
-    static const uint8_t phone[] = {0x47, 0x53, 1, 1, 1, 1, 2, 24, 24, 40, 20, 1,
+    static const uint8_t phone[] = {0x47, 0x53, 1, 1, 1, 1, 0x82, 24, 24, 40, 20, 1,
                                     0xC0, 0x01, 0xC0, 0x01, 30, 0, 0, 0};
     fresh();
     stabilizer_apply_control(phone, sizeof phone);
     const stab_config *c = &g_ctx.stab.core.cfg;
-    assert(c->flags == STAB_FLAG_ENABLED && c->axis_h == 1 && c->axis_v == 2);
+    assert(c->flags == STAB_FLAG_ENABLED && c->axis_h == 1 && c->axis_v == (2 | STAB_AXIS_INVERT));
     assert(c->max_h == 24 && c->max_v == 24 && c->lead_ms == 40 && c->period_ms == 20 && c->batch == 1);
     assert(c->gain_h == 448 && c->gain_v == 448 && c->recenter_cs == 30);
     assert(g_sends == 1 && memcmp(g_sent + 7 + 8, phone + 4, 16) == 0);
@@ -421,7 +453,8 @@ static void test_phone_default_configuration_is_understood(void) {
 
 static void test_shifted_copy_matches_reference(void) {
     static const int offsets[][2] = {{0, 0}, {2, 0}, {-2, 0}, {6, 3}, {-10, -7}, {8, 0}, {-8, 5},
-                                     {64, 96}, {-64, -96}, {30, -1}, {-34, 1}};
+                                     {64, 96}, {-64, -96}, {30, -1}, {-34, 1}, {320, 480}, {-320, -480},
+                                     {318, -479}, {-250, 300}, {0, 479}, {638, 0}};
     fresh();
     srand(7);
     for (unsigned i = 0; i < PANEL_BYTES; i++) g_shadow[i] = (uint8_t)rand();
@@ -470,8 +503,9 @@ static void test_glass_follows_offsets_and_content(void) {
     for (int i = 0; i < 300; i++) {
         int kind = rand() % 4;
         if (kind != 0) {
-            st->want_dx = (int16_t)(((rand() % 65) - 32) * 2);
-            st->want_dy = (int16_t)((rand() % 193) - 96);
+            int wide = (rand() % 4) == 0;
+            st->want_dx = (int16_t)(((rand() % (wide ? 321 : 65)) - (wide ? 160 : 32)) * 2);
+            st->want_dy = (int16_t)((rand() % (wide ? 961 : 193)) - (wide ? 480 : 96));
         }
         if (kind == 1) {
             stab_apply(&g_ctx);
@@ -747,6 +781,7 @@ int main(void) {
     test_core_learns_gyro_bias();
     test_core_measures_the_sample_period();
     test_core_output_hysteresis_and_lead();
+    test_direction_switched_off_returns_to_the_middle();
     test_config_is_clamped();
     test_phone_default_configuration_is_understood();
     test_shifted_copy_matches_reference();

@@ -408,13 +408,13 @@ static void test_config_is_clamped(void) {
 }
 
 static void test_phone_default_configuration_is_understood(void) {
-    static const uint8_t phone[] = {0x47, 0x53, 1, 1, 1, 0, 0x82, 24, 24, 0, 20, 2,
+    static const uint8_t phone[] = {0x47, 0x53, 1, 1, 1, 1, 2, 24, 24, 40, 20, 1,
                                     0xC0, 0x01, 0xC0, 0x01, 30, 0, 0, 0};
     fresh();
     stabilizer_apply_control(phone, sizeof phone);
     const stab_config *c = &g_ctx.stab.core.cfg;
-    assert(c->flags == STAB_FLAG_ENABLED && c->axis_h == 0 && c->axis_v == (2 | STAB_AXIS_INVERT));
-    assert(c->max_h == 24 && c->max_v == 24 && c->lead_ms == 0 && c->period_ms == 20 && c->batch == 2);
+    assert(c->flags == STAB_FLAG_ENABLED && c->axis_h == 1 && c->axis_v == 2);
+    assert(c->max_h == 24 && c->max_v == 24 && c->lead_ms == 40 && c->period_ms == 20 && c->batch == 1);
     assert(c->gain_h == 448 && c->gain_v == 448 && c->recenter_cs == 30);
     assert(g_sends == 1 && memcmp(g_sent + 7 + 8, phone + 4, 16) == 0);
 }

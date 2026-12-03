@@ -33,7 +33,8 @@ static customCfwContext *getCustomCfwContext(void) {
         if (ctx) return ctx;
         ctx = (customCfwContext *)cfw_malloc(sizeof(customCfwContext));
         if (!ctx) return 0;
-        bzero((uint8_t *)ctx, sizeof(customCfwContext));
+        #pragma clang loop unroll(disable)
+        for (uint32_t i = 0; i < sizeof(customCfwContext); i++) ((volatile uint8_t *)ctx)[i] = 0;
         ctx->magic = CFW_CTX_MAGIC;
         ctx->ctx_size = (uint32_t)sizeof(customCfwContext);   /* 2.2.10.38 */
         ctx->diag_hide = 1;    /* overlay off by default; mode 7 sub 2 turns it on */

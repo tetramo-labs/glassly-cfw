@@ -91,6 +91,38 @@ try:
                     direct_active=int(bus.ReadByte(ctx + layout['direct_active'])),
                     gate_timeouts=int(bus.ReadDoubleWord(ctx + layout['gate_timeouts'])))
 
+    def read_sized(address, size):
+        if size == 1:
+            return int(bus.ReadByte(address))
+        if size == 2:
+            return int(bus.ReadWord(address))
+        return int(bus.ReadDoubleWord(address))
+
+    def write_sized(address, size, value):
+        if size == 1:
+            bus.WriteByte(address, value & 0xff)
+        elif size == 2:
+            bus.WriteWord(address, value & 0xffff)
+        else:
+            bus.WriteDoubleWord(address, value & 0xffffffff)
+
+    def context_extra(state):
+        if not state.get('valid'):
+            return {}
+        return dict((name, read_sized(state['pointer'] + spec[0], spec[1]))
+                    for name, spec in plan.get('ctx_extra', {}).items())
+
+    def peeks():
+        return dict((name, read_sized(spec[0], spec[1])) for name, spec in plan.get('peeks', {}).items())
+
+    def poke(writes):
+        state = context()
+        if not state['valid']:
+            return dict(error='no context to write', context=state)
+        for offset, size, value in writes:
+            write_sized(state['pointer'] + offset, size, value)
+        return dict(written=len(writes))
+
     def expire_lease():
         state = context()
         if not state['valid'] or state['lease_deadline'] == 0:
@@ -197,11 +229,15 @@ try:
             entry['ran_ms'] = run_until(lambda: False, step['ms'], 1800)
         elif step['op'] == 'expire':
             entry['expire'] = expire_lease()
+        elif step['op'] == 'poke':
+            entry['poke'] = poke(step['writes'])
         if 'uart_tx' not in entry:
             entry['uart_tx'] = [''.join('%02x' % b for b in f) for f in uart_frames()]
         if step.get('framebuffer'):
             entry['framebuffer'] = framebuffer(step['name'])
         entry['context'] = context()
+        entry['context_extra'] = context_extra(entry['context'])
+        entry['peeks'] = peeks()
         entry['borrow_hits'] = int(probe.Hits)
         entry['end_os_tick'] = os_tick()
         entry['wall_seconds'] = round(time.time() - wall, 2)

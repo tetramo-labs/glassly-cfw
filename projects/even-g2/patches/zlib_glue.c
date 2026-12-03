@@ -6,6 +6,7 @@
 #include "message_transport.h"
 #include "shapes.h"
 #include "scene.h"
+#include "stabilize.h"
 
 static int image_worker(const uint8_t *src, uint32_t srclen, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len);
 
@@ -254,7 +255,7 @@ __attribute__((used)) static void compass_watchdog_tick(void *arg) {
     } else if (++ctx->compass_unlinked >= 2u) {
         ctx->compass_unlinked = 0;
         ctx->compass_forward = 0;
-        FW_COMPASS_STOP();
+        cfw_compass_release(ctx);
         return;
     }
     FW_TIMER_START(ctx->compass_watchdog_timer, COMPASS_LINK_CHECK_MS);
@@ -317,6 +318,8 @@ int als_control(const uint8_t *src, uint32_t srclen); /* als_sensor.c: mode 16 *
 static int decode_image_rle(const uint8_t *src, uint32_t size, uint8_t *base, uint32_t stride, uint32_t rowbytes, uint32_t rows);
 static void present_shadow(uint32_t w, uint32_t h, cfw_rectlist *rl);
 static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectlist *rl);
+static void cfw_present_rows(customCfwContext *ctx, const uint8_t *buf, uint16_t ftop, uint16_t fbot,
+                             cfw_rectlist *rl);
 static int image_dispatch(const uint8_t *src, uint32_t srclen, int present, cfw_rectlist *rl);
 
 
@@ -581,7 +584,7 @@ static int image_dispatch(const uint8_t *src, uint32_t srclen, int present, cfw_
         if (src[1] == 0) {
             compass_unwatch(ctx);
             ctx->compass_forward = 0;
-            return FW_SIDE() == 1 ? FW_COMPASS_STOP() : 0;
+            return FW_SIDE() == 1 ? cfw_compass_release(ctx) : 0;
         }
         uint8_t enabled = src[1];
         if (enabled == 1 || enabled == 2) {
@@ -598,7 +601,7 @@ static int image_dispatch(const uint8_t *src, uint32_t srclen, int present, cfw_
                 int r = FW_COMPASS_START();
                 if (r == 0 && enabled == 2) {
                     r = FW_COMPASS_CONFIG(2, config);
-                    if (r != 0) FW_COMPASS_STOP();
+                    if (r != 0) cfw_compass_release(ctx);
                 }
                 if (r != 0) ctx->compass_forward = 0;
                 else compass_watch(ctx);
@@ -823,6 +826,12 @@ static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectli
     } else {
         ftop = 0u; fbot = (uint16_t)PANEL_H;          /* unknown region -> whole panel */
     }
+    cfw_present_rows(ctx, buf, ftop, fbot, rl);
+}
+
+__attribute__((noinline)) static void cfw_present_rows(customCfwContext *ctx, const uint8_t *buf,
+                                                       uint16_t ftop, uint16_t fbot, cfw_rectlist *rl) {
+    cfw_stab_job(ctx, &ftop, &fbot);
     /* The debug overlay (cfw_draw_flags) paints the top ~12 rows every frame; when it is on,
      * always include them so it is not left stale by a tight dirty rect. */
     if (!ctx->diag_hide && ftop > 50u) ftop = 0u;
@@ -849,6 +858,7 @@ static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectli
         ctx->direct_pending = 0;
         ctx->direct_shadow = 0;
         ctx->direct_dirty_bot = 0u;
+        ctx->stab.job_full = 0u;
         if (rl) rl->direct_failed = 1;
         return;
     }
@@ -916,6 +926,7 @@ static int cfw_cleanup_session(void) {
     als_cleanup_session();
     ble_cleanup_session();
 
+    cfw_stab_cleanup(ctx);
     int compass_was_forwarding = ctx->compass_forward != 0;
     ctx->compass_forward = 0;
     compass_unwatch(ctx);
@@ -993,7 +1004,14 @@ void display_copy_hook(void) {
         /* 2.2.10.49: copy + flush only the frame's updated rows. */
         uint32_t top = ctx->direct_dirty_top, bot = ctx->direct_dirty_bot;
         if (bot == 0u || bot > PANEL_H || top >= bot) { top = 0u; bot = PANEL_H; }
-        copy_panel_rows(fb, shadow, top, bot, &fl_off, &fl_len);
+        if (cfw_stab_shifted(ctx)) {
+            cfw_stab_copy_rows(ctx, fb, shadow, top, bot);
+            fl_off = top * PANEL_STRIDE;
+            fl_len = (bot - top) * PANEL_STRIDE;
+        } else {
+            copy_panel_rows(fb, shadow, top, bot, &fl_off, &fl_len);
+        }
+        cfw_stab_copied(ctx, shadow);
         if (fl_len == 0u) { fl_off = 0u; fl_len = PANEL_BYTES; }  /* safety */
         cfw_draw_flags(fb, PANEL_W, PANEL_H);
     }

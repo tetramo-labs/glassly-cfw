@@ -59,6 +59,10 @@ static void keyboard_apply_control(const uint8_t *p, uint32_t n) {
 static void faceclaw_apply_control(const uint8_t *p, uint32_t n) { (void)p; (void)n; }
 static void mic_apply_control(const uint8_t *p, uint32_t n) { (void)p; (void)n; }
 static void volume_gate_apply_control(const uint8_t *p, uint32_t n) { (void)p; (void)n; }
+static int stabilizer_controls;
+static void stabilizer_apply_control(const uint8_t *p, uint32_t n) {
+    assert(n == 4 && p[0] == 'G' && p[1] == 'S' && p[2] == 1 && p[3] == 2); stabilizer_controls++;
+}
 static unsigned volume_gate_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
     const unsigned char vg[24] = {'V', 'G', 1, 0, 1};   /* revision 40 field 133 (disabled, open) */
     return pb_append_bytes_field(buf, len, capacity, 133, vg, sizeof(vg));
@@ -126,6 +130,11 @@ static void routing(void) {
     assert(keyboard_controls == 1);
     faceclaw_scan_settings_control(keyboard, sizeof keyboard - 1);
     assert(keyboard_controls == 1);
+    const uint8_t stabilizer[] = {0xb2,8,4,'G','S',1,2};
+    faceclaw_scan_settings_control(stabilizer, sizeof stabilizer);
+    assert(stabilizer_controls == 1);
+    faceclaw_scan_settings_control(stabilizer, sizeof stabilizer - 1);
+    assert(stabilizer_controls == 1);
     uint8_t p[64] = {0};
     assert(!is_shadow_message(0, 2) && !is_shadow_message(p, 0));
     /* Upstream sensor/cache modes (16 ALS, 17 ring, 18 texture upload) never
@@ -174,7 +183,7 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/56",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/57",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27); /* revision string, diagnostics, microphone, BLE and volume gate status */
     assert(field(sent[0],sent_len[0],107,&n) && n == 24);
     assert(field(sent[0],sent_len[0],133,&n) && n == 24);

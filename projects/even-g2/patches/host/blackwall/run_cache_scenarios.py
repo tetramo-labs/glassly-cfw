@@ -13,9 +13,10 @@ stock BLE notification sender, frames at the physical 640x480 framebuffer.
 The board model covers about 1.65 s of virtual time after the first stock frame:
 then the display task writes MSPI0 (0x40060000), which the model refuses, and
 the machine stops. The scenarios of a plan share that budget (the runner prints
-what it used), so there are two plans, each its own boot: `cache` (the session,
-the lease and presenting, with the presenting SHOWs last) and `eviction` (the
-order assets are freed in). Lease expiry is forced by moving the lease
+what it used), so there are three plans, each its own boot: `cache` (the session,
+the lease and presenting, with the presenting SHOWs last), `eviction` (the
+order assets are freed in) and `stabilizer` (frames copied under a stabilizer
+offset, then a field-134 CONFIGURE that starts the tick and the stock compass). Lease expiry is forced by moving the lease
 deadline to the current OS tick; the expiry handling that follows is unmodified.
 The emulated board is the right lens, so packets carry the right-lens bit.
 
@@ -71,6 +72,9 @@ STOCK = {
     'os_tick': 0x20077e4c,
     'framebuffer_slot': 0x200008b8,
     'ctx_slot': 0x2029f59c,
+    'compass_start': 0x0056311a,
+    'imu_set_mode': 0x004b7b54,
+    'settings_send': 0x0047ef04,
 }
 CTX_MAGIC = 0xC0FFEE72
 CTX_FIELDS = ('direct_lease_deadline', 'cache_epoch', 'scene', 'texture_cache', 'cache_lost', 'direct_active',
@@ -81,6 +85,7 @@ FIRST_FRAME_BUDGET_MS = 1650
 SCRATCH = 0x21000000
 
 TAG_RECEIVE, TAG_SEND, TAG_BRIDGE, TAG_SETTINGS, TAG_LOSE, TAG_REAP, TAG_DISPATCH, TAG_PRESENT = 1, 2, 3, 4, 5, 6, 7, 8
+TAG_STAB_TICK, TAG_COMPASS_START, TAG_IMU_SET_MODE, TAG_STAB_GYRO, TAG_SETTINGS_SEND = 9, 10, 11, 12, 13
 WATCHES = [
     (TAG_RECEIVE, 'cfw_receive_packet', 1, 2, 300),
     (TAG_SEND, 'ble_send', 2, 3, 300),
@@ -89,8 +94,27 @@ WATCHES = [
     (TAG_LOSE, 'cfw_cache_lose', -1, -1, 0),
     (TAG_REAP, 'cfw_cache_reap', -1, -1, 0),
     (TAG_DISPATCH, 'cfw_scene_dispatch', -1, -1, 0),
-    (TAG_PRESENT, 'present_buffer', -1, -1, 0),
+    (TAG_PRESENT, 'cfw_present_rows', -1, -1, 0),
 ]
+STAB_WATCHES = [
+    (TAG_STAB_TICK, 'stab_tick', -1, -1, 0),
+    (TAG_COMPASS_START, 'compass_start', -1, -1, 0),
+    (TAG_IMU_SET_MODE, 'imu_set_mode', -1, -1, 0),
+    (TAG_STAB_GYRO, 'stab_gyro_capture', -1, -1, 0),
+    (TAG_SETTINGS_SEND, 'settings_send', 2, 3, 80),
+]
+STAB_FIELDS = {'stab.want_dx': 2, 'stab.want_dy': 2, 'stab.fb_dx': 2, 'stab.fb_dy': 2, 'stab.ext_top': 2,
+               'stab.ext_bot': 2, 'stab.timer': 4, 'stab.ticking': 1, 'stab.imu_on': 1, 'stab.imu_owned': 1,
+               'stab.rows_patched': 1, 'stab.imu_starts': 1, 'stab.table_fault': 1, 'stab.presents': 2,
+               'stab.core.samples': 4, 'stab.core.cfg.flags': 1}
+STAB_PEEKS = {'batch_now': (0x20078374, 2), 'gyro_now': (0x20005518, 1), 'imu_mode': (0x20078467, 1),
+              'compass_open': (0x200779d8, 4), 'row1_flags': (0x20000ed0, 1), 'row1_period': (0x20000ed4, 4),
+              'row1_batch': (0x20000edc, 4), 'row2_flags': (0x20000ee0, 1), 'row2_period': (0x20000ee4, 4),
+              'row2_batch': (0x20000eec, 4)}
+STAB_DX, STAB_DY = 6, -5
+STAB_CONFIG = bytes((1, 0, 0x82, 32, 48, 0, 20, 2)) + struct.pack('<HHH', 448, 448, 30) + bytes(2)
+STABILIZER_STEPS = ('stab-reset', 'stab-put', 'stab-band-put', 'stab-centred', 'stab-offset', 'stab-shifted',
+                    'stab-centre', 'stab-recentred', 'stab-enable')
 STATUS = {0: 'APPLIED', 1: 'STALE', 2: 'MISSING', 3: 'CAPACITY', 4: 'REFUSED', 5: 'UNCHANGED',
           6: 'DELTA', 7: 'SNAPSHOT', 8: 'RESET'}
 
@@ -133,16 +157,16 @@ def cfw_symbols(body):
                      'Rebuild it with ./build_cfw.sh --skip-venv (or gen_patches.py + apply_patches.py).')
 
 
-def context_layout():
+def context_layout(fields=CTX_FIELDS):
     source = '#include <stddef.h>\n#include "cfw_context.h"\nconst unsigned layout[] = {\n'
-    source += ''.join(f'  offsetof(customCfwContext, {name}),\n' for name in CTX_FIELDS) + '};\n'
+    source += ''.join(f'  offsetof(customCfwContext, {name}),\n' for name in fields) + '};\n'
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / 'layout.c'
         path.write_text(source)
         asm = subprocess.run(['clang', '--target=thumbv7em-none-eabi', '-mthumb', '-ffreestanding', '-O1', '-S',
                               '-I', str(REPO / 'patches'), '-o', '-', str(path)], capture_output=True, text=True, check=True)
-    values = [int(v) for v in re.findall(r'^\s*\.long\s+(\d+)', asm.stdout.split('layout:', 1)[1], re.M)][:len(CTX_FIELDS)]
-    return dict(zip(CTX_FIELDS, values))
+    values = [int(v) for v in re.findall(r'^\s*\.long\s+(\d+)', asm.stdout.split('layout:', 1)[1], re.M)][:len(fields)]
+    return dict(zip(fields, values))
 
 
 def u16(v):
@@ -245,8 +269,15 @@ class Stream:
         body = package + crc16(package)
         return [(bytes((0xaa, 0x21, self.settings_sequence, len(body), 1, 1, 0x09, 0x20)) + body).hex()]
 
+    def stabilizer(self, op, config=b''):
+        self.settings_sequence += 1
+        control = bytes((0x47, 0x53, 0x01, op)) + config
+        package = bytes((0x08, 0x01, 0x10, 0x00, 0xb2, 0x08, len(control))) + control
+        body = package + crc16(package)
+        return [(bytes((0xaa, 0x21, self.settings_sequence, len(body), 1, 1, 0x09, 0x20)) + body).hex()]
 
-PLANS = ('cache', 'eviction')
+
+PLANS = ('cache', 'eviction', 'stabilizer')
 FILL_STEPS = tuple(f'fill-{batch}' for batch in range(FILLER_BATCHES))
 EVICTION_STEPS = ('fill-reset', 'fill-put', 'fill-hide') + FILL_STEPS + ('held-show',)
 
@@ -270,6 +301,27 @@ def build_plan(symbols, lenses, layout, which='cache'):
             cfw(name, put_fillers(PRESENT_EPOCH, 40 + batch, batch))
         cfw('held-show', show(PRESENT_EPOCH, 16, 0))
         return plan_of(steps, symbols, layout)
+    if which == 'stabilizer':
+        extra = context_layout(tuple(STAB_FIELDS))
+
+        def offset(name, dx, dy):
+            steps.append(dict(name=name, op='poke', writes=[[extra['stab.want_dx'], 2, dx & 0xffff],
+                                                            [extra['stab.want_dy'], 2, dy & 0xffff]]))
+
+        cfw('stab-reset', control_reset(PRESENT_EPOCH, 1))
+        cfw('stab-put', put_text(PRESENT_EPOCH, 2))
+        cfw('stab-band-put', put_band(PRESENT_EPOCH, 3))
+        cfw('stab-centred', show(PRESENT_EPOCH, 4, 1), settle_ms=150, framebuffer=True)
+        offset('stab-offset', STAB_DX, STAB_DY)
+        cfw('stab-shifted', show_band(PRESENT_EPOCH, 5, ink=15), settle_ms=150, framebuffer=True)
+        offset('stab-centre', 0, 0)
+        cfw('stab-recentred', show(PRESENT_EPOCH, 6, 1), settle_ms=150, framebuffer=True)
+        steps.append(dict(name='stab-enable', op='inject', packets=stream.stabilizer(1, STAB_CONFIG),
+                          settle_ms=300, ack_peer=True, framebuffer=True))
+        plan = plan_of(steps, symbols, layout, WATCHES + STAB_WATCHES)
+        plan['ctx_extra'] = {name: [extra[name], size] for name, size in STAB_FIELDS.items()}
+        plan['peeks'] = {name: list(spec) for name, spec in STAB_PEEKS.items()}
+        return plan
     cfw('reset', control_reset(EPOCH, 1))
     cfw('put', put_text(EPOCH, 2))
     cfw('show', show(EPOCH, 3, 0))
@@ -303,14 +355,14 @@ def build_plan(symbols, lenses, layout, which='cache'):
     return plan_of(steps, symbols, layout)
 
 
-def plan_of(steps, symbols, layout):
+def plan_of(steps, symbols, layout, watches=None):
     plan = dict(
         steps=steps, entry=symbols['cfw_receive_packet'], scratch=SCRATCH, borrow_pc=STOCK['ui_callback'],
         tcb_slot=STOCK['tcb_slot'], tcb_name_offset=0x34, os_tick=STOCK['os_tick'],
         framebuffer_slot=STOCK['framebuffer_slot'], framebuffer_bytes=PANEL_W * PANEL_H // 2,
         ctx_slot=STOCK['ctx_slot'], ctx_magic=CTX_MAGIC, ctx_layout=layout, borrow_wait_ms=400, call_wait_ms=1500,
         watches=[dict(tag=tag, pc=(symbols.get(name) or STOCK[name]) & ~1, data_register=d,
-                      length_register=n, max_length=cap) for tag, name, d, n, cap in WATCHES])
+                      length_register=n, max_length=cap) for tag, name, d, n, cap in watches or WATCHES])
     return plan
 
 
@@ -550,7 +602,7 @@ def scenario_checks(ev):
         near = bool(box and abs(box[0] - TEXT_X) <= 4 and abs(box[1] - TEXT_Y) <= 8
                     and 40 <= box[2] - box[0] <= 160 and 8 <= box[3] - box[1] <= 30)
         ok = is_reply(answer, 38, 'APPLIED', 12, PRESENT_EPOCH) and presents >= 1 and near
-        return ok, describe(answer) + f'; present_buffer calls {presents}; lit pixels only in box {box}'
+        return ok, describe(answer) + f'; cfw_present_rows calls {presents}; lit pixels only in box {box}'
     yield 'Presenting SHOW draws the cached text on the panel framebuffer', (
         'present-reset', 'present-put', 'present-show'), present
 
@@ -611,11 +663,89 @@ def scenario_checks(ev):
     yield 'Evicting for unreferenced assets spares an older asset a cached, off-screen object holds', (
         'fill-put', 'fill-hide') + FILL_STEPS + ('held-show',), held_asset_survives
 
+    def stab_extra(name):
+        return ev.steps[name].get('context_extra', {})
+
+    def signed16(value):
+        return value - 0x10000 if value is not None and value >= 0x8000 else value
+
+    def glass_offset(name):
+        extra = stab_extra(name)
+        return signed16(extra.get('stab.fb_dx')), signed16(extra.get('stab.fb_dy'))
+
+    def shifted_band():
+        answer = ev.answer('stab-shifted')
+        fb = ev.framebuffer('stab-shifted')
+        want = bytearray(PANEL_W * PANEL_H // 2)
+        for y in range(BAND_Y + STAB_DY, BAND_Y + STAB_DY + BAND_H):
+            start = y * (PANEL_W // 2) + (BAND_X + STAB_DX) // 2
+            want[start:start + BAND_W // 2] = b'\xff' * (BAND_W // 2)
+        if fb:
+            framebuffer_png(fb, ev.output / 'stab-shifted.png')
+        differing = sum(a != b for a, b in zip(fb or b'', want)) if fb else None
+        ok = (is_reply(answer, 38, 'APPLIED', 5, PRESENT_EPOCH) and differing == 0
+              and glass_offset('stab-shifted') == (STAB_DX, STAB_DY))
+        return ok, (f"{describe(answer)}; glass offset {glass_offset('stab-shifted')}; lit box {lit_box(fb) if fb else None}, "
+                    f'{differing} bytes differ from the band alone at ({BAND_X + STAB_DX}, {BAND_Y + STAB_DY})')
+    yield 'A frame presented under a stabilizer offset lands shifted and the previous frame is cleared', (
+        'stab-put', 'stab-band-put', 'stab-centred', 'stab-offset', 'stab-shifted'), shifted_band
+
+    def recentred():
+        answer = ev.answer('stab-recentred')
+        first, last = ev.framebuffer('stab-centred'), ev.framebuffer('stab-recentred')
+        box = lit_box(first) if first else None
+        differing = sum(a != b for a, b in zip(first, last)) if first and last else None
+        ok = (is_reply(answer, 38, 'APPLIED', 6, PRESENT_EPOCH) and box is not None and differing == 0
+              and box[0] >= TEXT_X and box[1] >= TEXT_Y and glass_offset('stab-recentred') == (0, 0))
+        return ok, (f"{describe(answer)}; glass offset {glass_offset('stab-recentred')}; text box {box}; "
+                    f'{differing} bytes differ from the first centred frame')
+    yield 'Clearing the offset puts the next frame back where the first one was, byte for byte', (
+        'stab-centred', 'stab-shifted', 'stab-centre', 'stab-recentred'), recentred
+
+    def enable():
+        step = ev.steps['stab-enable']
+        extra, peeks = stab_extra('stab-enable'), step.get('peeks', {})
+        ticks = ev.hits('stab-enable', TAG_STAB_TICK)
+        status = [row['data'] for row in ev.hits('stab-enable', TAG_SETTINGS_SEND)
+                  if row['data'].startswith('08031000ba0838475301')]
+        echoed = bool(status) and bytes.fromhex(status[0])[15:31] == STAB_CONFIG
+        ok = (len(ev.hits('stab-enable', TAG_SETTINGS)) == 1 and extra.get('stab.core.cfg.flags') == 1
+              and extra.get('stab.timer', 0) != 0 and len(ticks) >= 2 and len(status) == 1 and echoed)
+        return ok, (f"settings_decode_wrapper calls {len(ev.hits('stab-enable', TAG_SETTINGS))}; config flags "
+                    f"{extra.get('stab.core.cfg.flags')}; timer 0x{extra.get('stab.timer', 0):x}; stab_tick ran {len(ticks)} times on "
+                    f"{sorted(set(row.get('task') or hex(row['tcb']) for row in ticks))}; status notifies {len(status)}, "
+                    f'configuration echoed {echoed}')
+    yield 'CONFIGURE over sid 0x09 field 134 starts the stabilizer tick and answers with a status', (
+        'stab-recentred', 'stab-enable'), enable
+
+    def imu():
+        step = ev.steps['stab-enable']
+        extra, peeks = stab_extra('stab-enable'), step.get('peeks', {})
+        starts = len(ev.hits('stab-enable', TAG_COMPASS_START))
+        modes = ev.hits('stab-enable', TAG_IMU_SET_MODE)
+        gyro = len(ev.hits('stab-enable', TAG_STAB_GYRO))
+        before = ev.steps['stab-recentred'].get('peeks', {})
+        ok = (starts == 1 and extra.get('stab.imu_on') == 1 and extra.get('stab.rows_patched') == 1
+              and extra.get('stab.table_fault') == 0 and before.get('row2_batch') == 10 and before.get('row2_period') == 10000
+              and peeks.get('row1_batch') == 2 and peeks.get('row2_batch') == 2 and peeks.get('row2_flags', 0) & 2
+              and [row['r'][0] for row in modes] == [2]
+              and all(row.get('task') == 'sensor_hub' for row in modes))
+        return ok, (f"StartIMUCompassFunc calls {starts}; imu_on {extra.get('stab.imu_on')} rows_patched "
+                    f"{extra.get('stab.rows_patched')} table_fault {extra.get('stab.table_fault')}; row 2 batch "
+                    f"{before.get('row2_batch')} -> {peeks.get('row2_batch')}, period {before.get('row2_period')} us, flags "
+                    f"0x{peeks.get('row2_flags', 0):02x}; DRV_IMUSetMode calls {[row['r'][0] for row in modes]} on "
+                    f"{sorted(set(row.get('task') or hex(row['tcb']) for row in modes))}; batch in effect "
+                    f"{peeks.get('batch_now')}, gyro samples hooked {gyro} (the board model stops at the IMU's first "
+                    f'I2C write inside DRV_IMUSetMode, so the batch reaching the chip is not observable here)')
+    yield 'The tick opens the stock compass and the sensor hub starts work mode 2 from the row with the lowered batch', (
+        'stab-recentred', 'stab-enable'), imu
+
 
 def evaluate(ev, which='cache'):
     verdicts = []
     for name, needs, check in scenario_checks(ev):
-        if (needs[-1] in EVICTION_STEPS) != (which == 'eviction') and needs != ('fb-acquire',):
+        home = 'eviction' if needs[-1] in EVICTION_STEPS else 'stabilizer' if needs[-1] in STABILIZER_STEPS else 'cache'
+        if home != which and needs != ('fb-acquire',):
             continue
         if not ev.ran(*needs):
             missing = [n for n in needs if n not in ev.steps]
@@ -637,11 +767,12 @@ def main():
     parser.add_argument('--runs', type=Path, default=Path.home() / 'dev/blackwall-runs')
     parser.add_argument('--evaluate', type=Path, help='re-evaluate an existing run directory without running Renode')
     parser.add_argument('--plan', choices=PLANS + ('all',), default='all',
-                        help='cache: the session, lease and present scenarios; eviction: the asset eviction order. '
+                        help='cache: the session, lease and present scenarios; eviction: the asset eviction order; '
+                             'stabilizer: frames under a stabilizer offset and the field-134 CONFIGURE. '
                              'Each is its own boot, since the board model stops soon after the first frame.')
     args = parser.parse_args()
     if args.evaluate and args.plan == 'all':
-        raise SystemExit('--evaluate needs --plan cache or --plan eviction: a run directory holds one plan')
+        raise SystemExit('--evaluate needs one --plan: a run directory holds one plan')
     codes = [run_plan(args, which) for which in (PLANS if args.plan == 'all' else (args.plan,))]
     return 1 if any(codes) else 0
 
@@ -697,7 +828,7 @@ def run_plan(args, which):
     for step in report['results']:
         for row in step['rows']:
             tasks.setdefault(row['tag'], set()).add(row.get('task') or hex(row['tcb']))
-    print('  tasks: ' + '; '.join(f"{name} on {', '.join(sorted(tasks[tag]))}" for tag, name, *_ in WATCHES
+    print('  tasks: ' + '; '.join(f"{name} on {', '.join(sorted(tasks[tag]))}" for tag, name, *_ in WATCHES + STAB_WATCHES
                                   if tag in tasks and tag not in (TAG_SEND, TAG_BRIDGE)))
     failed = 0
     for name, outcome, detail in evaluate(ev, which):

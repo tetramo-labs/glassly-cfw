@@ -148,6 +148,7 @@ __attribute__((naked)) int headup_gate(void)
  * stock suppression, but never interpreted as a click or system exit.
  */
 #define FACECLAW_BRIDGE_RING_REPORT 3u
+#define FACECLAW_BRIDGE_STABILIZER 4u
 
 __attribute__((used, noinline)) static int faceclaw_ring_report(
     const unsigned char *report, unsigned length)
@@ -223,6 +224,8 @@ __attribute__((naked)) int faceclaw_ring_receive(void)
 uint32_t faceclaw_input_bridge_received(uint32_t app_id, const uint8_t *data,
                                         uint32_t length, uint16_t event)
 {
+    if (app_id == CFW_MESSAGE_SID && data && length && data[0] == FACECLAW_BRIDGE_STABILIZER)
+        return cfw_stab_bridge_received(data, length);
     if (app_id != CFW_MESSAGE_SID || !data || !length ||
         data[0] != FACECLAW_BRIDGE_RING_REPORT)
         return cfw_message_bridge_received(app_id, data, length, event);

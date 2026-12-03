@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "volume_gate_core.h"
+#include "stabilize_core.h"
 #include "message_transport.h"
 
 /* PC-relative address of one of this blob's own functions. clang -fropi emits
@@ -50,6 +51,22 @@ typedef struct {
     uint32_t timestamp;
     uint8_t accuracy, anomalies, source, flags;
 } cfw_compass_sample;
+
+typedef struct {
+    stab_state core;
+    uint32_t timer;
+    uint32_t last_sample_tick;
+    uint32_t imu_check_tick;
+    uint32_t saved_batch[2];
+    uint16_t presents, skipped, bridge_tx, bridge_rx;
+    int16_t  want_dx, want_dy, job_dx, job_dy, fb_dx, fb_dy;
+    uint16_t ext_top, ext_bot;
+    uint8_t  saved_flags[2];
+    volatile uint8_t sampling;
+    volatile uint8_t ticking;
+    uint8_t  imu_on, imu_owned, rows_patched, imu_starts, table_fault, resend, job_full, reapplies;
+    uint8_t  notify_buf[64];
+} cfw_stabilizer;
 
 /* One aligned word publishes a consistent size/CRC pair across the BLE and
  * display tasks. The firmware target is little-endian. */
@@ -327,6 +344,7 @@ typedef struct {
     uint8_t  perf_timing;                   /* phone asked for worker/present timings */
     uint8_t  dwt_owned;                     /* we enabled the cycle counter */
     uint8_t  dwt_prior;                     /* bit 0 CYCCNTENA, bit 1 TRCENA before we did */
+    cfw_stabilizer stab;
 } customCfwContext;
 
 

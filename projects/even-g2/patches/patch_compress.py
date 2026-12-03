@@ -250,6 +250,7 @@ COMPASS_REPORT_BL_SITE = (0x4b90ce, "fff7c9fb")  # bl DRV_IMUSendUIEvent(9,headi
 # Inline accuracy reset immediately before the stock cached-mag-bias setter.
 # The helper returns the accuracy pointer in r0; the following ldrb supplies r2.
 COMPASS_ACCURACY_RESET_SITE = (0x4b75be, "00210170")
+STAB_GYRO_BL_SITE = (0x4b9a44, "fff7cafc")
 
 def enc_bl(pc, target):
     """Encode a Thumb-2 BL (T1) from instruction address `pc` to `target`."""
@@ -485,6 +486,7 @@ def layout(img):
     compass_decode_addr = base + _fn(built, "compass_decode_capture")["offset"]
     compass_report_addr = base + _fn(built, "compass_report_event")["offset"]
     compass_accuracy_addr = base + _fn(built, "compass_preserve_accuracy")["offset"]
+    stab_gyro_addr = base + _fn(built, "stab_gyro_capture")["offset"]
 
     # --- assemble the appended payload bytes (old_ps .. end) ---
     pad = blob_off - old_ps                     # alignment gap before the blob
@@ -612,6 +614,9 @@ def layout(img):
         (g2f(COMPASS_ACCURACY_RESET_SITE[0]), COMPASS_ACCURACY_RESET_SITE[1],
          enc_bl(COMPASS_ACCURACY_RESET_SITE[0], compass_accuracy_addr),
          "bl compass_preserve_accuracy (retain magnetic calibration under Faceclaw framebuffer lease)"),
+        (g2f(STAB_GYRO_BL_SITE[0]), STAB_GYRO_BL_SITE[1],
+         enc_bl(STAB_GYRO_BL_SITE[0], stab_gyro_addr),
+         "bl stab_gyro_capture (gyro samples for the stabilizer)"),
     ]
     validate_footprint(img, in_place, audit)
     return bytes(append), in_place, (idx, comp_off, old_ps)

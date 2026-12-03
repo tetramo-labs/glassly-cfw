@@ -173,6 +173,16 @@
    "0x004adddb": 1,
    "0x20000000": 1
   },
+  "stabilize.c": {
+   "0x0047ef05": 1,
+   "0x004b93dd": 1,
+   "0x004baa41": 1,
+   "0x20000ec0": 1,
+   "0x20005518": 1,
+   "0x200779d8": 1,
+   "0x20078374": 1,
+   "0x20078467": 1
+  },
   "texture_cache.c": {
    "0x004ea2bb": 1,
    "0x004ea30d": 1,
@@ -565,6 +575,11 @@
     },
     {
      "file": "volume_gate.c",
+     "address": "0x0047ef05",
+     "count": 1
+    },
+    {
+     "file": "stabilize.c",
      "address": "0x0047ef05",
      "count": 1
     }
@@ -3822,6 +3837,97 @@
    ],
    "review": "fork (GLASSLYCFW) dependency, new in revision 40 (volume gate)",
    "stock_guard_size": 16
+  },
+  {
+   "old": "0x004b93dc",
+   "new": "0x004b93dc",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x004b93dd",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Fixed-to-float helper called by DRV_IMUDataParserCallback at 4b96b0 (accel) and 4b9a44 (gyro); r0 = int32[3], r1 = float[3], r2 = shift 16, r3 = 3"
+  },
+  {
+   "old": "0x004baa40",
+   "new": "0x004baa40",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x004baa41",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Posts hub message id 1 {mode at +4}; the FuncOpen and FuncClose handlers call it after logging \"set work mode to N\", and HUB_IMUSetModeHandler (4baadc) runs DRV_IMUSetMode (4b7b54) on the hub task"
+  },
+  {
+   "old": "0x20000ec0",
+   "new": "0x20000ec0",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x20000ec0",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Five 16-byte work mode rows, literal at 4b81ec: byte 0 bit 1 = gyro enable (to 0x20005518), +4 period in us, +12 FIFO batch (to 0x20078374); DRV_IMUSetMode reloads the row at mode * 16"
+  },
+  {
+   "old": "0x20078467",
+   "new": "0x20078467",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x20078467",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Current work mode byte, stored by DRV_IMUSetMode at 4b7b92 and read by the parser callback at 4b95c0"
+  },
+  {
+   "old": "0x200779d8",
+   "new": "0x200779d8",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x200779d8",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Compass-open flag: getter 4ba422, setter 4ba49a, written by the hub FuncOpen and FuncClose handlers for type 2"
+  },
+  {
+   "old": "0x20078374",
+   "new": "0x20078374",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x20078374",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. FIFO batch halfword the row loader stores at 4b6ca6 and the FIFO configuration reads at 4b79e6"
+  },
+  {
+   "old": "0x20005518",
+   "new": "0x20005518",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "stabilize.c",
+     "address": "0x20005518",
+     "count": 1
+    }
+   ],
+   "review": "Revision 57, located in 2.3.0.24 only. Gyro enable byte the row loader stores at 4b6c98 from row byte 0 bit 1; DRV_IMUSetSensorParameters tests it at 4b7038"
   }
  ],
  "guards": [
@@ -4594,6 +4700,76 @@
    "address": "0x00559734",
    "bytes": "009a0199012040f021f807bd",
    "label": "volume gate: thread.audio PDM chunk -> SVC_PcmAppProcessData(1, pcm, bytes)"
+  },
+  {
+   "address": "0x004b99bc",
+   "bytes": "2078800742d50c210022e846404682f78bfb07fb05f030440c30017951f002010171a08907fb05f131440883e08907fb05f131444883208a07fb05f1314488834ff47a61dff8b02ab4f90c0010fb01f310681b1a00936b46b4f90e0010fb01fc5068bceb000cc3f804c0b4f9100010fb01f19068091a9960032310227d4306eb050010f140016846fff7cafc",
+   "label": "stabilizer: gyro branch of DRV_IMUDataParserCallback up to bl fixed-to-float (r0 = sp, three Q16 dps words)"
+  },
+  {
+   "address": "0x004b93dc",
+   "bytes": "10b4012414fa02f200ee102ab8eec00af7ee000a80ee800a00220ce000eb8204d4ed000af8eee00a60ee800a01eb8204c4ed000a521c1c00e4b2a242eedb10bc7047",
+   "label": "stabilizer: fixed-to-float helper (in, out, shift, count)"
+  },
+  {
+   "address": "0x004baa40",
+   "bytes": "e0b5dff8d01bd1e90023cde900230121adf80010c0b201906846fff793ff00200ebd",
+   "label": "stabilizer: hub set-mode poster (message id 1, mode at +4)"
+  },
+  {
+   "address": "0x004baadc",
+   "bytes": "3eb50400606805282fd2dff8bc580020",
+   "label": "stabilizer: HUB_IMUSetModeHandler entry (mode < 5)"
+  },
+  {
+   "address": "0x004bab38",
+   "bytes": "6068c0b2fdf70af80120286021e0",
+   "label": "stabilizer: HUB_IMUSetModeHandler -> bl DRV_IMUSetMode"
+  },
+  {
+   "address": "0x004b7b54",
+   "bytes": "38b504002000c0b2052802d35ff0ff3017e0fff7ddfffff736f8dff87c562000c0b200012844fff764f82000c0b200012844fff707f9fef76dffdff8b00b0470002032bd",
+   "label": "stabilizer: DRV_IMUSetMode (power cycle, row loader, parameter setter, mode byte store)"
+  },
+  {
+   "address": "0x004b6c8e",
+   "bytes": "0278c2f34002dff8743b1a708268dff8703b1a60c0683b4a108008007047",
+   "label": "stabilizer: mode row loader, row byte 0 bit 1 -> gyro enable, row +12 -> FIFO batch"
+  },
+  {
+   "address": "0x004b79e2",
+   "bytes": "dff804080088adf82400",
+   "label": "stabilizer: FIFO configuration reads the batch halfword"
+  },
+  {
+   "address": "0x004ba422",
+   "bytes": "554800687047",
+   "label": "stabilizer: compass-open flag getter"
+  },
+  {
+   "address": "0x004ba578",
+   "bytes": "d8790720",
+   "label": "stabilizer: compass-open flag literal 0x200779d8"
+  },
+  {
+   "address": "0x004b81ec",
+   "bytes": "c00e0020",
+   "label": "stabilizer: mode table literal 0x20000ec0"
+  },
+  {
+   "address": "0x004b8740",
+   "bytes": "67840720",
+   "label": "stabilizer: mode byte literal 0x20078467"
+  },
+  {
+   "address": "0x004b6d94",
+   "bytes": "74830720",
+   "label": "stabilizer: batch halfword literal 0x20078374"
+  },
+  {
+   "address": "0x004b780c",
+   "bytes": "18550020",
+   "label": "stabilizer: gyro enable flag literal 0x20005518"
   }
  ],
  "patch_sites": [
@@ -4795,6 +4971,11 @@
   {
    "address": "0x004b75be",
    "old": "00210170",
+   "write_size": 4
+  },
+  {
+   "address": "0x004b9a44",
+   "old": "fff7cafc",
    "write_size": 4
   }
  ],
@@ -5037,5 +5218,10 @@
   "evidence": "patches/volume_gate.c (contract comment)",
   "scope": "Two reviewed 4-byte bl hooks in thread.audio ahead of the stock PCM dispatcher; dormant until a field-132 CONFIGURE, lease-held (10 min), no boot or capacity changes",
   "date": "2026-10-10"
+ },
+ "stabilizer_review": {
+  "evidence": "docs/stabilization.md",
+  "scope": "One reviewed 4-byte bl hook in the gyro branch of DRV_IMUDataParserCallback; dormant until a field-134 CONFIGURE under a framebuffer lease; changes two RAM work mode rows while running and restores them; no boot or capacity changes",
+  "date": "2026-12-02"
  }
 }

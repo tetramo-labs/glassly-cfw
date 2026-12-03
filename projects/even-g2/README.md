@@ -538,6 +538,44 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Gyro stabilization (revision 57)
+
+Revision 57 (`GLASSLYCFW/57`) can move the whole frame against head rotation,
+so text holds still against the world while the head shakes or bobs.
+
+ * Settings field 134 (`['G','S',1,op,...]`) turns it on and carries the
+   tuning: which gyro axis drives each direction and its sign, pixels per
+   degree, how far the frame may travel, how fast it returns to the middle (or
+   never, which pins it in space until the travel runs out), a lead time and
+   the gyro batch size. Field 135 answers with a status that includes the
+   largest rate seen on each gyro axis, which is how the axis mapping is found
+   on a new pair of glasses.
+ * The right lens integrates the gyro and sends each new offset to the left
+   over the frame bridge (kind 4). Both lenses apply it when they copy the
+   shadow to the panel, so the shadow and every display mode are unchanged.
+   Only the rows that hold content are copied and refreshed for an offset.
+ * Gyro samples come from one new hook in the stock IMU parser. Stock hands
+   them over 10 at a time, about every 100 ms. While stabilization runs, the
+   batch in the RAM row of the compass work modes is lowered (2 by default) and
+   the stock sensor hub re-applies the mode; stopping restores the rows.
+ * It runs only under a live framebuffer lease, and a lapsed lease, a
+   CONFIGURE that switches it off and mode 11 all stop it and hand the IMU
+   back. Mode 10 and the stabilizer share the stock compass.
+
+The wire format, the stock code it relies on and what is still unverified are
+in [docs/stabilization.md](docs/stabilization.md). Host tests:
+`patches/host/stabilize_host_test.c` (the filter, the shifted copy against a
+per-pixel reference, dirty rows under random traffic, IMU ownership, lease
+loss and the bridge). The Blackwall harness has a `stabilizer` plan: on the
+compiled image a frame presented under an offset lands shifted with the
+previous frame cleared, clearing the offset restores the first frame byte for
+byte, and a CONFIGURE starts the tick on the timer task, which opens the stock
+compass and gets the sensor hub as far as DRV_IMUSetMode(2) with the lowered
+batch in the row (the board model stops at the IMU's first I2C write). The
+harness's present watch moved from `present_buffer`, now inlined, to
+`cfw_present_rows`. The image is 3,584 bytes under the MRAM ceiling. Revision
+57 has not been tested on hardware.
+
 ### A RESET racing lease loss, the gate handover and a missing display gate in the object cache (revision 56)
 
 Revision 56 (`GLASSLYCFW/56`) fixes three defects an independent review of

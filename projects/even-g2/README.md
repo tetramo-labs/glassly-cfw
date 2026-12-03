@@ -538,6 +538,21 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Stabilizer presents on sample arrival (revision 58)
+
+Revision 57 ran on glasses: the lowered gyro batch works (about 98 samples a
+second in pairs), but the wearer saw a large delay. Revision 58
+(`GLASSLYCFW/58`) starts the stabilizer's tick 1 ms after each batch of gyro
+samples instead of leaving the offset to wait up to 20 ms for the next tick,
+and follows the angular rate more closely when it extrapolates by the lead
+time. The status grows by four bytes: how long the last offset took from its
+gyro samples to the panel buffer, the longest such time since the last status,
+and how many ticks found the previous frame still uncopied. The wire format is
+otherwise unchanged and the first 56 status bytes are as in revision 57. Host
+test: the timer is started once per millisecond of samples and the latency
+bytes are checked in `patches/host/stabilize_host_test.c`. Revision 58 has not
+been tested on hardware.
+
 ### Gyro stabilization (revision 57)
 
 Revision 57 (`GLASSLYCFW/57`) can move the whole frame against head rotation,

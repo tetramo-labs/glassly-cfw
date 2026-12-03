@@ -533,7 +533,7 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     present_rows(0, PANEL_H);
     configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
     assert(st->ticking && g_timer_ms == 20 && !st->imu_on && g_compass_starts == 0);
-    assert(g_sends == 1 && g_sent_len == 63 && g_sent[4] == 0xba && g_sent[5] == 0x08 && g_sent[6] == 56);
+    assert(g_sends == 1 && g_sent_len == 67 && g_sent[4] == 0xba && g_sent[5] == 0x08 && g_sent[6] == 60);
 
     stab_tick(&g_ctx);
     assert(st->imu_on && st->imu_owned && st->sampling && g_compass_starts == 1);
@@ -542,11 +542,17 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     assert(st->ticking);
 
     feed(0, 0, 0, STAB_WARMUP_SAMPLES, 10);
+    int starts = g_timer_starts;
     feed(DPS(20), 0, DPS(-10), 10, 10);
     assert(g_fixed_calls > 0);
+    assert(g_timer_starts == starts + 10 && g_timer_ms == 1);
+    feed(0, 0, 0, 2, 0);
+    assert(g_timer_starts == starts + 10);
     int sends = g_bridge_sends;
     stab_tick(&g_ctx);
+    assert(g_timer_ms == 20);
     assert(st->want_dx == 56 && st->want_dy == -28);
+    g_now += 7;
     assert(g_bridge_sends == sends + 1 && g_bridge[0] == 4 && g_bridge[1] == CFW_MESSAGE_RIGHT);
     assert(g_bridge[2] == 56 && g_bridge[3] == 0 && g_bridge[4] == 0xe4 && g_bridge[5] == 0xff);
     display_task();
@@ -561,7 +567,8 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     assert(b[4] == 1 && b[5] == 2 && b[6] == 2 && b[7] == 0 && b[54] == 1 && b[55] == 0x80);
     assert(b[8] == STAB_FLAG_ENABLED && b[11] == 64 && b[12] == 96 && b[14] == 20 && b[15] == 2);
     assert(b[24] == (10000 & 0xff) && b[25] == (10000 >> 8));
-    assert(b[26] == STAB_WARMUP_SAMPLES + 10 && b[30] == 1);
+    assert(b[26] == STAB_WARMUP_SAMPLES + 12 && b[30] == 1);
+    assert(b[56] == 7 && b[57] == 7 && b[58] == 0 && b[59] == 0 && st->latency_max == 0);
     assert(b[38] == 56 && b[39] == 0 && b[40] == 0xe4 && b[41] == 0xff);
     assert(b[42] == (20 * 16) % 256 && b[43] == (20 * 16) / 256);
     assert(b[46] == (uint8_t)(-10 * 16) && b[47] == 0xff);

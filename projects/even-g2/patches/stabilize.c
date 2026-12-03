@@ -20,7 +20,8 @@ typedef int (*stab_send_fn)(int type, int sid, unsigned char *buf, unsigned len)
 #define STAB_CONTROL_VERSION   1u
 #define STAB_OP_CONFIGURE      1u
 #define STAB_OP_QUERY          2u
-#define STAB_STATUS_LEN        56u
+#define STAB_STATUS_LEN        60u
+#define STAB_KICK_MS           1u
 #define STAB_BRIDGE_KIND       4u
 #define STAB_BRIDGE_LEN        6u
 #define STAB_ROW_SIZE          16u
@@ -134,9 +135,15 @@ __attribute__((used, noinline)) void stab_gyro_capture(const int32_t *fixed, voi
     STAB_FW_FIXED_TO_FLOAT(fixed, out, shift, count);
     customCfwContext *ctx = peekCustomCfwContext();
     if (ctx == 0 || !ctx->stab.sampling || count != 3u) return;
+    cfw_stabilizer *st = &ctx->stab;
     uint32_t now = FW_MS_TICK;
-    stab_sample(&ctx->stab.core, fixed, now);
-    ctx->stab.last_sample_tick = now;
+    stab_sample(&st->core, fixed, now);
+    st->last_sample_tick = now;
+    uint32_t timer = st->timer;
+    if (timer != 0u && st->kick_tick != now) {
+        st->kick_tick = now;
+        FW_TIMER_START(timer, STAB_KICK_MS);
+    }
 }
 
 STAB_COLD static void stab_bridge_send(cfw_stabilizer *st) {
@@ -156,6 +163,7 @@ STAB_COLD static void stab_halt(customCfwContext *ctx) {
     stab_recenter(&st->core);
     st->want_dx = 0;
     st->want_dy = 0;
+    st->offset_timed = 0u;
     if (was_on) stab_bridge_send(st);
 }
 
@@ -178,12 +186,17 @@ STAB_COLD static void stab_drive(customCfwContext *ctx) {
     int changed = stab_output(&st->core, &dx, &dy);
     st->want_dx = dx;
     st->want_dy = dy;
+    if (changed && !st->offset_timed) {
+        st->offset_tick = st->last_sample_tick;
+        st->offset_timed = 1u;
+    }
     if (changed || ++st->resend >= STAB_RESEND_TICKS) stab_bridge_send(st);
 }
 
 STAB_COLD static void stab_apply(customCfwContext *ctx) {
     cfw_stabilizer *st = &ctx->stab;
     if (st->want_dx == st->fb_dx && st->want_dy == st->fb_dy) return;
+    if (ctx->direct_pending && st->waited != 0xffffu) st->waited++;
     if (!ctx->direct_active || ctx->direct_pending || ctx->cache_lost) return;
     void *sem = FW_DISPLAY_SEM;
     if (sem == 0 || !FW_SEM_TAKE(sem, 0)) {
@@ -315,6 +328,12 @@ __attribute__((noinline)) static void cfw_stab_copy_rows(const customCfwContext 
 __attribute__((noinline)) static void cfw_stab_copied(customCfwContext *ctx, const uint8_t *shadow) {
     cfw_stabilizer *st = &ctx->stab;
     int full = st->job_full != 0u;
+    if (st->offset_timed && (st->fb_dx != st->job_dx || st->fb_dy != st->job_dy)) {
+        uint32_t elapsed = FW_MS_TICK - st->offset_tick;
+        st->latency_last = (uint8_t)(elapsed > 255u ? 255u : elapsed);
+        if (st->latency_last > st->latency_max) st->latency_max = st->latency_last;
+        st->offset_timed = 0u;
+    }
     st->fb_dx = st->job_dx;
     st->fb_dy = st->job_dy;
     st->job_full = 0u;
@@ -407,6 +426,10 @@ STAB_COLD static void stab_push_status(customCfwContext *ctx) {
     }
     b[54] = st->imu_starts;
     b[55] = (uint8_t)(st->reapplies | (STAB_FW_GYRO_NOW != 0u ? 0x80u : 0u));
+    b[56] = st->latency_last;
+    b[57] = st->latency_max;
+    stab_put16(b + 58, st->waited);
+    st->latency_max = 0u;
     STAB_FW_SEND(1, 9, p, 7u + STAB_STATUS_LEN);
 }
 

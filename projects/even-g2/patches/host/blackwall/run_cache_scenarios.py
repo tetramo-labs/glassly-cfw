@@ -707,7 +707,7 @@ def scenario_checks(ev):
         extra, peeks = stab_extra('stab-enable'), step.get('peeks', {})
         ticks = ev.hits('stab-enable', TAG_STAB_TICK)
         status = [row['data'] for row in ev.hits('stab-enable', TAG_SETTINGS_SEND)
-                  if row['data'].startswith('08031000ba0838475301')]
+                  if row['data'].startswith('08031000ba083c475301')]
         echoed = bool(status) and bytes.fromhex(status[0])[15:31] == STAB_CONFIG
         ok = (len(ev.hits('stab-enable', TAG_SETTINGS)) == 1 and extra.get('stab.core.cfg.flags') == 1
               and extra.get('stab.timer', 0) != 0 and len(ticks) >= 2 and len(status) == 1 and echoed)

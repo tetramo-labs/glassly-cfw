@@ -192,7 +192,7 @@ static inline void stab_sample(stab_state *s, const int32_t rate[3], uint32_t no
         int32_t p = s->pos[i] + step;
         p -= stab_mul_shift(p, s->leak, 16);
         s->pos[i] = stab_clamp_s(p, limit);
-        s->vel[i] += (step - s->vel[i]) >> 2;
+        s->vel[i] += (step - s->vel[i]) >> 1;
     }
 }
 

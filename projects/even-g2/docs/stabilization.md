@@ -1,12 +1,13 @@
 # Gyro stabilization
 
-Revision 57 can shift the whole 640x480 frame against head rotation, so text
-holds still against the world while the head shakes or bobs. The phone turns it
-on and tunes it with one settings field. Nothing runs until the phone sends
-that field under a framebuffer lease.
+From revision 57 the firmware can shift the whole 640x480 frame against head
+rotation, so text holds still against the world while the head shakes or bobs.
+The phone turns it on and tunes it with one settings field. Nothing runs until
+the phone sends that field under a framebuffer lease.
 
-Revision 57 has not run on glasses. The parts that only hardware can settle are
-listed at the end.
+Revision 57 ran on glasses on 2026-12-03; what that showed, and what is still
+open, is at the end. Revision 58 presents as soon as samples arrive and reports
+its own latency; it has not run on glasses.
 
 ## Control: settings field 134
 
@@ -73,6 +74,11 @@ path only works on the right lens, so the phone sees the right lens's status.
 | 48..53 | learned bias of each gyro axis, signed, 1/256 degree per second |
 | 54 | times the compass was opened |
 | 55 | bits 0..6 work mode re-applies since the IMU was taken, bit 7 gyro enabled |
+| 56 | revision 58: milliseconds from the gyro samples that moved the offset to that offset being copied to the panel buffer, last frame |
+| 57 | revision 58: the largest such time since the last status |
+| 58..59 | revision 58: ticks that found the previous frame not copied yet |
+
+Revision 57 sends the first 56 bytes.
 
 Bytes 42..47 are how the axis mapping is found: nod, read the status, and the
 axis with the large value is the vertical one. Its sign says whether to invert.
@@ -84,7 +90,9 @@ lapsed or released lease, a CONFIGURE with bit 0 clear and a mode 11 cleanup all
 stop it, hand the IMU back and put the frame back in the middle.
 
 The right lens does the measuring. A one-shot timer on the RTOS timer task
-runs every frame period. It reads the filter, and when the offset moved it
+runs every frame period, and from revision 58 also 1 ms after each batch of
+gyro samples, so an offset no longer waits up to a frame period for the next
+tick. It reads the filter, and when the offset moved it
 sends the new offset to the left lens over the frame bridge (kind 4:
 `[4][origin = right][x s16][y s16]`) and presents. The left lens applies what
 it receives. The offset is repeated every 25 ticks in case a bridge message was
@@ -138,11 +146,28 @@ status byte 7.
 Mode 10 and the stabilizer share the compass: a mode 10 stop while the
 stabilizer holds the IMU leaves it open, and the stabilizer closes it later.
 
+## Seen on hardware (revision 57, 2026-12-03)
+
+ * The lowered batch works: the status reported work mode 2, a batch of 2, the
+   gyro on, no table fault, no re-applies and about 98 samples a second (a
+   measured period of 10.22 ms).
+ * A nod shows on gyro Z. A head turn shows mostly on Y with about minus half
+   of it on X, so the IMU sits rotated about Z by roughly 25 degrees and X is
+   not the yaw axis. The app's horizontal default moved from X to Y.
+ * Vertical was the wrong way round with Z inverted, so the default is Z as it
+   comes. The sign for horizontal is still a guess.
+ * Nearly every offset change was presented within its own 20 ms tick, and the
+   display gate was busy for 4 ticks in about 2,400. The wearer still saw a
+   large delay, which is why revision 58 presents on sample arrival and the app
+   now sends a lead by default.
+
 ## Not verified on hardware
 
- * Which gyro axis is which. The defaults the app sends are a reading of the
-   stock Euler remap, and may be wrong in axis or sign.
- * Whether the IMU runs correctly with a FIFO batch of 1 or 2, and what it
+ * The sign of the horizontal axis, and the horizontal crosstalk from head
+   roll that using Y alone leaves.
+ * Where the delay the wearer sees comes from. The gyro's own low-pass filter,
+   the QSPI refresh and the panel are not measured by status bytes 56..57.
+ * Whether the IMU runs correctly with a FIFO batch of 1, and what a low batch
    costs in power. Flag bit 1 keeps the stock batch.
  * The pixels-per-degree figure behind the app's strength setting.
  * How late the left lens is. It follows the right over the bridge, and the

@@ -57,15 +57,18 @@ typedef struct {
     uint32_t timer;
     uint32_t last_sample_tick;
     uint32_t imu_check_tick;
+    uint32_t kick_tick;
+    uint32_t offset_tick;
     uint32_t saved_batch[2];
-    uint16_t presents, skipped, bridge_tx, bridge_rx;
+    uint16_t presents, skipped, bridge_tx, bridge_rx, waited;
     int16_t  want_dx, want_dy, job_dx, job_dy, fb_dx, fb_dy;
     uint16_t ext_top, ext_bot;
     uint8_t  saved_flags[2];
     volatile uint8_t sampling;
     volatile uint8_t ticking;
     uint8_t  imu_on, imu_owned, rows_patched, imu_starts, table_fault, resend, job_full, reapplies;
-    uint8_t  notify_buf[64];
+    uint8_t  offset_timed, latency_last, latency_max;
+    uint8_t  notify_buf[72];
 } cfw_stabilizer;
 
 /* One aligned word publishes a consistent size/CRC pair across the BLE and

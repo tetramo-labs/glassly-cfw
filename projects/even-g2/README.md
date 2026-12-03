@@ -538,6 +538,18 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Stabilizer latency no longer counts an offset that was taken back (revision 60)
+
+Revision 59 ran on glasses with a batch of 1: about 100 gyro samples a second
+and 3 to 18 ms from samples to the panel buffer. Its status also showed a
+latency of 95 ms once and 255 ms three times, which were not stalls. The
+timestamp of an offset change was kept when the offset went back to what the
+glass already showed before it could be presented, so the next change, however
+much later, was timed from the old one. Revision 60 (`GLASSLYCFW/60`) drops
+the timestamp when there is nothing left to present. Host test:
+`test_latency_forgets_an_offset_that_was_taken_back`, which revision 59
+fails. Revision 60 has not been tested on hardware.
+
 ### Stabilizer travel across the whole panel (revision 59)
 
 Revision 59 (`GLASSLYCFW/59`) lets the stabilized frame travel up to 320

@@ -82,7 +82,10 @@ path only works on the right lens, so the phone sees the right lens's status.
 | 57 | revision 58: the largest such time since the last status |
 | 58..59 | revision 58: ticks that found the previous frame not copied yet |
 
-Revision 57 sends the first 56 bytes.
+Revision 57 sends the first 56 bytes. In revisions 58 and 59 bytes 56..57 can
+read far too high (95 and 255 were seen): an offset that went back to what the
+glass showed before it was presented left its timestamp behind. Revision 60
+drops it.
 
 Bytes 42..47 are how the axis mapping is found: nod, read the status, and the
 axis with the large value is the vertical one. Its sign says whether to invert.
@@ -166,14 +169,25 @@ stabilizer holds the IMU leaves it open, and the stabilizer closes it later.
    large delay, which is why revision 58 presents on sample arrival and the app
    now sends a lead by default.
 
+## Seen on hardware (revision 59, 2026-12-03)
+
+ * A batch of 1 works: about 100 samples a second, no table fault, and the
+   IMU is handed back and taken again cleanly when stabilization is switched
+   off and on.
+ * From samples to the panel buffer takes 3 to 18 ms, about 16 ms at worst in
+   most 5 s windows. About a third of the ticks find the previous frame still
+   uncopied, so the display path shows up to about 65 frames a second.
+ * The wearer said it was all much better, with horizontal on Y, a batch of 1
+   and a 40 ms lead; the direction and the delay were not called out
+   separately.
+
 ## Not verified on hardware
 
  * Horizontal on Y, and the crosstalk from head roll that using Y alone
    leaves.
  * Where the delay the wearer sees comes from. The gyro's own low-pass filter,
    the QSPI refresh and the panel are not measured by status bytes 56..57.
- * Whether the IMU runs correctly with a FIFO batch of 1, and what a low batch
-   costs in power. Flag bit 1 keeps the stock batch.
+ * What a FIFO batch of 1 costs in power. Flag bit 1 keeps the stock batch.
  * The pixels-per-degree figure behind the app's strength setting.
  * How late the left lens is. It follows the right over the bridge, and the
    bridge's latency has never been measured.

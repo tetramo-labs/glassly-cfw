@@ -621,6 +621,32 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     assert(!st->ticking);
 }
 
+static void test_latency_forgets_an_offset_that_was_taken_back(void) {
+    fresh();
+    cfw_stabilizer *st = &g_ctx.stab;
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
+    configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
+    stab_tick(&g_ctx);
+    feed(0, 0, 0, STAB_WARMUP_SAMPLES, 10);
+    feed(DPS(20), 0, 0, 10, 10);
+    g_gate_busy = 1;
+    stab_tick(&g_ctx);
+    assert(st->want_dx == 56 && st->fb_dx == 0 && st->offset_timed && st->skipped == 1);
+    feed(DPS(-20), 0, 0, 10, 10);
+    stab_tick(&g_ctx);
+    assert(st->want_dx == 0 && !st->offset_timed && !g_ctx.direct_pending);
+    g_gate_busy = 0;
+    for (int i = 0; i < 40; i++) feed(0, 0, 0, 1, 10);
+    feed(0, 0, DPS(20), 10, 10);
+    stab_tick(&g_ctx);
+    assert(st->want_dy == 56 && g_ctx.direct_pending);
+    g_now += 5;
+    display_task();
+    expect_glass("offset after one was taken back");
+    assert(st->latency_last == 5 && st->latency_max == 5);
+}
+
 static void test_compass_is_shared_with_mode_10(void) {
     fresh();
     cfw_stabilizer *st = &g_ctx.stab;
@@ -788,6 +814,7 @@ int main(void) {
     test_glass_follows_offsets_and_content();
     test_busy_gate_skips_and_coalesced_presents_union();
     test_session_runs_the_imu_and_restores_it();
+    test_latency_forgets_an_offset_that_was_taken_back();
     test_compass_is_shared_with_mode_10();
     test_compass_closed_elsewhere_is_reopened();
     test_mode_that_ignores_the_row_is_reapplied_a_few_times();

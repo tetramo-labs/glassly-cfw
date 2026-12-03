@@ -195,7 +195,10 @@ STAB_COLD static void stab_drive(customCfwContext *ctx) {
 
 STAB_COLD static void stab_apply(customCfwContext *ctx) {
     cfw_stabilizer *st = &ctx->stab;
-    if (st->want_dx == st->fb_dx && st->want_dy == st->fb_dy) return;
+    if (st->want_dx == st->fb_dx && st->want_dy == st->fb_dy) {
+        st->offset_timed = 0u;
+        return;
+    }
     if (ctx->direct_pending && st->waited != 0xffffu) st->waited++;
     if (!ctx->direct_active || ctx->direct_pending || ctx->cache_lost) return;
     void *sem = FW_DISPLAY_SEM;

@@ -20,8 +20,8 @@ BLOCK_MAX = 4096
 FRAGMENT = 630
 PACING_FIELD = 2000
 
-# The same MemoMind One electronics in two frames.
-MODELS = ('H001Y', 'H001F')
+# The same MemoMind One electronics in three frames.
+MODELS = ('H001Y', 'H001F', 'H001M')
 
 
 class ProtocolError(FlashError):

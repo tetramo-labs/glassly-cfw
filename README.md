@@ -10,7 +10,7 @@ Glassly Flash Tool installs firmware that lets you use a supported controller or
 | 8BitDo Micro | USB | Official firmware v1.05 |
 | IINE Gamebrick Mini | USB | L1161 or L1162 from the supported 2025 production run, with factory firmware or the official IINE update. The tool checks your unit and offers backup and recovery for newer models. |
 | IINE Mini Retro Ananke Gen 2 | USB | Purple, Gray or Cream Yellow (L1254, L1255 or L1277) with official firmware V0900 |
-| MemoMind One | Bluetooth | H001Y or H001F glasses with official or Glassly firmware |
+| MemoMind One | Bluetooth | H001Y, H001F or H001M glasses with official or Glassly firmware |
 
 <a id="flash-a-controller"></a>
 

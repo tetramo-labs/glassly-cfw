@@ -1,6 +1,8 @@
 import hashlib
 import json
+from pathlib import Path
 import struct
+import tempfile
 import unittest
 from unittest import mock
 
@@ -36,6 +38,30 @@ def synthetic_ap(rcs):
     entry = romfs_entry("rcS", 2, 0, 0, rcs)
     image[root + script:root + script + len(entry)] = entry
     return bytes(image) + b"\xff" * 4096
+
+
+class FakeFileSystem:
+    def __init__(self, ap, damage_writes=0):
+        self.ap = bytearray(ap)
+        self.damage_writes = damage_writes
+        self.writes = []
+        self.deleted = []
+
+    def read_twice(self, path, size):
+        assert path == "/dev/ap"
+        return bytes(self.ap[:size])
+
+    def write_at(self, path, offset, data):
+        assert path == "/dev/ap"
+        self.writes.append((offset, bytes(data)))
+        written = bytearray(data)
+        if self.damage_writes:
+            self.damage_writes -= 1
+            written[0] ^= 0xFF
+        self.ap[offset:offset + len(written)] = written
+
+    def delete(self, path):
+        self.deleted.append(path)
 
 
 class BondKeyTests(unittest.TestCase):
@@ -80,6 +106,72 @@ class HookImageTests(unittest.TestCase):
             hook.hook_sector(b"\0" + self.ap[1:])
 
 
+class HookWriteTests(unittest.TestCase):
+    def setUp(self):
+        self.ap = synthetic_ap(hook.STOCK_RCS)
+        patcher = mock.patch.object(hook, "STOCK_AP_SHA256", hashlib.sha256(self.ap[:hook.STOCK_AP_SIZE]).hexdigest())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.backup = Path(temporary.name)
+        (self.backup / "ap.bin").write_bytes(self.ap)
+        (self.backup / "manifest.json").write_text(json.dumps({
+            "complete": True, "ap": "stock-2279", "device": {"sn": "SN1"},
+            "partitions": {"ap": {"sha256": hashlib.sha256(self.ap).hexdigest()}}}))
+        self.info = {"sn": "SN1", "battery": 80}
+
+    def test_install_writes_the_hooked_sector_and_clears_the_old_marker(self):
+        device = FakeFileSystem(self.ap)
+        result = cfw.install_hook(self.backup)(device, self.info)
+        self.assertTrue(result["hooked"])
+        self.assertEqual(device.deleted, ["/data/glassly.boot"])
+        self.assertEqual(len(device.writes), 1)
+        self.assertTrue(hook.hooked(bytes(device.ap)))
+
+    def test_failed_readback_writes_the_stock_sector_back(self):
+        device = FakeFileSystem(self.ap, damage_writes=1)
+        with self.assertRaisesRegex(FlashError, "written back and verified"):
+            cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(len(device.writes), 2)
+        self.assertEqual(bytes(device.ap), self.ap)
+
+    def test_install_refuses_when_the_ap_changed_since_the_backup(self):
+        device = FakeFileSystem(self.ap[:100] + b"\0" + self.ap[101:])
+        with self.assertRaisesRegex(FlashError, "changed since that backup"):
+            cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(device.writes, [])
+
+    def test_install_refuses_a_low_battery(self):
+        device = FakeFileSystem(self.ap)
+        with self.assertRaisesRegex(FlashError, "Charge"):
+            cfw.install_hook(self.backup)(device, {"sn": "SN1", "battery": 20})
+        self.assertEqual(device.writes, [])
+
+    def test_backup_of_other_glasses_is_refused(self):
+        with self.assertRaisesRegex(FlashError, "not a complete backup"):
+            cfw.install_hook(self.backup)(FakeFileSystem(self.ap), {"sn": "SN2", "battery": 80})
+
+    def test_unhook_restores_the_backup_exactly(self):
+        device = FakeFileSystem(self.ap)
+        cfw.install_hook(self.backup)(device, self.info)
+        result = cfw.remove_hook(self.backup)(device, self.info)
+        self.assertTrue(result["changed"])
+        self.assertEqual(bytes(device.ap), self.ap)
+
+    def test_unhook_leaves_an_unexpected_image_alone(self):
+        device = FakeFileSystem(self.ap[:100] + b"\0" + self.ap[101:])
+        with self.assertRaisesRegex(FlashError, "differs from both"):
+            cfw.remove_hook(self.backup)(device, self.info)
+        self.assertEqual(device.writes, [])
+
+    def test_writes_need_the_developer_override(self):
+        with mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(FlashError):
+            cfw.developer_only()
+        with mock.patch.dict("os.environ", {"GLASSLY_FLASHER_DEVELOPER": "1"}):
+            cfw.developer_only()
+
+
 class FakeFtp:
     def __init__(self, files, listing=()):
         self.files = files
@@ -106,6 +198,14 @@ class FakeFtp:
         callback(data(self.reads) if callable(data) else data)
         return "226 Transfer complete"
 
+    def storbinary(self, command, source, blocksize, rest=None):
+        path = command.split(" ", 1)[1]
+        data = source.read()
+        current = bytearray(self.files.get(path, b""))
+        current[rest:rest + len(data)] = data
+        self.files[path] = bytes(current)
+        return "226 Transfer complete"
+
     def quit(self):
         return "221 Bye"
 
@@ -125,6 +225,13 @@ class FileSystemTests(unittest.TestCase):
         with self.assertRaisesRegex(FlashError, "differ"):
             ftp.FileSystem("secret", factory=lambda: fake).read_twice("/dev/misc", 4)
 
+    def test_write_at_seeks_and_never_starts_at_zero(self):
+        fake = FakeFtp({"/dev/ap": b"\0" * 16})
+        filesystem = ftp.FileSystem("secret", factory=lambda: fake)
+        filesystem.write_at("/dev/ap", 8, b"\1\2")
+        self.assertEqual(fake.files["/dev/ap"], b"\0" * 8 + b"\1\2" + b"\0" * 6)
+        with self.assertRaises(FlashError):
+            filesystem.write_at("/dev/ap", 0, b"\1")
 
 
 if __name__ == "__main__":

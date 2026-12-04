@@ -122,3 +122,27 @@ The key is written with mode 0600 to `halliday-g2/bond-keys.json` in the flasher
 Every listed partition is read twice: `misc`, `bootinfo`, `factory`, `elevoc_lic`, `ota_info`, `ota_flag`, `smfjson`, `updll`, `updll1`, `bes_reserved`, `ota_b`, `hifi`, `apc1`, `data`, `ap` and the 16 MiB `bes_flash`. A partition whose reads differ stops the backup, except `data` and `bes_flash`, which hold the live littlefs volume; for those both reads are kept and the manifest marks them unstable. A dropped FTP connection during a read gets a fresh session and up to three attempts. The NAND devices (`bes_nand`, `nand0`–`nand2`, 128 MiB) are not read. `check` reports whether `/dev/ap` is stock, hooked or neither, and reads the boot marker `/data/glassly.boot`.
 
 On the development pair (2026-12-04) the backup took 75 seconds and every partition, `data` and `bes_flash` included, read identically twice. In `bes_flash`, `ap` starts at `0x190000` (the code runs from XIP at `0x10190000`), `ota_flag` at `0x188000`, `ota_b` at `0x40000`, `data` at `0x810000`, `updll` at `0xa10000`, `apc1` at `0xb10000`, `hifi` at `0xe10000`, `smfjson` at `0xfd0000`, `misc` at `0xfe0000`, `elevoc_lic` at `0xff4000` and `factory` at `0xffc000`. The installed `ap` equals the OTA's `nuttx_ap.bin` except for its first four bytes: the package ships `ffffffff` and the installer stamps the BES boot magic `0xbe57ec1c` there, as it does for `apc1` and `hifi`. The boot header after it reads security 0 and signature length 0, and no hash or CRC of the image appears anywhere in the 16 MiB of NOR.
+
+## Glassly startup hook
+
+The AP image carries its `/etc` as a ROMFS at AP offset `0x2803f8`, and `/etc/init.d/rcS` (324 bytes) sits wholly inside the 8 KiB sector at AP offset `0x282000`. `rc.sysinit` mounts `/data` (littlefs on `/dev/data`) before `rcS` runs. The hook rewrites that one sector: `rcS` keeps its length and its stock behaviour, minus three log-only `echo` lines, and after `bluetoothd` and the ADB branch it adds:
+
+```sh
+uname -a > /data/glassly.boot
+if [ ! -f /data/glassly.off ]
+then
+insmod /data/glassly.o glassly
+fi
+```
+
+The marker proves the hooked script ran on the current boot. Until `/data/glassly.o` exists the `insmod` fails harmlessly. Once a module is installed, creating `/data/glassly.off` over filesystem FTP disables it, as long as the glasses still boot to Bluetooth.
+
+The `hook` and `unhook` commands write only with `GLASSLY_FLASHER_DEVELOPER=1`, and only from a complete backup of the same glasses whose AP is installed stock build 2279. `hook` needs at least 50% battery. It reads `/dev/ap` twice and refuses if it differs from the backup, deletes the old marker, then writes the 8 KiB sector with `REST` and `STOR` at a non-zero offset, so the server never truncates the partition. It reads the whole partition back twice. If the readback differs from the expected image, it writes the stock sector back and verifies that. `unhook` writes the backup's stock sector back if the AP holds exactly the hooked image.
+
+```sh
+GLASSLY_FLASHER_DEVELOPER=1 .venv/bin/python -m glassly_flasher --cli halliday-g2 hook Halliday-G2-XXXX --backup BACKUP_FOLDER
+.venv/bin/python -m glassly_flasher --cli halliday-g2 check Halliday-G2-XXXX
+GLASSLY_FLASHER_DEVELOPER=1 .venv/bin/python -m glassly_flasher --cli halliday-g2 unhook Halliday-G2-XXXX --backup BACKUP_FOLDER
+```
+
+Restart the glasses after `hook`, then run `check`: `boot_marker` holds the `uname -a` line written during that boot. Both modes are the way back only while the stock OS boots far enough for Bluetooth and Wi-Fi. There is no independent recovery path for an AP that does not boot.

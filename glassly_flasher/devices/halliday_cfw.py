@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 import ftplib
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,8 @@ from .halliday_protocol import BOND_KEY_PATTERN
 
 PACKAGE = "com.halliday.oasis"
 MMKV = f"/data/data/{PACKAGE}/app_flutter/mmkv/mmkv.default"
+DEVELOPER = "GLASSLY_FLASHER_DEVELOPER"
+MIN_BATTERY = 50
 
 
 def folder():
@@ -196,6 +199,70 @@ def backup(filesystem, info):
     _private(target / "manifest.json", json.dumps(manifest, indent=2).encode())
     return {"backup": str(target), "ap": manifest["ap"],
             "partitions": {name: entry["sha256"] for name, entry in manifest["partitions"].items()}}
+
+
+def load_backup(path, serial):
+    path = Path(path)
+    manifest = json.loads((path / "manifest.json").read_text())
+    if not manifest.get("complete") or manifest["device"].get("sn") != serial:
+        raise FlashError(f"{path} is not a complete backup of these glasses. Run `--cli halliday-g2 backup` first.")
+    if manifest.get("ap") != "stock-2279":
+        raise FlashError(f"{path} does not hold the stock build 2279 AP. Take a backup of unhooked stock glasses.")
+    ap = (path / "ap.bin").read_bytes()
+    if hashlib.sha256(ap).hexdigest() != manifest["partitions"]["ap"]["sha256"]:
+        raise FlashError(f"{path / 'ap.bin'} no longer matches its manifest. Take a new backup.")
+    return ap
+
+
+def developer_only():
+    if os.environ.get(DEVELOPER) != "1":
+        raise FlashError("Writing the Halliday G2 startup hook is limited to developer glasses until it has been "
+                         "verified on hardware.")
+
+
+def _write_sector(filesystem, ap, sector, data, expected):
+    filesystem.write_at("/dev/ap", sector, data)
+    return filesystem.read_twice("/dev/ap", len(ap)) == expected
+
+
+def install_hook(backup_path):
+    def work(filesystem, info):
+        saved = load_backup(backup_path, info["sn"])
+        if not isinstance(info.get("battery"), int) or info["battery"] < MIN_BATTERY:
+            raise FlashError(f"Charge the glasses to at least {MIN_BATTERY}% first.")
+        current = filesystem.read_twice("/dev/ap", len(saved))
+        if current != saved:
+            raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
+        sector, before, after = hook.hook_sector(current)
+        expected = current[:sector] + after + current[sector + len(after):]
+        filesystem.delete(hook.MARKER)
+        print(f"Writing the hooked startup sector at AP 0x{sector:x}. Keep the glasses close and powered.",
+              file=sys.stderr)
+        if _write_sector(filesystem, current, sector, after, expected):
+            return {"hooked": True, "sector": f"0x{sector:x}",
+                    "next": "Restart the glasses, then run `--cli halliday-g2 check`."}
+        restored = _write_sector(filesystem, current, sector, before, current)
+        raise FlashError("The hooked sector did not read back correctly. " + (
+            "The stock sector was written back and verified; the glasses are unchanged." if restored else
+            "Restoring the stock sector did not verify either. Do not restart the glasses; run "
+            "`--cli halliday-g2 unhook` with the same backup."))
+    return work
+
+
+def remove_hook(backup_path):
+    def work(filesystem, info):
+        saved = load_backup(backup_path, info["sn"])
+        current = filesystem.read_twice("/dev/ap", len(saved))
+        if current == saved:
+            return {"hooked": False, "changed": False}
+        sector, before, after = hook.hook_sector(saved)
+        if current != saved[:sector] + after + saved[sector + len(after):]:
+            raise FlashError("The AP partition differs from both the backup and the Glassly hook. Nothing was written.")
+        if not _write_sector(filesystem, current, sector, before, saved):
+            raise FlashError("The stock sector did not read back correctly. Do not restart the glasses; run unhook "
+                             "again.")
+        return {"hooked": False, "changed": True, "next": "Restart the glasses to run the stock startup script."}
+    return work
 
 
 def check(filesystem, info):

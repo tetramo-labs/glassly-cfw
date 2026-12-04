@@ -321,10 +321,14 @@ def main(argv):
     source.add_argument("--archive", type=Path, help="Read it from a tar of the app's data directory")
     keys.add_argument("--serial", help="ADB serial (defaults to the single USB device)")
     for mode, text in (("backup", "Read every listed partition twice over filesystem FTP and save it"),
-                       ("check", "Report the startup hook state and boot marker")):
+                       ("check", "Report the startup hook state and boot marker"),
+                       ("hook", "Install the Glassly startup hook (developer glasses only)"),
+                       ("unhook", "Restore the stock startup sector from a backup (developer glasses only)")):
         command = sub.add_parser(mode, help=text)
         command.add_argument("name", help="Bluetooth name shown in the Halliday app, such as Halliday-G2-06AE")
         command.add_argument("--interface", default="en0", help="Mac Wi-Fi interface (default en0)")
+        if mode in ("hook", "unhook"):
+            command.add_argument("--backup", type=Path, required=True, help="Folder written by the backup command")
     args = parser.parse_args(argv)
     try:
         if args.mode == "inspect-ota":
@@ -340,9 +344,13 @@ def main(argv):
             from . import halliday_cfw as cfw
             keys = cfw.bond_keys(cfw.read_mmkv(serial=args.serial, mmkv=args.mmkv, archive=args.archive))
             result = {"saved": str(cfw.save_bond_keys(keys)), "devices": len(keys)}
-        elif args.mode in ("backup", "check"):
+        elif args.mode in ("backup", "check", "hook", "unhook"):
             from . import halliday_cfw as cfw
-            result = cfw.run(args.name, args.interface, cfw.backup if args.mode == "backup" else cfw.check)
+            if args.mode in ("hook", "unhook"):
+                cfw.developer_only()
+            work = {"backup": lambda: cfw.backup, "check": lambda: cfw.check,
+                    "hook": lambda: cfw.install_hook(args.backup), "unhook": lambda: cfw.remove_hook(args.backup)}
+            result = cfw.run(args.name, args.interface, work[args.mode]())
         else:
             if args.wait < 0:
                 parser.error("--wait must be zero or greater")

@@ -2,6 +2,7 @@
 
 import ftplib
 import hashlib
+from io import BytesIO
 import re
 
 from .base import FlashError
@@ -90,6 +91,20 @@ class FileSystem:
         if first != second:
             raise FlashError(f"Two reads of {path} differ. Nothing was written.")
         return first
+
+    def write_at(self, path, offset, data):
+        if offset <= 0:
+            raise FlashError("Partition writes start after byte 0 so the server never truncates the device.")
+        response = self.ftp.storbinary("STOR " + path, BytesIO(data), blocksize=len(data), rest=offset)
+        if not response.startswith(("226", "250")):
+            raise FlashError(f"The glasses did not confirm the write to {path}.")
+
+    def delete(self, path):
+        try:
+            self.ftp.delete(path)
+        except ftplib.error_perm as error:
+            if not str(error).startswith("550"):
+                raise
 
     def exists(self, directory, name):
         lines = []

@@ -16,3 +16,109 @@ Choose a fresh output directory. To finish, press Ctrl-C or create a file named 
 ## Mac firmware preflight
 
 Run `./scripts/g2-preflight` to test the build 2279 About-label image offline. Use `--ota FILE` and `--image FILE` to select files. Exit 0 identifies the exact stock AP image, exit 2 identifies the exact label edit outside the stock manifest, and exit 1 indicates an input error or unexpected changes. This command reads local files only.
+
+## Check a G2 update from the Mac
+
+From the monorepo root, use the Glassly Flash Tool CLI. For a live check, attach the paired Android phone over USB, open the Halliday companion and enable root for ADB. The probe reads the timestamp of the last device firmware report. While the companion is on the matching glasses network, it checks the direct phone route and reads the update server's FTP greeting over that interface. The Mac keeps its current Wi-Fi connection.
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 probe --wait 120
+```
+
+Use `--serial SERIAL` to select a particular phone. Exit 0 means the NuttX FTP endpoint answered. Exit 2 means the endpoint was unavailable before the timeout. Exit 1 indicates an error. Each run prints its log path to stderr and writes a timestamped JSON Lines file under the flasher backup directory in `halliday-g2-probes/`. It flushes each sample as it runs and records completion, errors or Ctrl-C. The final JSON summary also goes to stdout. At startup the USB probe checks the phone’s Bluetooth power setting and records the timestamp and outcome of the last companion handshake for the same glasses. A historical bond acknowledgement can remain in the log after Bluetooth is turned off. The USB probe also records the companion’s last update eligibility decision and its phone-log timestamp when available. During the captured stock update, the paired companion announced the OTA, started Wi-Fi, waited for the glasses’ access point and started FTP over BLE. Its Android connector then requested the named network and bound the companion process to it. The probe observes that sequence’s Wi-Fi endpoint. Starting the probe alone does not open an OTA session.
+
+If you choose to join the G2 access point with the Mac, start this command first. Replace `en0` with your Wi-Fi interface if different. It waits locally for three minutes, binds the probe to that interface on the expected subnet, and saves the result even while the chat is offline. Rejoin your usual Wi-Fi after the probe finishes.
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 probe --mac-interface en0 --wait 180 > /tmp/halliday-g2-probe.json
+```
+
+For a direct Bluetooth check from macOS with the Swift tools installed, pass the exact device name shown in the companion. This discovers the OTA control service, subscribes to its notification characteristic and requests the protocol greeting and device information. It exits after 25 seconds and reports the last stage reached. A firmware result requires a matching response from the named pair.
+
+```sh
+swift projects/halliday-g2/scripts/g2-ble-info.swift Halliday-G2-XXXX
+```
+
+To inspect the captured official ZIP and verify a completed BLE exchange, run the following commands. Capture verification needs TShark on PATH.
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 inspect-ota projects/halliday-g2/captures/initial-setup/ota/ota.zip
+.venv/bin/python -m glassly_flasher --cli halliday-g2 verify-update projects/halliday-g2/captures/initial-setup/session/hci-001.btsnoop
+```
+
+The verifier checks the OTA filename, request/acknowledgement pairs, archive CRC32, reboot indications and a matching device identity reporting build 2279. Bluetooth records cover the control exchange. The ZIP travels over Wi-Fi. The stock FTP staging routine is available to an established update session and checks the completion reply and staged size before returning the finalization CRC. Installing the development image requires an update path on the glasses that accepts its signer.
+
+On the development pair, the Mac connected to the G2 LE service and received the expected protocol greeting. The device-info request returned reply type `0x21` with status `0x19`. Its meaning is unconfirmed. The paired phone's stock update capture contains the full device-info response reporting build 2279. The 7,218,510-byte stock ZIP also passed a byte-for-byte loopback FTP transfer with finalization CRC32 `6788fd80`.
+
+## App-level Bluetooth pairing
+
+In the captured first pairing, Halliday Android 1.2.0 reports `credentialSource=serverIssued` for `CmdBond`. It marks the BLE session ready after `CmdVersion` and `CmdBond` succeed, then reads device info and synchronizes the binding with the service. On reconnect, the app reports the version acknowledgement, bond acknowledgement and ready flag separately.
+
+REA identified the ARM64 Flutter AOT snapshot in the installed split APK. Its embedded names include `_prepareServerIssuedBondKeyBeforeBle`, `_requestAndStoreServerIssuedBondKey` and `_validateServerIssuedBondKeyForHandshake`. Those names corroborate the credential source recorded in the pairing trace. The capture establishes the phone’s enrollment; it does not establish a desktop enrollment API or the meaning of the Mac’s device-info status `0x19`.
+
+## Recovered updater and modified companion
+
+Static analysis of the captured retail APK recovered 3,402 smali classes and annotated ARM64 code for 23,308 functions across 1,923 Dart modules. The local-file updater is registered at `/engineering/device/ota/loop`. It reads a selected ZIP, calculates its CRC32 and calls the normal OTA transport. It does not use the server-download SHA-256 checker.
+
+The development companion builder redirects the Device settings firmware action to that updater, requires only firmware A, always selects A, and stops after success or a handled failure. It preserves the existing bonding handshake and OTA transport. The original engineering page still shows its A/B controls. The built APK set is in the ignored `captures/companion-local-ota-1.2.0/` directory. All splits pass signature and alignment verification; the native patch also passes isolated ARM64 execution checks. The APKs are installed and running on the rooted Pixel after app-data backup and restoration. Installation required replacing the vendor-signed package and preserving its Play installer attribution. The modified app completed the existing bond handshake and opened the local updater on the development pair. It transferred the 7,224,695-byte label-only ZIP over the Pixel’s Wi-Fi connection, verified the remote size and received the CRC finalization ACK plus reboot indication. After reconnecting, the glasses returned OTA status 2 (`UPGRADE_FAILED`) and reported build 2279. The failure cause is undetermined; see the live-test record in the static-analysis document.
+
+[Static analysis, function addresses, build commands and validation limits](STATIC_ANALYSIS.md) document the recovered handshake, Wi-Fi/FTP sequence and reproducible APK patch. The desktop codec in `glassly_flasher/devices/halliday_protocol.py` constructs the recovered commands and checks packet lengths and checksums. It is an offline component, not an automatic flasher.
+
+## Build the development OTA
+
+From this project directory, use a JDK with `jarsigner` on PATH. Supply an RSA signing key in a development keystore, the keystore password in a private file, and an unused output filename. The default key alias is `glassly-development`. Select a different key with `--alias`.
+
+```sh
+python3 scripts/build_dev_ota.py captures/initial-setup/ota/ota.zip \
+  captures/patched-2279/nuttx_ap.bin captures/patched-2279/label-test.zip \
+  captures/local-dev-signing/glassly-dev.p12 captures/local-dev-signing/store.pass
+```
+
+The builder checks the stock archive hash and the exact label edit, signs the archive with the local key, verifies the signature against that key and compares all seven payloads before publishing the output. Retail G2 acceptance of this development identity has not been demonstrated.
+
+For a separate comparison archive that retains every vendor `META-INF` file byte-for-byte, omit signing credentials and pass `--preserve-vendor-meta-inf`:
+
+```sh
+python3 scripts/build_dev_ota.py captures/initial-setup/ota/ota.zip \
+  captures/patched-2279/nuttx_ap.bin captures/patched-2279/glassly-vendor-meta-block-2279.zip \
+  --preserve-vendor-meta-inf
+```
+
+This preserves the original manifest, certificate, signature file, and the 4,096-byte APK signing block outside `META-INF`. The edited AP image no longer matches the signed manifest digest; preserving these files does not produce a valid vendor signature for the modified firmware. The builder verifies the exact label edit, ZIP CRCs and equality of every other entry. This mode does not install the archive.
+
+To build the higher-version comparison, add `--bump-version`. This raises the AP's numeric `build_no` and diagnostic value to 2280, all three build labels to 2280, and the six firmware version strings across AP, Bluetooth and Wi-Fi images to `1.2.1.202611240200`. It retains the About-label edit and uses fixed-width, stock-checked patches.
+
+```sh
+python3 scripts/build_dev_ota.py captures/initial-setup/ota/ota.zip \
+  captures/patched-2279/nuttx_ap.bin captures/patched-2279/ota_2280_glassly_vendor.zip \
+  --preserve-vendor-meta-inf --bump-version
+```
+
+The filename supplies the local updater's expected-build hint. On the development pair, this package transferred and finalized successfully but returned `UPGRADE_FAILED` (status 2) after reboot; a fresh device report remained on build 2279. The exact installer failure is undetermined, and preserved vendor signatures still do not authenticate the edited images. See the build 2280 hardware-attempt record in [the analysis notes](STATIC_ANALYSIS.md#build-2280-hardware-attempt-2026-11-24).
+
+To check whether the selected file matches the companion’s last recorded server offer for a build, run this from the monorepo root. The check compares the ZIP against the byte count and SHA-256 in the captured response. Exit 0 means both match, exit 2 means the archive differs, and exit 1 indicates missing or unreadable input.
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 check-offer projects/halliday-g2/captures/patched-2279/glassly-development-2279.zip --build 2279 --app-log projects/halliday-g2/captures/initial-setup/ota/app.log
+```
+
+## Filesystem backup over Wi-Fi
+
+Build 2279 accepts four FTP accounts in its FTP-start handler (`0x10673414`, a `strcmp` chain over `ota`, `fs`, `record` and `ftp`). The `fs` account opens the whole NuttX filesystem, including the raw flash devices under `/dev`, over the glasses' own access point. The Mac does the whole exchange itself: Bluetooth version and bond with the companion's existing key, Wi-Fi AP start, a wait for `status: started`, FTP start for `fs`, then a join of the glasses network on `en0`. A heartbeat keeps the Bluetooth session open while FTP runs. The Mac leaves the glasses network, forgets it and power-cycles Wi-Fi when the command ends, so it rejoins its usual network.
+
+Save the bond key once. It comes from the companion's MMKV store (`app_flutter/mmkv/mmkv.default`, key `device_bond_keys`), read through root ADB or from a copy of the app data:
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 bond-key --from-phone
+.venv/bin/python -m glassly_flasher --cli halliday-g2 bond-key --archive projects/halliday-g2/captures/install-20261124T012801Z/credential-data.tar
+```
+
+The key is written with mode 0600 to `halliday-g2/bond-keys.json` in the flasher backup directory. Close the Halliday app on the phone (or turn off its Bluetooth) so the glasses accept the Mac, then back up:
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 backup Halliday-G2-XXXX
+```
+
+Every listed partition is read twice: `misc`, `bootinfo`, `factory`, `elevoc_lic`, `ota_info`, `ota_flag`, `smfjson`, `updll`, `updll1`, `bes_reserved`, `ota_b`, `hifi`, `apc1`, `data`, `ap` and the 16 MiB `bes_flash`. A partition whose reads differ stops the backup, except `data` and `bes_flash`, which hold the live littlefs volume; for those both reads are kept and the manifest marks them unstable. A dropped FTP connection during a read gets a fresh session and up to three attempts. The NAND devices (`bes_nand`, `nand0`–`nand2`, 128 MiB) are not read. `check` reports whether `/dev/ap` is stock, hooked or neither, and reads the boot marker `/data/glassly.boot`.
+
+On the development pair (2026-12-04) the backup took 75 seconds and every partition, `data` and `bes_flash` included, read identically twice. In `bes_flash`, `ap` starts at `0x190000` (the code runs from XIP at `0x10190000`), `ota_flag` at `0x188000`, `ota_b` at `0x40000`, `data` at `0x810000`, `updll` at `0xa10000`, `apc1` at `0xb10000`, `hifi` at `0xe10000`, `smfjson` at `0xfd0000`, `misc` at `0xfe0000`, `elevoc_lic` at `0xff4000` and `factory` at `0xffc000`. The installed `ap` equals the OTA's `nuttx_ap.bin` except for its first four bytes: the package ships `ffffffff` and the installer stamps the BES boot magic `0xbe57ec1c` there, as it does for `apc1` and `hifi`. The boot header after it reads security 0 and signature length 0, and no hash or CRC of the image appears anywhere in the 16 MiB of NOR.

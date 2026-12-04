@@ -25,11 +25,16 @@ def follow(events, done, console):
 
 
 def cli(argv):
+    if argv[:1] == ["halliday-g2"]:
+        from .devices.halliday import main as halliday
+        return halliday(argv[1:])
+
     from . import paths
     from .devices import DEVICES
     from .worker import main as worker
 
     parser = argparse.ArgumentParser(prog='glassly-flash-tool --cli',
+                                     epilog='Halliday diagnostics: --cli halliday-g2 --help',
                                      description='Flash from a terminal. IINE controllers, and every controller on '
                                                  'Linux, need sudo (Administrator on Windows).')
     parser.add_argument('device', choices=sorted(DEVICES))

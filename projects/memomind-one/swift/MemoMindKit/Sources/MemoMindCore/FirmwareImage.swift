@@ -240,8 +240,8 @@ private struct FirmwareRelease {
                         streams: streamPins(.bleFrames24)),
         // The input observer reports head raise and lower from the stock detector's state (GLASSLYCFW/28).
         FirmwareRelease(name: "head-lower-001",
-                        sha256: "78013c23226062d8a3b0aea5a3e8f6caca35c57cb1de3deee8176fc14c7320c7", byteCount: 2_244_141, modified: true,
-                        profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "8d653eeb77839ff547077de3f0edb22038937d8dfac67be6f3895f894b2c85c3",
+                        sha256: "a1b9063bbe60a8e448e4f42c0c9e87a043fb946b455f8aedc4ee900361987df4", byteCount: 2_244_141, modified: true,
+                        profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "a639a829d8ce4f251f4265a2ecd8c20caa6004852d6209d871dce75bbb909d52",
                         streams: streamPins(.headLower28)),
         FirmwareRelease(name: "latency-001",
                         sha256: "d2a11d71346511988c6e05adb1ab5fed9fcc89d8cb18f642cac12964eaf77206", byteCount: 2_244_038, modified: true,

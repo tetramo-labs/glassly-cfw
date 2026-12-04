@@ -149,6 +149,17 @@ def repack(data, replacements):
     return bytes(result)
 
 
+def relabel(data, major):
+    unpack_ota(data)
+    require(1 <= major <= 15, "Major version must fit the packed word's top four bits")
+    result = bytearray(data)
+    word = struct.unpack_from("<I", result, 22)[0]
+    struct.pack_into("<I", result, 22, (word & 0x0fffffff) | (major << 28))
+    struct.pack_into(">I", result, 14, crc(result[OUTER_SIZE:]))
+    unpack_ota(result)
+    return bytes(result)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
@@ -162,6 +173,11 @@ def main():
     build.add_argument("output", type=Path, help="New output file; never flashes")
     build.add_argument("--expected-sha256", required=True)
     build.add_argument("--body", action="append", default=[], metavar="INDEX=FILE")
+    label = subs.add_parser("relabel")
+    label.add_argument("source", type=Path)
+    label.add_argument("output", type=Path, help="New output file; never flashes")
+    label.add_argument("--expected-sha256", required=True)
+    label.add_argument("--major", type=int, required=True)
     args = parser.parse_args()
     try:
         data = args.source.read_bytes()
@@ -190,6 +206,15 @@ def main():
             report, _ = unpack_ota(result)
             report["offline_only"] = True
             report["byte_identical_to_source"] = result == data
+        elif args.command == "relabel":
+            require(sha(data) == args.expected_sha256, "Source hash differs from expected exact base")
+            result = relabel(data, args.major)
+            with args.output.open("xb") as stream:
+                stream.write(result)
+            report, _ = unpack_ota(result)
+            report["offline_only"] = True
+            report["sha256"] = sha(result)
+            report["container_header_sha256"] = sha(result[:STREAM_START])
         print(json.dumps(report, indent=2))
     except (OSError, ValueError, lzma.LZMAError, struct.error) as exc:
         parser.exit(2, f"{exc}\n")

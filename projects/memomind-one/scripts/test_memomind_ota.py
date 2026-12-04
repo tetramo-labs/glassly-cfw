@@ -2,7 +2,7 @@
 from pathlib import Path
 import unittest
 
-from memomind_ota import repack, sha, unpack_ota
+from memomind_ota import relabel, repack, sha, unpack_ota
 
 FIXTURE = Path(__file__).resolve().parents[1] / "captures/firmware/ota-1.0.3.127-jhv3_release.bin"
 EXPECTED = "08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712"
@@ -26,6 +26,17 @@ class StockOtaTests(unittest.TestCase):
 
     def test_unchanged_repack_is_byte_identical(self):
         self.assertEqual(repack(self.data, {}), self.data)
+
+    def test_relabel_changes_only_the_packed_major_and_the_outer_crc(self):
+        result = relabel(self.data, 2)
+        report, streams = unpack_ota(result)
+        self.assertEqual(report["inner_version_word"], 0x2000307f)
+        self.assertEqual([i for i in range(len(result)) if result[i] != self.data[i]], [14, 15, 16, 17, 25])
+        self.assertEqual([s["packed"] for s in streams], [s["packed"] for s in unpack_ota(self.data)[1]])
+        self.assertEqual(relabel(result, 1), self.data)
+        for major in (0, 16):
+            with self.assertRaises(ValueError):
+                relabel(self.data, major)
 
     def test_same_length_body_change_updates_every_checksum(self):
         _, original = unpack_ota(self.data)

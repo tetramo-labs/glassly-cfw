@@ -221,7 +221,11 @@ def developer_only():
 
 
 def _write_sector(filesystem, ap, sector, data, expected):
-    filesystem.write_at("/dev/ap", sector, data)
+    try:
+        filesystem.write_at("/dev/ap", sector, data)
+    except (OSError, EOFError, ftplib.Error) as error:
+        print(f"The write ended with {type(error).__name__}: {error}. Reading /dev/ap back.", file=sys.stderr)
+        filesystem.reconnect()
     return filesystem.read_twice("/dev/ap", len(ap)) == expected
 
 
@@ -241,6 +245,9 @@ def install_hook(backup_path):
         if _write_sector(filesystem, current, sector, after, expected):
             return {"hooked": True, "sector": f"0x{sector:x}",
                     "next": "Restart the glasses, then run `--cli halliday-g2 check`."}
+        if filesystem.read_twice("/dev/ap", len(current)) == current:
+            raise FlashError("The glasses did not take the hooked sector; /dev/ap still reads back as the stock "
+                             "backup. Nothing changed.")
         restored = _write_sector(filesystem, current, sector, before, current)
         raise FlashError("The hooked sector did not read back correctly. " + (
             "The stock sector was written back and verified; the glasses are unchanged." if restored else

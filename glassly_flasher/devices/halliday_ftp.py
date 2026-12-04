@@ -93,9 +93,14 @@ class FileSystem:
         return first
 
     def write_at(self, path, offset, data):
+        """The build 2279 server keeps a REST offset for every later transfer in the session, so a write always
+        ends its session and the next command starts a fresh one."""
         if offset <= 0:
             raise FlashError("Partition writes start after byte 0 so the server never truncates the device.")
-        response = self.ftp.storbinary("STOR " + path, BytesIO(data), blocksize=len(data), rest=offset)
+        try:
+            response = self.ftp.storbinary("STOR " + path, BytesIO(data), blocksize=len(data), rest=offset)
+        finally:
+            self.reconnect()
         if not response.startswith(("226", "250")):
             raise FlashError(f"The glasses did not confirm the write to {path}.")
 
@@ -110,6 +115,10 @@ class FileSystem:
         lines = []
         self.ftp.retrlines("LIST " + directory, lines.append)
         return any(line.split()[-1:] == [name] for line in lines)
+
+    def reconnect(self):
+        self.close()
+        self._connect()
 
     def close(self):
         try:

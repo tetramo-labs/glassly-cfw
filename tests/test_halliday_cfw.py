@@ -41,9 +41,11 @@ def synthetic_ap(rcs):
 
 
 class FakeFileSystem:
-    def __init__(self, ap, damage_writes=0):
+    def __init__(self, ap, damage_writes=0, drop_writes=0):
         self.ap = bytearray(ap)
         self.damage_writes = damage_writes
+        self.drop_writes = drop_writes
+        self.reconnects = 0
         self.writes = []
         self.deleted = []
 
@@ -54,6 +56,9 @@ class FakeFileSystem:
     def write_at(self, path, offset, data):
         assert path == "/dev/ap"
         self.writes.append((offset, bytes(data)))
+        if self.drop_writes:
+            self.drop_writes -= 1
+            raise ConnectionResetError(54, "Connection reset by peer")
         written = bytearray(data)
         if self.damage_writes:
             self.damage_writes -= 1
@@ -62,6 +67,9 @@ class FakeFileSystem:
 
     def delete(self, path):
         self.deleted.append(path)
+
+    def reconnect(self):
+        self.reconnects += 1
 
 
 class BondKeyTests(unittest.TestCase):
@@ -136,6 +144,14 @@ class HookWriteTests(unittest.TestCase):
         self.assertEqual(len(device.writes), 2)
         self.assertEqual(bytes(device.ap), self.ap)
 
+    def test_dropped_write_rereads_and_reports_an_unchanged_ap(self):
+        device = FakeFileSystem(self.ap, drop_writes=1)
+        with self.assertRaisesRegex(FlashError, "Nothing changed"):
+            cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(len(device.writes), 1)
+        self.assertEqual(device.reconnects, 1)
+        self.assertEqual(bytes(device.ap), self.ap)
+
     def test_install_refuses_when_the_ap_changed_since_the_backup(self):
         device = FakeFileSystem(self.ap[:100] + b"\0" + self.ap[101:])
         with self.assertRaisesRegex(FlashError, "changed since that backup"):
@@ -173,10 +189,13 @@ class HookWriteTests(unittest.TestCase):
 
 
 class FakeFtp:
+    """Keeps a REST offset for later transfers, as the build 2279 server does."""
+
     def __init__(self, files, listing=()):
         self.files = files
         self.listing = list(listing)
         self.reads = 0
+        self.restart = 0
 
     def connect(self, host, port, timeout):
         return "220 NuttX FTP Server"
@@ -195,19 +214,24 @@ class FakeFtp:
     def retrbinary(self, command, callback, blocksize):
         self.reads += 1
         data = self.files[command.split(" ", 1)[1]]
-        callback(data(self.reads) if callable(data) else data)
+        data = data(self.reads) if callable(data) else data
+        callback(data[self.restart:])
         return "226 Transfer complete"
 
     def storbinary(self, command, source, blocksize, rest=None):
         path = command.split(" ", 1)[1]
         data = source.read()
+        self.restart = rest if rest is not None else self.restart
         current = bytearray(self.files.get(path, b""))
-        current[rest:rest + len(data)] = data
+        current[self.restart:self.restart + len(data)] = data
         self.files[path] = bytes(current)
         return "226 Transfer complete"
 
     def quit(self):
         return "221 Bye"
+
+    def close(self):
+        pass
 
 
 class FileSystemTests(unittest.TestCase):
@@ -226,10 +250,11 @@ class FileSystemTests(unittest.TestCase):
             ftp.FileSystem("secret", factory=lambda: fake).read_twice("/dev/misc", 4)
 
     def test_write_at_seeks_and_never_starts_at_zero(self):
-        fake = FakeFtp({"/dev/ap": b"\0" * 16})
-        filesystem = ftp.FileSystem("secret", factory=lambda: fake)
+        files = {"/dev/ap": b"\0" * 16}
+        filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp(files))
         filesystem.write_at("/dev/ap", 8, b"\1\2")
-        self.assertEqual(fake.files["/dev/ap"], b"\0" * 8 + b"\1\2" + b"\0" * 6)
+        self.assertEqual(files["/dev/ap"], b"\0" * 8 + b"\1\2" + b"\0" * 6)
+        self.assertEqual(filesystem.read("/dev/ap", 16), b"\0" * 8 + b"\1\2" + b"\0" * 6)
         with self.assertRaises(FlashError):
             filesystem.write_at("/dev/ap", 0, b"\1")
 

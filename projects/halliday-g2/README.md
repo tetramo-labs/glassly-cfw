@@ -146,3 +146,9 @@ GLASSLY_FLASHER_DEVELOPER=1 .venv/bin/python -m glassly_flasher --cli halliday-g
 ```
 
 Restart the glasses after `hook`, then run `check`: `boot_marker` holds the `uname -a` line written during that boot. Both modes are the way back only while the stock OS boots far enough for Bluetooth and Wi-Fi. There is no independent recovery path for an AP that does not boot.
+
+### First hook attempt, 2026-12-04
+
+On the development pair, `hook` read `/dev/ap` twice, matched it to the backup, and sent `REST 0x282000` and `STOR /dev/ap` with the 8 KiB sector. The server reset the connection (`ECONNRESET`). A fresh session then read `/dev/ap` twice: both reads were identical and equal to the stock backup, sector included, so nothing was written. The cause of the reset is not known.
+
+A follow-up test on a scratch file in `/tmp` showed that `REST` and `STOR` write at the requested offset on this server, but the offset stays set for every later transfer in the same session. A plain `RETR` afterwards starts at the old offset. `write_at` now ends its session after every write. A write that drops is followed by a fresh read of `/dev/ap`, which reports an unchanged AP instead of a socket error. The hook has not been written.

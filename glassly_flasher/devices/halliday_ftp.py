@@ -2,7 +2,6 @@
 
 import ftplib
 import hashlib
-from io import BytesIO
 import re
 
 from .base import FlashError
@@ -12,6 +11,7 @@ PARTITIONS = ("misc", "bootinfo", "factory", "elevoc_lic", "ota_info", "ota_flag
               "bes_reserved", "ota_b", "hifi", "apc1", "data", "ap", "bes_flash")
 LIVE = ("data", "bes_flash")
 ATTEMPTS = 3
+WRITE_CHUNK = 512
 FLASH_BYTES = 16 * 1024 * 1024
 
 
@@ -94,15 +94,28 @@ class FileSystem:
 
     def write_at(self, path, offset, data):
         """The build 2279 server keeps a REST offset for every later transfer in the session, so a write always
-        ends its session and the next command starts a fresh one."""
+        ends its session and the next command starts a fresh one. It drops the session when a sector arrives as
+        one send, so data goes out in flash-page pieces."""
         if offset <= 0:
             raise FlashError("Partition writes start after byte 0 so the server never truncates the device.")
+        sent, dropped, reply = 0, None, ""
         try:
-            response = self.ftp.storbinary("STOR " + path, BytesIO(data), blocksize=len(data), rest=offset)
+            connection = self.ftp.transfercmd("STOR " + path, rest=offset)
+            try:
+                while sent < len(data):
+                    sent += connection.send(data[sent:sent + WRITE_CHUNK])
+            except OSError as error:
+                dropped = error
+            finally:
+                connection.close()
+            reply = self.ftp.voidresp()
+        except (OSError, EOFError, ftplib.Error) as error:
+            dropped = error
         finally:
             self.reconnect()
-        if not response.startswith(("226", "250")):
-            raise FlashError(f"The glasses did not confirm the write to {path}.")
+        if dropped is not None or not reply.startswith(("226", "250")):
+            raise FlashError(f"The glasses refused the write to {path} after {sent} of {len(data)} bytes "
+                             f"({dropped or reply}). Read {path} back before restarting them.")
 
     def delete(self, path):
         try:

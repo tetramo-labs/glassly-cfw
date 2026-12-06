@@ -223,9 +223,8 @@ def developer_only():
 def _write_sector(filesystem, ap, sector, data, expected):
     try:
         filesystem.write_at("/dev/ap", sector, data)
-    except (OSError, EOFError, ftplib.Error) as error:
-        print(f"The write ended with {type(error).__name__}: {error}. Reading /dev/ap back.", file=sys.stderr)
-        filesystem.reconnect()
+    except FlashError as error:
+        print(f"{error} Reading /dev/ap back.", file=sys.stderr)
     return filesystem.read_twice("/dev/ap", len(ap)) == expected
 
 

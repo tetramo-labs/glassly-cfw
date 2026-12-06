@@ -1,3 +1,4 @@
+import ftplib
 import hashlib
 import json
 from pathlib import Path
@@ -45,7 +46,6 @@ class FakeFileSystem:
         self.ap = bytearray(ap)
         self.damage_writes = damage_writes
         self.drop_writes = drop_writes
-        self.reconnects = 0
         self.writes = []
         self.deleted = []
 
@@ -58,7 +58,7 @@ class FakeFileSystem:
         self.writes.append((offset, bytes(data)))
         if self.drop_writes:
             self.drop_writes -= 1
-            raise ConnectionResetError(54, "Connection reset by peer")
+            raise FlashError("The glasses refused the write to /dev/ap after 2048 of 8192 bytes (550 Data send error !).")
         written = bytearray(data)
         if self.damage_writes:
             self.damage_writes -= 1
@@ -67,9 +67,6 @@ class FakeFileSystem:
 
     def delete(self, path):
         self.deleted.append(path)
-
-    def reconnect(self):
-        self.reconnects += 1
 
 
 class BondKeyTests(unittest.TestCase):
@@ -149,7 +146,6 @@ class HookWriteTests(unittest.TestCase):
         with self.assertRaisesRegex(FlashError, "Nothing changed"):
             cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(len(device.writes), 1)
-        self.assertEqual(device.reconnects, 1)
         self.assertEqual(bytes(device.ap), self.ap)
 
     def test_install_refuses_when_the_ap_changed_since_the_backup(self):
@@ -188,11 +184,31 @@ class HookWriteTests(unittest.TestCase):
             cfw.developer_only()
 
 
+class FakeUpload:
+    def __init__(self, path, refuse_after):
+        self.path, self.refuse_after = path, refuse_after
+        self.received = bytearray()
+        self.sends = []
+        self.refused = False
+
+    def send(self, data):
+        if self.refuse_after is not None and len(self.received) >= self.refuse_after:
+            self.refused = True
+            raise ConnectionResetError(54, "Connection reset by peer")
+        self.sends.append(len(data))
+        self.received.extend(data)
+        return len(data)
+
+    def close(self):
+        pass
+
+
 class FakeFtp:
     """Keeps a REST offset for later transfers, as the build 2279 server does."""
 
-    def __init__(self, files, listing=()):
+    def __init__(self, files, listing=(), refuse_after=None):
         self.files = files
+        self.refuse_after = refuse_after
         self.listing = list(listing)
         self.reads = 0
         self.restart = 0
@@ -218,13 +234,18 @@ class FakeFtp:
         callback(data[self.restart:])
         return "226 Transfer complete"
 
-    def storbinary(self, command, source, blocksize, rest=None):
-        path = command.split(" ", 1)[1]
-        data = source.read()
+    def transfercmd(self, command, rest=None):
         self.restart = rest if rest is not None else self.restart
-        current = bytearray(self.files.get(path, b""))
-        current[self.restart:self.restart + len(data)] = data
-        self.files[path] = bytes(current)
+        self.upload = FakeUpload(command.split(" ", 1)[1], self.refuse_after)
+        return self.upload
+
+    def voidresp(self):
+        upload = self.upload
+        if upload.refused:
+            raise ftplib.error_perm("550 Data send error !")
+        current = bytearray(self.files.get(upload.path, b""))
+        current[self.restart:self.restart + len(upload.received)] = upload.received
+        self.files[upload.path] = bytes(current)
         return "226 Transfer complete"
 
     def quit(self):
@@ -257,6 +278,19 @@ class FileSystemTests(unittest.TestCase):
         self.assertEqual(filesystem.read("/dev/ap", 16), b"\0" * 8 + b"\1\2" + b"\0" * 6)
         with self.assertRaises(FlashError):
             filesystem.write_at("/dev/ap", 0, b"\1")
+
+    def test_a_sector_goes_out_in_flash_page_pieces(self):
+        fake = FakeFtp({"/dev/ap": b"\0" * 4096})
+        ftp.FileSystem("secret", factory=lambda: fake).write_at("/dev/ap", 1024, b"\7" * 1300)
+        self.assertEqual(fake.upload.sends, [512, 512, 276])
+        self.assertEqual(fake.files["/dev/ap"], b"\0" * 1024 + b"\7" * 1300 + b"\0" * 1772)
+
+    def test_refused_write_reports_the_server_reply_and_leaves_the_device(self):
+        files = {"/dev/ap": b"\0" * 16}
+        filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp(files, refuse_after=512))
+        with self.assertRaisesRegex(FlashError, r"after 512 of 600 bytes \(550 Data send error !\)"):
+            filesystem.write_at("/dev/ap", 8, b"\1" * 600)
+        self.assertEqual(files["/dev/ap"], b"\0" * 16)
 
 
 if __name__ == "__main__":

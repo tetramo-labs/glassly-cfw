@@ -152,3 +152,11 @@ Restart the glasses after `hook`, then run `check`: `boot_marker` holds the `una
 On the development pair, `hook` read `/dev/ap` twice, matched it to the backup, and sent `REST 0x282000` and `STOR /dev/ap` with the 8 KiB sector. The server reset the connection (`ECONNRESET`). A fresh session then read `/dev/ap` twice: both reads were identical and equal to the stock backup, sector included, so nothing was written. The cause of the reset is not known.
 
 A follow-up test on a scratch file in `/tmp` showed that `REST` and `STOR` write at the requested offset on this server, but the offset stays set for every later transfer in the same session. A plain `RETR` afterwards starts at the old offset. `write_at` now ends its session after every write. A write that drops is followed by a fresh read of `/dev/ap`, which reports an unchanged AP instead of a socket error. The hook has not been written.
+
+### Hook written, 2026-12-06
+
+Three more attempts with the sector in one 8 KiB send failed the same way: the server answered `150`, then dropped the session with no reply, and `/dev/ap` stayed stock. Sending the same sector in 512-byte pieces worked: `320 Restart position ready`, `150`, `226 Transfer complete`, and two reads of `/dev/ap` equal to the hooked image. `write_at` now sends 512 bytes at a time and reports the server's reply when a write is refused. `check` reports `ap: hooked`; the boot marker has not been read yet because the glasses have not restarted.
+
+A one-byte rewrite of `/dev/misc` at offset 611 with its existing value also returned `226` and left the partition equal to the backup.
+
+On macOS the app that launches the tool needs Local Network access (System Settings, Privacy & Security). Without it the Mac joins the glasses Wi-Fi and gets an address, but every connection to 192.168.4.1 fails with "No route to host".

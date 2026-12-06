@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/56", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/57", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     /* Short and unknown commands are answered, never dispatched. */
     const uint8_t only_sid[] = { 0xF0 };
@@ -1382,28 +1382,35 @@ int main(int argc, char **argv)
     CHECK(host_ram3[0] == 0 && host_ram3[31] == 0 && host_ram3[sizeof host_ram3 - 1] == 0);
 
     /* Touch gestures: the redirected stock helper hands codes to the stock
-     * semaphore by default, reports them when asked, and can swallow them. */
+     * semaphore by default, reports them to a linked phone, and can swallow them. */
     uint8_t in_state[] = { 0xF0, 0x31 };
     CHECK(send_packet(in_state, sizeof in_state) == 0 && last_reply[2] == CFW_OK && last_reply[3] == 0 && last_reply_len == 20);
     host_touch_code = 2;
     last_reply_len = 0;
-    cfw_touch_event();                      /* semaphore not initialised yet: nothing given, nothing sent */
+    host_ancs_conn = 0;
+    cfw_touch_event();                      /* no phone, semaphore not initialised yet: nothing given, nothing sent */
     CHECK(host_sem_gives == 0 && last_reply_len == 0);
-    host_key_sem_ready = 1;
+    host_ancs_conn = &host_ancs_conn_object;
     cfw_touch_event();
-    CHECK(host_sem_gives == 1 && host_last_sem == (void *)host_key_sem && last_reply_len == 0);
+    CHECK(host_sem_gives == 0 && last_reply_len == 7 && last_reply[1] == 0x32 && last_reply[2] == CFW_OK && last_reply[3] == 0 && last_reply[4] == 2 && last_reply[5] == 2 && last_reply[6] == 0);
+    host_key_sem_ready = 1;
+    last_reply_len = 0;
+    cfw_touch_event();
+    CHECK(host_sem_gives == 1 && host_last_sem == (void *)host_key_sem && last_reply_len == 7 && last_reply[4] == 2 && last_reply[5] == 3);
     uint8_t in_notify[] = { 0xF0, 0x30, 0x01 };
     CHECK(send_packet(in_notify, sizeof in_notify) == 0 && last_reply[2] == CFW_OK && last_reply[3] == 0x01);
     host_touch_code = 1;
+    host_ancs_conn = 0;
     cfw_touch_event();
-    CHECK(last_reply_len == 7 && last_reply[1] == 0x32 && last_reply[2] == CFW_OK && last_reply[3] == 0 && last_reply[4] == 1 && last_reply[5] == 3 && last_reply[6] == 0);
+    host_ancs_conn = &host_ancs_conn_object;
+    CHECK(last_reply_len == 7 && last_reply[1] == 0x32 && last_reply[2] == CFW_OK && last_reply[3] == 0 && last_reply[4] == 1 && last_reply[5] == 4 && last_reply[6] == 0);
     CHECK(host_sem_gives == 2);
     uint8_t in_grab[] = { 0xF0, 0x30, 0x03 };
     CHECK(send_packet(in_grab, sizeof in_grab) == 0 && last_reply[2] == CFW_OK);
     host_touch_code = 4;
     cfw_touch_event();
-    CHECK(host_sem_gives == 2 && last_reply[3] == 0 && last_reply[4] == 4 && last_reply[5] == 4);
-    CHECK(send_packet(in_state, sizeof in_state) == 0 && last_reply[3] == 0x03 && last_reply[4] == 4 && last_reply[5] == 4 && last_reply[7] == 2);
+    CHECK(host_sem_gives == 2 && last_reply[3] == 0 && last_reply[4] == 4 && last_reply[5] == 5);
+    CHECK(send_packet(in_state, sizeof in_state) == 0 && last_reply[3] == 0x03 && last_reply[4] == 4 && last_reply[5] == 5 && last_reply[7] == 2);
     uint8_t in_bad[] = { 0xF0, 0x30, 0x80 };
     CHECK(send_packet(in_bad, sizeof in_bad) == 0 && last_reply[2] == CFW_BAD_RECORD);
     uint8_t in_short[] = { 0xF0, 0x30 };

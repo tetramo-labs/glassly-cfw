@@ -1363,3 +1363,12 @@ phone and the dashboard showed them.
 `cfw_display_tick`, the contour builders and the tween helpers are now
 `CFW_COLD` to make room. Blob 24,652 bytes with the relocated helper, 204
 left. Offline only at the time of writing.
+
+### G1CFW/57: temple gestures without arming (2026-12-06)
+
+- **Gestures.** INPUT_EVENT class 0 is sent for every temple gesture while a
+  phone is linked, whether or not INPUT_CONTROL bit 0 is set. Until /56 a
+  phone that had not armed inputs (Glassly with its scene renderer off) heard
+  nothing, so it could not tell apps the temples were usable. Bit 1 still
+  decides whether the stock handler sees the gesture.
+- Blob 24,668 bytes, 188 left. Offline verified only; not flashed on glasses.

@@ -15,7 +15,7 @@
 /* Command, panel and input handlers are built for size; the per-frame
  * paths (composition, rasterizers, text, push, tweens) stay at -Os. */
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 56u
+#define CFW_PROTOCOL 57u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -2971,7 +2971,7 @@ CFW_COLD int cfw_touch_event(void)
     uint8_t code = (uint8_t)*FW_TOUCH_EVENT;
     in->count++;
     in->last_code = code;
-    if (in->flags & CFW_INPUT_NOTIFY) {
+    if ((in->flags & CFW_INPUT_NOTIFY) || FW_ANCS_CONN() != 0) {
         uint8_t body[4] = { CFW_EVENT_TOUCH, code, (uint8_t)in->count, (uint8_t)(in->count >> 8) };
         cfw_reply(CFW_INPUT_EVENT, CFW_OK, body, sizeof body);
     }

@@ -529,14 +529,17 @@ the glasses sense:
   link is ready, otherwise the BLE context's event semaphore), so the stock
   phone path is unchanged unless swallowed.
 
-- `30` INPUT_CONTROL `[flags]`: bit 0 report gestures, bit 1 keep gestures
+- `30` INPUT_CONTROL `[flags]`: bit 0 report gestures (from G1CFW/57 they
+  are also reported whenever a phone is linked, so the bit only matters
+  without one), bit 1 keep gestures
   from the stock handler (no dashboard, mic or temple sync), bit 2 report
   stock events, bit 3 keep stock events from the phone path, bit 4 leave
   panel power to the host, bit 5 (G1CFW/56) switch a worn panel off once the
   canvas has been blank (no shown object, no direct draw) for 8 checker
   passes (1.6 s), bit 6 (G1CFW/56) skip the repeat pushes 600 ms and 1.2 s
-  after a power-up. All off at boot, so a bare host sees no
-  unsolicited traffic and the panel follows wear. Since G1CFW/31 the body
+  after a power-up. All off at boot, so the panel follows wear and a bare
+  host sees no unsolicited traffic except, from G1CFW/57, an INPUT_EVENT for
+  each temple gesture. Since G1CFW/31 the body
   may be `[flags][wear_on][wear_off]`: the CFW's own wear thresholds on the
   radio-link word (worn at or above `wear_on`, not worn at or below
   `wear_off`, defaults 56 and 53, `wear_on` must exceed `wear_off`). Reply

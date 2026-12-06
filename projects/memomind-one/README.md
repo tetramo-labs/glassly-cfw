@@ -15,9 +15,16 @@ unchanged. Runtime 84,848 B (13,456 B free). Host test
 `tests/rv32/input_runtime_emulator_test.py` cover the transitions, and the offline
 regression passes all 147 suites (`regression-28-02`; `regression-28-01` passed
 them too but flags the catalog entry that was added while it ran); records in
-`analysis/head-lower-20261123/`. Built 2026-11-23, not yet flashed: the state
-byte's address and the transitions are from static analysis of 1.0.3.127 and
-have not been observed on glasses.
+`analysis/head-lower-20261123/`. Built 2026-11-23 from static analysis of
+1.0.3.127. Flashed 2026-12-06 from the Glassly App on Android (0.4.6-beta.1449,
+report `rep_01M96MT9VYWKCCQGG0HBW17116` on the prod backend), as the relabelled
+2.0.3.127 container (image `a1b9063b…`, same application header): the developer's
+pair went from stock 1.0.4.117 to 28 in 187 s and booted answering
+`GLASSLYCFW/28`, 4 s of uptime at the first handshake. The app reported "boot
+has not been verified" because it read the old firmware's last connection as the
+result (fixed in glassly `694ff2e6fd`). The developer then confirmed on the
+glasses that head up and head down both work. Not measured: the timing of the
+reports, and a second raise inside the stock raise timeout.
 
 Revision 27 (`latency-001`) takes work off the scene path. The flash store
 keeps the logical sector a transaction is writing in its 4 KiB workspace: the

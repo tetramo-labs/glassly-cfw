@@ -16,10 +16,10 @@ either: the tick was already reporting both from the detector's state, so a
 raise now arrives within one 20-tick period instead of at once. Mask 8 and above
 is refused. The image is relabelled 2.0.3.127 as revision 28's was. Runtime
 84,864 B (13,440 B free). The host and emulator input tests cover the wear reports
-and the tick-only head gestures. The offline regression passed 145 of its 147
-suites (`regression-29-01`): the two that failed reran one input test that still
-expected a stock head raise to be recorded, and both pass with that test
-corrected. Analysis in `analysis/ghidra/wear-20261206/`, records in
+and the tick-only head gestures. The offline regression passes all 147 suites
+(`regression-29-02`). The first run (`regression-29-01`) passed 145: the two
+that failed reran one input test that still expected a stock head raise to be
+recorded, which was then corrected. Analysis in `analysis/ghidra/wear-20261206/`, records in
 `analysis/wear-20261206/`. Built 2026-12-06 and not yet flashed: the byte's
 address and its meaning are from static analysis of 1.0.3.127, and which value
 means worn has not been checked on glasses.

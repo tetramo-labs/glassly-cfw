@@ -155,7 +155,7 @@ A follow-up test on a scratch file in `/tmp` showed that `REST` and `STOR` write
 
 ### Hook written, 2026-12-06
 
-Three more attempts with the sector in one 8 KiB send failed the same way: the server answered `150`, then dropped the session with no reply, and `/dev/ap` stayed stock. Sending the same sector in 512-byte pieces worked: `320 Restart position ready`, `150`, `226 Transfer complete`, and two reads of `/dev/ap` equal to the hooked image. `write_at` now sends 512 bytes at a time and reports the server's reply when a write is refused. `check` reports `ap: hooked`; the boot marker has not been read yet because the glasses have not restarted.
+Three more attempts with the sector in one 8 KiB send failed the same way: the server answered `150`, then dropped the session with no reply, and `/dev/ap` stayed stock. Sending the same sector in 512-byte pieces worked: `320 Restart position ready`, `150`, `226 Transfer complete`, and two reads of `/dev/ap` equal to the hooked image. `write_at` now sends 512 bytes at a time and reports the server's reply when a write is refused. After a restart the glasses started normally and `check` reported `ap: hooked` with the boot marker `NuttX BES NuttX EVB 1.2.0.202610232100 2279 Oct 23 2026 21:03:06 arm ap`, which the hook writes at startup. The marker was absent before the restart. `/data/glassly.o` does not exist yet, so nothing is loaded.
 
 A one-byte rewrite of `/dev/misc` at offset 611 with its existing value also returned `226` and left the partition equal to the backup.
 

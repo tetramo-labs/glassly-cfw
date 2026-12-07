@@ -24,6 +24,8 @@ STRINGS = (
     (0x17EF20, b"Press and hold the Action Button to activate Halliday AI.",
      b"Press and hold the Action Button to wake your Glassly AI."),
     (0x17EFC8, b"Halliday Al is listening...", b"Glassly is listening now..."),
+    (0x1818AE, b"Weather isn\xe2\x80\x99t available.\nTry again later or select a \nlocation in the Halliday app.",
+     b"Weather isn\xe2\x80\x99t available.\nTry again later or select a \nlocation in your Glassly app."),
 )
 STOCK_RCS = (
     b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\n"
@@ -96,7 +98,7 @@ def cfw_image(ap):
     image[start:start + size] = hooked_rcs()
     for offset, stock, text in STRINGS:
         if len(text) != len(stock) or ap[offset - 1:offset + len(stock) + 1] != b"\0" + stock + b"\0":
-            raise FlashError(f"The text \"{stock.decode()}\" is not where stock build 2279 keeps it.")
+            raise FlashError(f"The text {stock.decode()!r} is not where stock build 2279 keeps it.")
         image[offset:offset + len(text)] = text
     return bytes(image)
 

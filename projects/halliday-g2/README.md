@@ -137,7 +137,7 @@ fi
 
 The marker proves the hooked script ran on the current boot. Until `/data/glassly.o` exists the `insmod` fails harmlessly. Once a module is installed, creating `/data/glassly.off` over filesystem FTP disables it, as long as the glasses still boot to Bluetooth.
 
-`hook` also changes five strings in the UI string table. The table packs strings back to back, so each replacement keeps the stock byte length. They fall in three more 8 KiB sectors, at AP offsets `0x17a000`, `0x17e000` and `0x184000`.
+`hook` also changes six strings in the UI string table. The table packs strings back to back, so each replacement keeps the stock byte length. They fall in four more 8 KiB sectors, at AP offsets `0x17a000`, `0x17e000`, `0x180000` and `0x184000`.
 
 | AP offset | Stock | Glassly |
 |---|---|---|
@@ -146,6 +146,7 @@ The marker proves the hooked script ran on the current boot. Until `/data/glassl
 | `0x17b292` | `Halliday AI is listening...` | `Glassly is listening now...` |
 | `0x17ef20` | `Press and hold the Action Button to activate Halliday AI.` | `Press and hold the Action Button to wake your Glassly AI.` |
 | `0x17efc8` | `Halliday Al is listening...` | `Glassly is listening now...` |
+| `0x1818ae` | `…location in the Halliday app.` (home screen weather card) | `…location in your Glassly app.` |
 
 The `hook` and `unhook` commands write only with `GLASSLY_FLASHER_DEVELOPER=1`, and only from a complete backup of the same glasses whose AP is installed stock build 2279. `hook` needs at least 50% battery. It reads `/dev/ap` twice and refuses unless every sector equals either the backup or the Glassly image, so glasses that already hold one of the two sectors get only the other. It deletes the old marker, then writes each 8 KiB sector with `REST` and `STOR` at a non-zero offset, so the server never truncates the partition. After each sector it reads the whole partition back twice. If the readback differs from the expected image, it writes that sector's previous contents back and verifies that. `unhook` writes the backup's sectors back if the AP holds only stock and Glassly sectors.
 
@@ -167,7 +168,9 @@ A follow-up test on a scratch file in `/tmp` showed that `REST` and `STOR` write
 
 Three more attempts failed the same way, each with nothing sent and `/dev/ap` still stock. The cause was the step before the write. `hook` deletes the old boot marker first, and this server answers `550 Can not delete file !` for a file that is not there and then resets the session, so the `STOR` that followed went to a dead connection. A probe confirmed it: `PWD` answers, `DELE` of a missing file returns 550, and the next `PWD` gets a connection reset. `delete` now starts a fresh session after a refused `DELE`. The first write that worked skipped the delete and sent the sector in 512-byte pieces: `320 Restart position ready`, `150`, `226 Transfer complete`, and two reads of `/dev/ap` equal to the hooked image. `write_at` still sends 512 bytes at a time, since every write made on hardware went out that way, and it reports the server's reply when a write is refused. A single 8 KiB send has not been tested on its own. After a restart the glasses started normally and `check` reported `ap: hooked` with the boot marker `NuttX BES NuttX EVB 1.2.0.202610232100 2279 Oct 23 2026 21:03:06 arm ap`, which the hook writes at startup. The marker was absent before the restart. `/data/glassly.o` does not exist yet, so nothing is loaded.
 
-The About label sector at `0x184000` was written the same way later that day: `hook` found the startup sector already in place, wrote only the label sector and read the partition back twice as the full Glassly image. `check` reports `about_label: Glassly G2 (CFW)`. The two sectors with the assistant strings followed, each read back twice as expected. None of the new text has been seen on the glasses' display yet.
+The About label sector at `0x184000` was written the same way later that day: `hook` found the startup sector already in place, wrote only the label sector and read the partition back twice as the full Glassly image. `check` reports `about_label: Glassly G2 (CFW)`. The two sectors with the assistant strings followed, each read back twice as expected. The weather card sector at `0x180000` followed. None of the new text has been seen on the glasses' display yet.
+
+`/dev/fb0` is readable over filesystem FTP: a `RETR` returns 2,724,480 bytes, 688 pixels wide, 3 bytes per pixel, with the visible home screen in the top 440 rows. It holds the last frame drawn, so with the display asleep it showed the clock and weather card from before the weather sector was written.
 
 A one-byte rewrite of `/dev/misc` at offset 611 with its existing value also returned `226` and left the partition equal to the backup.
 

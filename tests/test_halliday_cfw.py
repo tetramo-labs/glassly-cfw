@@ -40,7 +40,9 @@ def synthetic_ap(rcs):
     image[root + script:root + script + len(entry)] = entry
     for offset, text in ((0x184D24, b"Halliday Glasses"), (0x17B0CC, b"Waiting for Halliday AI's response..."),
                          (0x17B292, b"Halliday AI is listening..."), (0x17EFC8, b"Halliday Al is listening..."),
-                         (0x17EF20, b"Press and hold the Action Button to activate Halliday AI.")):
+                         (0x17EF20, b"Press and hold the Action Button to activate Halliday AI."),
+                         (0x1818AE, b"Weather isn\xe2\x80\x99t available.\nTry again later or select a \n"
+                                    b"location in the Halliday app.")):
         image[offset - 1:offset + len(text) + 1] = b"\0" + text + b"\0"
     return bytes(image) + b"\xff" * 4096
 
@@ -104,12 +106,14 @@ class HookImageTests(unittest.TestCase):
         changed = [i for i in range(len(self.ap)) if image[i] != self.ap[i]]
         texts = {0x184D24: b"Glassly G2 (CFW)", 0x17B0CC: b"Awaiting the Glassly AI's response...",
                  0x17B292: b"Glassly is listening now...", 0x17EFC8: b"Glassly is listening now...",
-                 0x17EF20: b"Press and hold the Action Button to wake your Glassly AI."}
+                 0x17EF20: b"Press and hold the Action Button to wake your Glassly AI.",
+                 0x1818AE: b"Weather isn\xe2\x80\x99t available.\nTry again later or select a \n"
+                           b"location in your Glassly app."}
         for offset, text in texts.items():
             self.assertEqual(image[offset - 1:offset + len(text) + 1], b"\0" + text + b"\0")
         self.assertTrue(all(start <= i < start + size or any(o <= i < o + len(text) for o, text in texts.items())
                             for i in changed))
-        self.assertEqual(hook.changed_sectors(self.ap, image), [0x17A000, 0x17E000, 0x184000, 0x280000])
+        self.assertEqual(hook.changed_sectors(self.ap, image), [0x17A000, 0x17E000, 0x180000, 0x184000, 0x280000])
         self.assertTrue(hook.hooked(image))
         self.assertFalse(hook.hooked(self.ap))
         self.assertEqual(hook.about_label(image), "Glassly G2 (CFW)")
@@ -138,9 +142,9 @@ class HookWriteTests(unittest.TestCase):
     def test_install_writes_every_changed_sector_and_clears_the_old_marker(self):
         device = FakeFileSystem(self.ap)
         result = cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x184000", "0x280000"])
+        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000", "0x280000"])
         self.assertEqual(device.deleted, ["/data/glassly.boot"])
-        self.assertEqual([offset for offset, _data in device.writes], [0x17A000, 0x17E000, 0x184000, 0x280000])
+        self.assertEqual([offset for offset, _data in device.writes], [0x17A000, 0x17E000, 0x180000, 0x184000, 0x280000])
         self.assertTrue(hook.hooked(bytes(device.ap)))
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
@@ -149,7 +153,7 @@ class HookWriteTests(unittest.TestCase):
         start, size = hook.find_file(self.ap, "init.d/rcS")
         device.ap[start:start + size] = hook.hooked_rcs()
         result = cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x184000"])
+        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000"])
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
     def test_install_on_fully_installed_glasses_writes_nothing(self):

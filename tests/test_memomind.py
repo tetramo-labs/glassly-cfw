@@ -3,7 +3,7 @@ No Bluetooth access.
 
 The replays use the research repository's git-ignored captures and build outputs and skip when those are absent. The
 revision 25 install replay runs against the revision 25 image, which is no longer bundled: no hardware exchange has
-been recorded for the bundled revision 27, so its transfer is checked against the scripted glasses only."""
+been recorded for the bundled revision 29, so its transfer is checked against the scripted glasses only."""
 import hashlib
 import json
 from pathlib import Path
@@ -65,10 +65,10 @@ def capabilities_tlvs(revision):
 
 class FakeGlasses:
     """H001Y control and OTA services: stages e5 chunks, keeps a resume cursor keyed on the e2 file header, and comes
-    back as revision 27 after a reboot when the stage equals the bundled image."""
+    back as revision 29 after a reboot when the stage equals the bundled image."""
 
     def __init__(self, image, revision=None, identity=None, capabilities=None, cursor=0, entry=None,
-                 pacing_after=None, pacing_value=2000, bad_ack_at=None, boot_unreachable=0, boots_as=27):
+                 pacing_after=None, pacing_value=2000, bad_ack_at=None, boot_unreachable=0, boots_as=29):
         self.image = image
         self.boots_as = boots_as
         self.revision = revision
@@ -369,7 +369,7 @@ class InstallTests(unittest.TestCase):
         result, files = run_in('install', radio, reporter)
         self.assertEqual(bytes(glasses.stage), self.image[18:])
         self.assertEqual((result['state'], result['booted_version'], result['installed_before']),
-                         ('installed', 'GLASSLYCFW/27', 'official firmware 1.0.3.127'))
+                         ('installed', 'GLASSLYCFW/29', 'official firmware 1.0.3.127'))
         self.assertEqual(result['transferred_range'], [18, len(self.image)])
         self.assertIsNone(result['resumed_from'])
         self.assertEqual(result['blocks'], -(-(len(self.image) - 18) // 4096))
@@ -385,14 +385,14 @@ class InstallTests(unittest.TestCase):
         self.assertEqual({row['session'] for row in trace}, {'inspect', 'control', 'ota', 'boot-check'})
 
     def test_install_over_any_glassly_revision(self):
-        for revision in (2, 22, 23, 26):
+        for revision in (2, 22, 23, 26, 28):
             with self.subTest(revision=revision):
                 glasses = self.glasses(revision=revision)
                 result, _ = run_in('install', FakeRadio(glasses))
-                self.assertEqual((result['installed_before'], glasses.revision), (f'GLASSLYCFW/{revision}', 27))
+                self.assertEqual((result['installed_before'], glasses.revision), (f'GLASSLYCFW/{revision}', 29))
 
     def test_already_installed_writes_nothing(self):
-        glasses = self.glasses(revision=27)
+        glasses = self.glasses(revision=29)
         radio = FakeRadio(glasses)
         result, files = run_in('install', radio)
         self.assertEqual((result['state'], result['flash_modified']), ('already installed', False))
@@ -404,7 +404,7 @@ class InstallTests(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 glasses = self.glasses(identity={**IDENTITY, field: value})
                 result, _ = run_in('install', FakeRadio(glasses))
-                self.assertEqual((result['state'], glasses.revision), ('installed', 27))
+                self.assertEqual((result['state'], glasses.revision), ('installed', 29))
 
     def test_the_other_frames_install_from_a_newer_official_firmware(self):
         for model in ('H001F', 'H001M'):
@@ -412,7 +412,7 @@ class InstallTests(unittest.TestCase):
                 glasses = self.glasses(identity={**IDENTITY, 'model': model, 'fver': '1.5', 'ver': '1.0.4.83'})
                 result, _ = run_in('install', FakeRadio(glasses))
                 self.assertEqual((result['installed_before'], result['booted_version']),
-                                 ('official firmware 1.0.4.83', 'GLASSLYCFW/27'))
+                                 ('official firmware 1.0.4.83', 'GLASSLYCFW/29'))
 
     def test_identity_refusals_send_nothing_but_reads(self):
         for field, value in (('model', 'H002Y'), ('mac', '00:11:22:33:44:55')):
@@ -427,7 +427,7 @@ class InstallTests(unittest.TestCase):
     def test_unrecognised_capabilities_count_as_vendor_firmware(self):
         glasses = self.glasses(capabilities=[(6, b'\x01')])
         result, _ = run_in('install', FakeRadio(glasses))
-        self.assertEqual((result['installed_before'], glasses.revision), ('official firmware 1.0.3.127', 27))
+        self.assertEqual((result['installed_before'], glasses.revision), ('official firmware 1.0.3.127', 29))
 
     def test_interrupted_transfer_of_the_same_image_is_continued(self):
         cursor = 289 * 4096 + 5 * 630
@@ -437,7 +437,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(result['resumed_from'], 18 + cursor)
         self.assertEqual(glasses.chunk_offsets[0], 18 + cursor)
         self.assertEqual(bytes(glasses.stage), self.image[18:])
-        self.assertEqual(result['booted_version'], 'GLASSLYCFW/27')
+        self.assertEqual(result['booted_version'], 'GLASSLYCFW/29')
         self.assertTrue(any('continuing from byte' in line for line in reporter.lines))
 
     def test_cursor_of_another_image_is_dropped_by_the_glasses(self):
@@ -483,7 +483,7 @@ class InstallTests(unittest.TestCase):
         result, _ = run_in('install', radio)
         self.assertEqual(result['paced_acks'], 1)
         self.assertEqual(sum(1 for e in radio.log if e == ('sleep', 0.1)), 20)
-        self.assertEqual(glasses.revision, 27)
+        self.assertEqual(glasses.revision, 29)
 
     def test_unknown_pacing_or_sequence_stops(self):
         for kwargs, reason in (({'pacing_after': 2, 'pacing_value': 1000}, 'pacing field 1000'),
@@ -499,7 +499,7 @@ class InstallTests(unittest.TestCase):
         radio = FakeRadio(glasses)
         radio.refuse_connects = 2
         result, _ = run_in('install', radio)
-        self.assertEqual(result['booted_version'], 'GLASSLYCFW/27')
+        self.assertEqual(result['booted_version'], 'GLASSLYCFW/29')
 
     def test_glasses_that_never_come_back_are_reported(self):
         radio = FakeRadio(self.glasses(boot_unreachable=10 ** 6))
@@ -593,14 +593,14 @@ class RestoreTests(unittest.TestCase):
     def glasses(self, **kwargs):
         return FakeGlasses(self.stock, boots_as=None, **kwargs)
 
-    def test_restore_from_revision_27(self):
-        glasses = self.glasses(revision=27)
+    def test_restore_from_revision_29(self):
+        glasses = self.glasses(revision=29)
         radio = FakeRadio(glasses)
         reporter = Recorder()
         result, files = run_in('restore', radio, reporter)
         self.assertEqual(bytes(glasses.stage), self.stock[18:])
         self.assertEqual((result['state'], result['booted_version'], result['installed_before'], result['image_sha256']),
-                         ('restored', 'official firmware 1.0.3.127', 'GLASSLYCFW/27', STOCK_SHA256))
+                         ('restored', 'official firmware 1.0.3.127', 'GLASSLYCFW/29', STOCK_SHA256))
         self.assertEqual(result['transferred_range'], [18, len(self.stock)])
         self.assertEqual(radio.ota_commands()[:4], [0x02, 0xe1, 0xe2, 0xe3])
         self.assertEqual(radio.ota_commands()[-2:], [0xe6, 0x03])
@@ -630,7 +630,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(glasses.notified)
 
     def test_identity_refusals_write_nothing(self):
-        glasses = self.glasses(revision=27, identity={**IDENTITY, 'model': 'H002Y'})
+        glasses = self.glasses(revision=29, identity={**IDENTITY, 'model': 'H002Y'})
         radio = FakeRadio(glasses)
         with self.assertRaisesRegex(FlashError, 'Nothing was written'):
             run_in('restore', radio)
@@ -638,7 +638,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse(glasses.notified)
 
     def test_glasses_that_come_back_on_the_wrong_firmware_are_reported(self):
-        glasses = FakeGlasses(self.stock, revision=27, boots_as=22)
+        glasses = FakeGlasses(self.stock, revision=29, boots_as=22)
         with self.assertRaisesRegex(FlashError, 'restarted on GLASSLYCFW/22 instead of official firmware 1.0.3.127'):
             run_in('restore', FakeRadio(glasses))
 
@@ -789,7 +789,7 @@ class HardwareReplayTests(unittest.TestCase):
         radio = ScriptRadio(glasses, identity['mac'], [('normal', lambda: FakeChannel(radio, 'normal')),
                                                        ('normal', lambda: control), ('ota', lambda: ota),
                                                        ('normal', booted)])
-        # The recording is of the revision 25 image; run() would send the bundled revision 27, which no capture covers.
+        # The recording is of the revision 25 image; run() would send the bundled revision 29, which no capture covers.
         with tempfile.TemporaryDirectory() as folder, (Path(folder) / 'trace.jsonl').open('x') as trace:
             result = Session(radio, Path(folder), Recorder(), trace).update('install', image, 25, IMAGE_25_SHA)
         self.assertTrue(ota.finished())

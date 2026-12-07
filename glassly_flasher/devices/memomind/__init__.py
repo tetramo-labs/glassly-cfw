@@ -1,13 +1,15 @@
-"""MemoMind One (H001Y, H001F, H001M): install Glassly CFW revision 27 or put the official 1.0.3.127 firmware back through the
+"""MemoMind One (H001Y, H001F, H001M): install Glassly CFW revision 29 or put the official 1.0.3.127 firmware back through the
 stock Bluetooth Classic updater, or record the glasses' identity.
 
 Ported from glassly-memomind-one-cfw at e56172a3: `memomind install` (swift/MemoMindKit/Sources/memomind/
 Install.swift and runLive in main.swift), which flashed revision 25 on 2026-11-11
 (analysis/ble-link-20261110/flash-25-01). The sequence is the same: a read-only session for identity and installed
 version, eight seconds apart a second session that repeats the identity check, sends the pre-update notice and runs
-the updater on the OTA service, then read-only sessions until the expected firmware answers. The bundled revision 27
+the updater on the OTA service, then read-only sessions until the expected firmware answers. Revision 27
 (glassly-memomind-one-cfw@ddc670f2) and the vendor's 1.0.3.127 image were both flashed by this tool on 2026-11-16
-(glassly-memomind-one-cfw analysis/latency-20261114/flash-27-01).
+(glassly-memomind-one-cfw analysis/latency-20261114/flash-27-01). The bundled revision 29 (glassly-cfw@3846e684,
+relabelled 2.0.3.127) has not been flashed on glasses by anything yet; revision 28, relabelled the same way, was
+flashed by the Glassly App on Android on 2026-12-06 (glassly-cfw 8e1c2455).
 
 There is no firmware backup: the stock firmware cannot read its flash back.
 """

@@ -1,4 +1,4 @@
-"""The startup ROMFS embedded in the Halliday G2 build 2279 AP image, and the Glassly hook in its rcS."""
+"""The Glassly changes to the Halliday G2 build 2279 AP image: the hook in its startup rcS and the About label."""
 
 import hashlib
 import struct
@@ -15,6 +15,10 @@ SECTOR_SIZE = 0x2000
 MARKER = "/data/glassly.boot"
 DISABLE = "/data/glassly.off"
 MODULE = "/data/glassly.o"
+# The device name on the glasses' About screen, in the UI string table. The replacement keeps its length.
+ABOUT_OFFSET = 0x184D24
+STOCK_ABOUT = b"Halliday Glasses\0"
+ABOUT = b"Glassly G2 (CFW)\0"
 STOCK_RCS = (
     b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\n"
     b'if [ "$agingtest" == "true" ]\nthen\n echo "we are in aging test mode. call your app."\nfi\n'
@@ -74,21 +78,31 @@ def stock_image(ap):
     return image
 
 
-def hook_sector(ap):
-    """Return the sector offset, the stock sector and the hooked sector for an AP partition read."""
+def cfw_image(ap):
+    """A stock AP partition read with the Glassly startup hook and About label applied."""
     stock_image(ap)
     start, size = find_file(ap, "init.d/rcS")
     if ap[start:start + size] != STOCK_RCS:
         raise FlashError("The startup script in the AP partition differs from stock build 2279.")
-    sector = start & ~(SECTOR_SIZE - 1)
-    if start + size > sector + SECTOR_SIZE:
+    if start // SECTOR_SIZE != (start + size - 1) // SECTOR_SIZE:
         raise FlashError("The startup script crosses a flash sector; refusing to hook it.")
-    before = bytes(ap[sector:sector + SECTOR_SIZE])
-    after = bytearray(before)
-    after[start - sector:start - sector + size] = hooked_rcs()
-    return sector, before, bytes(after)
+    if ap[ABOUT_OFFSET:ABOUT_OFFSET + len(STOCK_ABOUT)] != STOCK_ABOUT:
+        raise FlashError("The About label in the AP partition is not where stock build 2279 keeps it.")
+    image = bytearray(ap)
+    image[start:start + size] = hooked_rcs()
+    image[ABOUT_OFFSET:ABOUT_OFFSET + len(ABOUT)] = ABOUT
+    return bytes(image)
+
+
+def changed_sectors(before, after):
+    return [offset for offset in range(0, len(before), SECTOR_SIZE)
+            if before[offset:offset + SECTOR_SIZE] != after[offset:offset + SECTOR_SIZE]]
 
 
 def hooked(ap):
     start, size = find_file(ap, "init.d/rcS")
     return ap[start:start + size] == hooked_rcs()
+
+
+def about_label(ap):
+    return ap[ABOUT_OFFSET:ABOUT_OFFSET + len(ABOUT) - 1].decode("ascii", "replace")

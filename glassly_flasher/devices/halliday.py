@@ -321,9 +321,9 @@ def main(argv):
     source.add_argument("--archive", type=Path, help="Read it from a tar of the app's data directory")
     keys.add_argument("--serial", help="ADB serial (defaults to the single USB device)")
     for mode, text in (("backup", "Read every listed partition twice over filesystem FTP and save it"),
-                       ("check", "Report the startup hook state and boot marker"),
-                       ("hook", "Install the Glassly startup hook (developer glasses only)"),
-                       ("unhook", "Restore the stock startup sector from a backup (developer glasses only)")):
+                       ("check", "Report the startup hook state, About label and boot marker"),
+                       ("hook", "Install the Glassly startup hook and About label (developer glasses only)"),
+                       ("unhook", "Restore the stock sectors from a backup (developer glasses only)")):
         command = sub.add_parser(mode, help=text)
         command.add_argument("name", help="Bluetooth name shown in the Halliday app, such as Halliday-G2-06AE")
         command.add_argument("--interface", default="en0", help="Mac Wi-Fi interface (default en0)")

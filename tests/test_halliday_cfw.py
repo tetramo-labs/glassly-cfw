@@ -38,6 +38,7 @@ def synthetic_ap(rcs):
     image[root + directory:root + script] = romfs_entry("init.d", 1, 0, script)
     entry = romfs_entry("rcS", 2, 0, 0, rcs)
     image[root + script:root + script + len(entry)] = entry
+    image[0x184D24:0x184D24 + 17] = b"Halliday Glasses\0"
     return bytes(image) + b"\xff" * 4096
 
 
@@ -94,21 +95,21 @@ class HookImageTests(unittest.TestCase):
         self.assertIn(b"if [ ! -f /data/glassly.off ]", script)
         self.assertIn(b"uname -a > /data/glassly.boot", script)
 
-    def test_hook_changes_only_the_script_inside_one_sector(self):
-        sector, before, after = hook.hook_sector(self.ap)
+    def test_image_changes_only_the_script_and_the_about_label(self):
+        image = hook.cfw_image(self.ap)
         start, size = hook.find_file(self.ap, "init.d/rcS")
-        self.assertEqual(sector % hook.SECTOR_SIZE, 0)
-        self.assertEqual(before, self.ap[sector:sector + hook.SECTOR_SIZE])
-        changed = [i for i in range(hook.SECTOR_SIZE) if before[i] != after[i]]
-        self.assertTrue(changed)
-        self.assertTrue(all(start <= sector + i < start + size for i in changed))
-        hooked = self.ap[:sector] + after + self.ap[sector + len(after):]
-        self.assertTrue(hook.hooked(hooked))
+        changed = [i for i in range(len(self.ap)) if image[i] != self.ap[i]]
+        self.assertTrue(all(start <= i < start + size or 0x184D24 <= i < 0x184D34 for i in changed))
+        self.assertEqual(image[0x184D24:0x184D35], b"Glassly G2 (CFW)\0")
+        self.assertEqual(hook.changed_sectors(self.ap, image), [0x184000, 0x280000])
+        self.assertTrue(hook.hooked(image))
         self.assertFalse(hook.hooked(self.ap))
+        self.assertEqual(hook.about_label(image), "Glassly G2 (CFW)")
+        self.assertEqual(hook.about_label(self.ap), "Halliday Glasses")
 
     def test_modified_images_are_refused(self):
         with self.assertRaises(FlashError):
-            hook.hook_sector(b"\0" + self.ap[1:])
+            hook.cfw_image(b"\0" + self.ap[1:])
 
 
 class HookWriteTests(unittest.TestCase):
@@ -126,24 +127,40 @@ class HookWriteTests(unittest.TestCase):
             "partitions": {"ap": {"sha256": hashlib.sha256(self.ap).hexdigest()}}}))
         self.info = {"sn": "SN1", "battery": 80}
 
-    def test_install_writes_the_hooked_sector_and_clears_the_old_marker(self):
+    def test_install_writes_both_sectors_and_clears_the_old_marker(self):
         device = FakeFileSystem(self.ap)
         result = cfw.install_hook(self.backup)(device, self.info)
-        self.assertTrue(result["hooked"])
+        self.assertEqual(result["sectors"], ["0x184000", "0x280000"])
         self.assertEqual(device.deleted, ["/data/glassly.boot"])
-        self.assertEqual(len(device.writes), 1)
+        self.assertEqual([offset for offset, _data in device.writes], [0x184000, 0x280000])
         self.assertTrue(hook.hooked(bytes(device.ap)))
+        self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
-    def test_failed_readback_writes_the_stock_sector_back(self):
+    def test_install_on_glasses_that_only_have_the_hook_writes_the_label_sector(self):
+        device = FakeFileSystem(self.ap)
+        start, size = hook.find_file(self.ap, "init.d/rcS")
+        device.ap[start:start + size] = hook.hooked_rcs()
+        result = cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(result["sectors"], ["0x184000"])
+        self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
+
+    def test_install_on_fully_installed_glasses_writes_nothing(self):
+        device = FakeFileSystem(self.ap)
+        cfw.install_hook(self.backup)(device, self.info)
+        device.writes.clear()
+        self.assertEqual(cfw.install_hook(self.backup)(device, self.info)["sectors"], [])
+        self.assertEqual(device.writes, [])
+
+    def test_failed_readback_writes_the_previous_sector_back(self):
         device = FakeFileSystem(self.ap, damage_writes=1)
-        with self.assertRaisesRegex(FlashError, "written back and verified"):
+        with self.assertRaisesRegex(FlashError, "0x184000 did not read back correctly.*written back and verified"):
             cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(len(device.writes), 2)
+        self.assertEqual([offset for offset, _data in device.writes], [0x184000, 0x184000])
         self.assertEqual(bytes(device.ap), self.ap)
 
     def test_dropped_write_rereads_and_reports_an_unchanged_ap(self):
         device = FakeFileSystem(self.ap, drop_writes=1)
-        with self.assertRaisesRegex(FlashError, "Nothing changed"):
+        with self.assertRaisesRegex(FlashError, "did not take the sector at AP 0x184000"):
             cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(len(device.writes), 1)
         self.assertEqual(bytes(device.ap), self.ap)

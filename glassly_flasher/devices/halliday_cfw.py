@@ -228,30 +228,48 @@ def _write_sector(filesystem, ap, sector, data, expected):
     return filesystem.read_twice("/dev/ap", len(ap)) == expected
 
 
+def _mixed(current, saved, target):
+    """True when some sector of current matches neither the backup nor the Glassly image."""
+    size = hook.SECTOR_SIZE
+    return len(current) != len(saved) or any(
+        current[sector:sector + size] != target[sector:sector + size] for sector in hook.changed_sectors(current, saved))
+
+
+def _move(filesystem, current, target):
+    """Write the sectors where current differs from target, one at a time, each checked by a full readback."""
+    size = hook.SECTOR_SIZE
+    written = []
+    for sector in hook.changed_sectors(current, target):
+        step = current[:sector] + target[sector:sector + size] + current[sector + size:]
+        print(f"Writing the sector at AP 0x{sector:x}. Keep the glasses close and powered.", file=sys.stderr)
+        if not _write_sector(filesystem, current, sector, target[sector:sector + size], step):
+            if filesystem.read_twice("/dev/ap", len(current)) == current:
+                raise FlashError(f"The glasses did not take the sector at AP 0x{sector:x}; it still reads back as "
+                                 "before. Run the command again.")
+            restored = _write_sector(filesystem, current, sector, current[sector:sector + size], current)
+            raise FlashError(f"The sector at AP 0x{sector:x} did not read back correctly. " + (
+                "Its previous contents were written back and verified." if restored else
+                "Writing its previous contents back did not verify either. Do not restart the glasses; run "
+                "`--cli halliday-g2 unhook` with the same backup."))
+        current = step
+        written.append(f"0x{sector:x}")
+    return written
+
+
 def install_hook(backup_path):
     def work(filesystem, info):
         saved = load_backup(backup_path, info["sn"])
         if not isinstance(info.get("battery"), int) or info["battery"] < MIN_BATTERY:
             raise FlashError(f"Charge the glasses to at least {MIN_BATTERY}% first.")
+        target = hook.cfw_image(saved)
         current = filesystem.read_twice("/dev/ap", len(saved))
-        if current != saved:
+        if _mixed(current, saved, target):
             raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
-        sector, before, after = hook.hook_sector(current)
-        expected = current[:sector] + after + current[sector + len(after):]
+        if current == target:
+            return {"hooked": True, "sectors": []}
         filesystem.delete(hook.MARKER)
-        print(f"Writing the hooked startup sector at AP 0x{sector:x}. Keep the glasses close and powered.",
-              file=sys.stderr)
-        if _write_sector(filesystem, current, sector, after, expected):
-            return {"hooked": True, "sector": f"0x{sector:x}",
-                    "next": "Restart the glasses, then run `--cli halliday-g2 check`."}
-        if filesystem.read_twice("/dev/ap", len(current)) == current:
-            raise FlashError("The glasses did not take the hooked sector; /dev/ap still reads back as the stock "
-                             "backup. Nothing changed.")
-        restored = _write_sector(filesystem, current, sector, before, current)
-        raise FlashError("The hooked sector did not read back correctly. " + (
-            "The stock sector was written back and verified; the glasses are unchanged." if restored else
-            "Restoring the stock sector did not verify either. Do not restart the glasses; run "
-            "`--cli halliday-g2 unhook` with the same backup."))
+        return {"hooked": True, "sectors": _move(filesystem, current, target),
+                "next": "Restart the glasses, then run `--cli halliday-g2 check`."}
     return work
 
 
@@ -261,20 +279,19 @@ def remove_hook(backup_path):
         current = filesystem.read_twice("/dev/ap", len(saved))
         if current == saved:
             return {"hooked": False, "changed": False}
-        sector, before, after = hook.hook_sector(saved)
-        if current != saved[:sector] + after + saved[sector + len(after):]:
-            raise FlashError("The AP partition differs from both the backup and the Glassly hook. Nothing was written.")
-        if not _write_sector(filesystem, current, sector, before, saved):
-            raise FlashError("The stock sector did not read back correctly. Do not restart the glasses; run unhook "
-                             "again.")
+        if _mixed(current, saved, hook.cfw_image(saved)):
+            raise FlashError("The AP partition differs from both the backup and the Glassly image. Nothing was "
+                             "written.")
+        _move(filesystem, current, saved)
         return {"hooked": False, "changed": True, "next": "Restart the glasses to run the stock startup script."}
     return work
 
 
 def check(filesystem, info):
     sizes = filesystem.devices()
-    state = _ap_state(filesystem.read("/dev/ap", sizes["ap"]))
-    result = {"ap": state, "module_present": filesystem.exists("/data", "glassly.o"),
+    ap = filesystem.read("/dev/ap", sizes["ap"])
+    state = _ap_state(ap)
+    result = {"ap": state, "about_label": hook.about_label(ap), "module_present": filesystem.exists("/data", "glassly.o"),
               "disabled": filesystem.exists("/data", "glassly.off"), "boot_marker": None}
     if filesystem.exists("/data", "glassly.boot"):
         result["boot_marker"] = filesystem.read(hook.MARKER, 4096).decode("utf-8", "replace").strip()

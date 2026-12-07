@@ -94,8 +94,8 @@ class FileSystem:
 
     def write_at(self, path, offset, data):
         """The build 2279 server keeps a REST offset for every later transfer in the session, so a write always
-        ends its session and the next command starts a fresh one. It drops the session when a sector arrives as
-        one send, so data goes out in flash-page pieces."""
+        ends its session and the next command starts a fresh one. Data goes out in flash-page pieces, the only
+        way a partition write has been made on hardware."""
         if offset <= 0:
             raise FlashError("Partition writes start after byte 0 so the server never truncates the device.")
         sent, dropped, reply = 0, None, ""
@@ -118,11 +118,14 @@ class FileSystem:
                              f"({dropped or reply}). Read {path} back before restarting them.")
 
     def delete(self, path):
+        """The build 2279 server resets the session after it refuses a DELE, such as for a file that is not there,
+        so the next command gets a fresh one."""
         try:
             self.ftp.delete(path)
         except ftplib.error_perm as error:
             if not str(error).startswith("550"):
                 raise
+            self.reconnect()
 
     def exists(self, directory, name):
         lines = []

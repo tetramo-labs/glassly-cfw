@@ -1,4 +1,4 @@
-"""The Glassly changes to the Halliday G2 build 2279 AP image: the hook in its startup rcS and the About label."""
+"""The Glassly changes to the Halliday G2 build 2279 AP image: the hook in its startup rcS and the UI strings."""
 
 import hashlib
 import struct
@@ -15,10 +15,16 @@ SECTOR_SIZE = 0x2000
 MARKER = "/data/glassly.boot"
 DISABLE = "/data/glassly.off"
 MODULE = "/data/glassly.o"
-# The device name on the glasses' About screen, in the UI string table. The replacement keeps its length.
-ABOUT_OFFSET = 0x184D24
-STOCK_ABOUT = b"Halliday Glasses\0"
-ABOUT = b"Glassly G2 (CFW)\0"
+# UI strings as (AP offset, stock text, Glassly text). The table packs strings back to back, so every replacement
+# keeps the stock byte length. The first entry is the device name on the About screen.
+STRINGS = (
+    (0x184D24, b"Halliday Glasses", b"Glassly G2 (CFW)"),
+    (0x17B0CC, b"Waiting for Halliday AI's response...", b"Awaiting the Glassly AI's response..."),
+    (0x17B292, b"Halliday AI is listening...", b"Glassly is listening now..."),
+    (0x17EF20, b"Press and hold the Action Button to activate Halliday AI.",
+     b"Press and hold the Action Button to wake your Glassly AI."),
+    (0x17EFC8, b"Halliday Al is listening...", b"Glassly is listening now..."),
+)
 STOCK_RCS = (
     b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\n"
     b'if [ "$agingtest" == "true" ]\nthen\n echo "we are in aging test mode. call your app."\nfi\n'
@@ -79,18 +85,19 @@ def stock_image(ap):
 
 
 def cfw_image(ap):
-    """A stock AP partition read with the Glassly startup hook and About label applied."""
+    """A stock AP partition read with the Glassly startup hook and UI strings applied."""
     stock_image(ap)
     start, size = find_file(ap, "init.d/rcS")
     if ap[start:start + size] != STOCK_RCS:
         raise FlashError("The startup script in the AP partition differs from stock build 2279.")
     if start // SECTOR_SIZE != (start + size - 1) // SECTOR_SIZE:
         raise FlashError("The startup script crosses a flash sector; refusing to hook it.")
-    if ap[ABOUT_OFFSET:ABOUT_OFFSET + len(STOCK_ABOUT)] != STOCK_ABOUT:
-        raise FlashError("The About label in the AP partition is not where stock build 2279 keeps it.")
     image = bytearray(ap)
     image[start:start + size] = hooked_rcs()
-    image[ABOUT_OFFSET:ABOUT_OFFSET + len(ABOUT)] = ABOUT
+    for offset, stock, text in STRINGS:
+        if len(text) != len(stock) or ap[offset - 1:offset + len(stock) + 1] != b"\0" + stock + b"\0":
+            raise FlashError(f"The text \"{stock.decode()}\" is not where stock build 2279 keeps it.")
+        image[offset:offset + len(text)] = text
     return bytes(image)
 
 
@@ -105,4 +112,5 @@ def hooked(ap):
 
 
 def about_label(ap):
-    return ap[ABOUT_OFFSET:ABOUT_OFFSET + len(ABOUT) - 1].decode("ascii", "replace")
+    offset, stock, _text = STRINGS[0]
+    return ap[offset:offset + len(stock)].decode("ascii", "replace")

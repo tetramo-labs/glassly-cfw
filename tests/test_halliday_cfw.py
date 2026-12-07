@@ -38,7 +38,10 @@ def synthetic_ap(rcs):
     image[root + directory:root + script] = romfs_entry("init.d", 1, 0, script)
     entry = romfs_entry("rcS", 2, 0, 0, rcs)
     image[root + script:root + script + len(entry)] = entry
-    image[0x184D24:0x184D24 + 17] = b"Halliday Glasses\0"
+    for offset, text in ((0x184D24, b"Halliday Glasses"), (0x17B0CC, b"Waiting for Halliday AI's response..."),
+                         (0x17B292, b"Halliday AI is listening..."), (0x17EFC8, b"Halliday Al is listening..."),
+                         (0x17EF20, b"Press and hold the Action Button to activate Halliday AI.")):
+        image[offset - 1:offset + len(text) + 1] = b"\0" + text + b"\0"
     return bytes(image) + b"\xff" * 4096
 
 
@@ -95,13 +98,18 @@ class HookImageTests(unittest.TestCase):
         self.assertIn(b"if [ ! -f /data/glassly.off ]", script)
         self.assertIn(b"uname -a > /data/glassly.boot", script)
 
-    def test_image_changes_only_the_script_and_the_about_label(self):
+    def test_image_changes_only_the_script_and_the_ui_strings(self):
         image = hook.cfw_image(self.ap)
         start, size = hook.find_file(self.ap, "init.d/rcS")
         changed = [i for i in range(len(self.ap)) if image[i] != self.ap[i]]
-        self.assertTrue(all(start <= i < start + size or 0x184D24 <= i < 0x184D34 for i in changed))
-        self.assertEqual(image[0x184D24:0x184D35], b"Glassly G2 (CFW)\0")
-        self.assertEqual(hook.changed_sectors(self.ap, image), [0x184000, 0x280000])
+        texts = {0x184D24: b"Glassly G2 (CFW)", 0x17B0CC: b"Awaiting the Glassly AI's response...",
+                 0x17B292: b"Glassly is listening now...", 0x17EFC8: b"Glassly is listening now...",
+                 0x17EF20: b"Press and hold the Action Button to wake your Glassly AI."}
+        for offset, text in texts.items():
+            self.assertEqual(image[offset - 1:offset + len(text) + 1], b"\0" + text + b"\0")
+        self.assertTrue(all(start <= i < start + size or any(o <= i < o + len(text) for o, text in texts.items())
+                            for i in changed))
+        self.assertEqual(hook.changed_sectors(self.ap, image), [0x17A000, 0x17E000, 0x184000, 0x280000])
         self.assertTrue(hook.hooked(image))
         self.assertFalse(hook.hooked(self.ap))
         self.assertEqual(hook.about_label(image), "Glassly G2 (CFW)")
@@ -127,21 +135,21 @@ class HookWriteTests(unittest.TestCase):
             "partitions": {"ap": {"sha256": hashlib.sha256(self.ap).hexdigest()}}}))
         self.info = {"sn": "SN1", "battery": 80}
 
-    def test_install_writes_both_sectors_and_clears_the_old_marker(self):
+    def test_install_writes_every_changed_sector_and_clears_the_old_marker(self):
         device = FakeFileSystem(self.ap)
         result = cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(result["sectors"], ["0x184000", "0x280000"])
+        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x184000", "0x280000"])
         self.assertEqual(device.deleted, ["/data/glassly.boot"])
-        self.assertEqual([offset for offset, _data in device.writes], [0x184000, 0x280000])
+        self.assertEqual([offset for offset, _data in device.writes], [0x17A000, 0x17E000, 0x184000, 0x280000])
         self.assertTrue(hook.hooked(bytes(device.ap)))
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
-    def test_install_on_glasses_that_only_have_the_hook_writes_the_label_sector(self):
+    def test_install_on_glasses_that_only_have_the_hook_writes_the_text_sectors(self):
         device = FakeFileSystem(self.ap)
         start, size = hook.find_file(self.ap, "init.d/rcS")
         device.ap[start:start + size] = hook.hooked_rcs()
         result = cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(result["sectors"], ["0x184000"])
+        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x184000"])
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
     def test_install_on_fully_installed_glasses_writes_nothing(self):
@@ -153,14 +161,14 @@ class HookWriteTests(unittest.TestCase):
 
     def test_failed_readback_writes_the_previous_sector_back(self):
         device = FakeFileSystem(self.ap, damage_writes=1)
-        with self.assertRaisesRegex(FlashError, "0x184000 did not read back correctly.*written back and verified"):
+        with self.assertRaisesRegex(FlashError, "0x17a000 did not read back correctly.*written back and verified"):
             cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual([offset for offset, _data in device.writes], [0x184000, 0x184000])
+        self.assertEqual([offset for offset, _data in device.writes], [0x17A000, 0x17A000])
         self.assertEqual(bytes(device.ap), self.ap)
 
     def test_dropped_write_rereads_and_reports_an_unchanged_ap(self):
         device = FakeFileSystem(self.ap, drop_writes=1)
-        with self.assertRaisesRegex(FlashError, "did not take the sector at AP 0x184000"):
+        with self.assertRaisesRegex(FlashError, "did not take the sector at AP 0x17a000"):
             cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(len(device.writes), 1)
         self.assertEqual(bytes(device.ap), self.ap)
@@ -265,6 +273,11 @@ class FakeFtp:
         self.files[upload.path] = bytes(current)
         return "226 Transfer complete"
 
+    def delete(self, path):
+        if path not in self.files:
+            raise ftplib.error_perm("550 Can not delete file !")
+        del self.files[path]
+
     def quit(self):
         return "221 Bye"
 
@@ -295,6 +308,19 @@ class FileSystemTests(unittest.TestCase):
         self.assertEqual(filesystem.read("/dev/ap", 16), b"\0" * 8 + b"\1\2" + b"\0" * 6)
         with self.assertRaises(FlashError):
             filesystem.write_at("/dev/ap", 0, b"\1")
+
+    def test_deleting_a_missing_file_moves_to_a_fresh_session(self):
+        sessions = []
+
+        def factory():
+            sessions.append(FakeFtp({"/data/glassly.boot": b"x"}))
+            return sessions[-1]
+
+        filesystem = ftp.FileSystem("secret", factory=factory)
+        filesystem.delete("/data/glassly.boot")
+        self.assertEqual(len(sessions), 1)
+        filesystem.delete("/data/glassly.boot")
+        self.assertEqual(len(sessions), 2)
 
     def test_a_sector_goes_out_in_flash_page_pieces(self):
         fake = FakeFtp({"/dev/ap": b"\0" * 4096})

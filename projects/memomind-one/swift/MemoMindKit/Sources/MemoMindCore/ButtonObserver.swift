@@ -5,7 +5,7 @@ public struct ButtonRecord: Equatable, Encodable, Sendable {
     public let tick: UInt32
     public let sequence: UInt32
     public let identifier: UInt16
-    /// Cooked class: 2 buttons/navigation, 3 IMU gestures.
+    /// Cooked class: 2 buttons/navigation, 3 IMU gestures, 8 wear state.
     public let classID: UInt8
     public enum PrimaryAction: UInt16, Sendable {
         case single = 0x1F7B, double, long, veryLong, release
@@ -24,6 +24,11 @@ public struct ButtonRecord: Equatable, Encodable, Sendable {
     public var imuGesture: IMUGesture? {
         classID == 3 ? IMUGesture(rawValue: identifier) : nil
     }
+
+    /// The wear sensor's reading (GLASSLYCFW/29): true worn, false not worn.
+    public var worn: Bool? {
+        classID == 8 ? identifier == 1 : nil
+    }
 }
 
 public struct ButtonSnapshot: Equatable, Encodable, Sendable {
@@ -33,7 +38,7 @@ public struct ButtonSnapshot: Equatable, Encodable, Sendable {
     public let acknowledged: UInt32
     public let drops: UInt32
     public let exhausted: Bool
-    /// Subscribed classes: 1 buttons, 2 IMU gestures, 3 both; 0 while inactive.
+    /// Subscribed classes as bits: 1 buttons, 2 IMU gestures, 4 wear state; 0 while inactive.
     public let mask: UInt8
     public let records: [ButtonRecord]
 
@@ -60,11 +65,11 @@ public struct ButtonSnapshot: Equatable, Encodable, Sendable {
         }
         let nonce = try number(object, "nonce"), sequence = try number(object, "sequence")
         let ack = try number(object, "ack"), drops = try number(object, "drops")
-        let mask = try number(object, "mask", 3)
+        let mask = try number(object, "mask", 7)
         try requireProtocol(object["capacity"]?.integer == 32 && object["leaseTicks"]?.integer == 30000 &&
             ack <= sequence && exhausted == (sequence == UInt32.max) && rows.count <= 8,
             "Invalid bounded observer metadata")
-        try requireProtocol(active ? (nonce != 0 && (1 ... 3).contains(mask)) :
+        try requireProtocol(active ? (nonce != 0 && (1 ... 7).contains(mask)) :
             (nonce == 0 && mask == 0 && sequence == 0 && ack == 0 && drops == 0 && !exhausted && rows.isEmpty),
             "Unexpected observer session")
         var records = [ButtonRecord](), previous = ack
@@ -75,7 +80,8 @@ public struct ButtonSnapshot: Equatable, Encodable, Sendable {
             let cls = row["class"]?.integer
             let button = cls == 2 && ((0x1F7B ... 0x1F7F).contains(id) || (0x1FB0 ... 0x1FB9).contains(id))
             let gesture = cls == 3 && (1 ... 8).contains(id)
-            try requireProtocol((button && mask & 1 != 0 || gesture && mask & 2 != 0) &&
+            let wear = cls == 8 && id <= 1
+            try requireProtocol((button && mask & 1 != 0 || gesture && mask & 2 != 0 || wear && mask & 4 != 0) &&
                 previous < serial && serial <= sequence,
                 "Invalid cooked event, class outside the subscription, or sequence")
             records.append(ButtonRecord(tick: tick, sequence: serial, identifier: UInt16(id), classID: UInt8(cls!)))
@@ -128,9 +134,9 @@ public final class ButtonObserverClient {
         }
     }
 
-    /// `mask` selects the cooked classes: 1 buttons/navigation, 2 IMU gestures, 3 both.
+    /// `mask` selects the cooked classes as bits: 1 buttons/navigation, 2 IMU gestures, 4 wear state.
     public func subscribe(nonce newNonce: UInt32, mask newMask: UInt8 = 1) throws -> ButtonSnapshot {
-        try requireProtocol(nonce == 0 && newNonce != 0 && (1 ... 3).contains(newMask), "Subscribe requires a fresh nonzero nonce and a class mask")
+        try requireProtocol(nonce == 0 && newNonce != 0 && (1 ... 7).contains(newMask), "Subscribe requires a fresh nonzero nonce and a class mask")
         mask = newMask
         let result = try request(Data([1, 1, newMask]) + le(newNonce)) { reply in
             try requireProtocol(reply.active && reply.nonce == newNonce && reply.mask == newMask && reply.records.isEmpty &&

@@ -1,5 +1,29 @@
 # MemoMind One firmware investigation
 
+Revision 29 (`wear-state-001`) lets a phone follow whether the glasses are
+worn. The stock wear-sensor handler (`04225a7c`) stores each reading in the byte
+at 0x02011a70 (1 worn, 0 not worn) before it consults the wear-detection
+setting; only while that setting (key 0x5204, service 1 command 0x10, status
+field `wear_det`) is on and the glasses are not charging does it also post
+display class 8 (id 1 worn, 0 not worn) and app events 0x42c / 0x42d, which
+`app_wear_fit` turns into its link and standby policy. The input observer takes
+a third class bit, mask 4: its 20-tick timer reads that byte and records class 8
+with id 1 or 0 on the first tick after a subscribe and on every change, so a
+phone learns the state at once and does not depend on the setting. Stock class 8
+envelopes are not recorded. To pay for it in the record-transport profile, which
+had 16 B to spare, the stock head raise and lower events are no longer recorded
+either: the tick was already reporting both from the detector's state, so a
+raise now arrives within one 20-tick period instead of at once. Mask 8 and above
+is refused. The image is relabelled 2.0.3.127 as revision 28's was. Runtime
+84,864 B (13,440 B free). The host and emulator input tests cover the wear reports
+and the tick-only head gestures. The offline regression passed 145 of its 147
+suites (`regression-29-01`): the two that failed reran one input test that still
+expected a stock head raise to be recorded, and both pass with that test
+corrected. Analysis in `analysis/ghidra/wear-20261206/`, records in
+`analysis/wear-20261206/`. Built 2026-12-06 and not yet flashed: the byte's
+address and its meaning are from static analysis of 1.0.3.127, and which value
+means worn has not been checked on glasses.
+
 Revision 28 (`head-lower-001`) makes the input observer report the head coming
 back down. The stock detector (`0422a20e`, state byte 0x0200f9d4: 0 level, 3
 raised, 4 below its threshold) ends a raise without a gesture unless the head

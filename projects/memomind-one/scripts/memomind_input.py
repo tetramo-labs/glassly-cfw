@@ -54,7 +54,7 @@ def decode_reply(message):
     try:
         for key in ('nonce', 'sequence', 'ack', 'drops'):
             uint(value.get(key), 32, key)
-        uint(value.get('mask'), 2, 'mask')
+        uint(value.get('mask'), 3, 'mask')
     except ValueError as exc:
         raise InputProtocolError(str(exc)) from exc
     if (type(value.get('active')) is not bool or type(value.get('exhausted')) is not bool
@@ -80,7 +80,8 @@ def decode_reply(message):
         kind, event = record['class'], record['id']
         allowed = ((kind == 2 and value['mask'] & 1 and
                     (0x1f7b <= event <= 0x1f7f or 0x1fb0 <= event <= 0x1fb9)) or
-                   (kind == 3 and value['mask'] & 2 and 1 <= event <= 8))
+                   (kind == 3 and value['mask'] & 2 and 1 <= event <= 8) or
+                   (kind == 8 and value['mask'] & 4 and event <= 1))
         if not allowed or not previous < record['sequence'] <= value['sequence']:
             raise InputProtocolError('Invalid event or sequence order')
         previous = record['sequence']
@@ -158,9 +159,9 @@ class InputClient:
     def subscribe(self, mask=3, *, nonce=None):
         if self.nonce:
             raise InputError('This client already owns a subscription')
-        uint(mask, 2, 'mask')
+        uint(mask, 3, 'mask')
         if not mask:
-            raise ValueError('mask must select buttons and/or IMU')
+            raise ValueError('mask must select buttons, IMU gestures and/or wear state')
         if nonce is None:
             nonce = secrets.randbelow(0xffffffff) + 1
         uint(nonce, 32, 'nonce')

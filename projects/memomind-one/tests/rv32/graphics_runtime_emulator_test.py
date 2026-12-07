@@ -41,6 +41,7 @@ FRAMEBUFFER_STRIDE, FRAMEBUFFER_ROWS = 320, 350
 # Stock JBD013 panel-enable byte: bit 4 panel 1 (right eye), bit 5 panel 2 (left).
 PANEL_ENABLE = 0x02010318
 HEAD_STATE = 0x0200f9d4  # stock head-raise detector state the input observer's tick reads
+WEAR_STATE = 0x02011a70  # stock wear sensor's last report the input observer's tick reads
 RESULTS = []
 
 
@@ -121,6 +122,8 @@ class Machine:
             return "panel-enable"
         if not writing and address == HEAD_STATE and size == 1:
             return "head-state"
+        if not writing and address == WEAR_STATE and size == 1:
+            return "wear-state"
         for pointer, block in self.allocations.items():
             if block["live"] and pointer <= address and address+size <= pointer+block["size"]:
                 assert not writing or block["writable"], f"Write to immutable {block['tag']}"

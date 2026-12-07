@@ -14,6 +14,13 @@
 #ifndef MM_INPUT_HEAD_STATE
 #define MM_INPUT_HEAD_STATE (*(const volatile uint8_t *)(uintptr_t)0x0200f9d4u)
 #endif
+/* The stock wear sensor's last report, stored by its handler (0x04225a7c) before
+ * the wear-detection setting is consulted: 1 worn, 0 not worn. The stock class 8
+ * events exist only while that setting is on, so the observer reports this byte. */
+#ifndef MM_INPUT_WEAR_STATE
+#define MM_INPUT_WEAR_STATE (*(const volatile uint8_t *)(uintptr_t)0x02011a70u)
+#endif
+#define INPUT_WEAR_UNKNOWN 2u
 #define INPUT_MAGIC UINT32_C(0x474c4932)
 typedef struct {
     uint32_t tick,sequence;
@@ -23,7 +30,7 @@ typedef struct {
 typedef struct {
     uint32_t magic,renewed,nonce,sequence,ack,drops;
     void *parent,*image,*timer;
-    uint8_t head,count,mask,exhausted,raised;
+    uint8_t head,count,mask,exhausted,raised,worn;
     input_record records[MM_INPUT_CAPACITY];
 } input_owner;
 _Static_assert(sizeof(input_record)==12,"Bounded record layout");
@@ -39,7 +46,7 @@ static void *input_reply(const char *text) {
 static int input_valid(const uint8_t *p,size_t n) {
     if (!p || n<2 || p[0]!=1) return 0;
     if (p[1]==0) return n==2;
-    if (p[1]==1) return n==7 && p[2]>=1 && p[2]<=3 && input_u32(p+3)!=0;
+    if (p[1]==1) return n==7 && p[2]>=1 && p[2]<=7 && input_u32(p+3)!=0;
     if (p[1]==2) return n==10 && input_u32(p+2)!=0;
     if (p[1]==3) return n==6 && input_u32(p+2)!=0;
     return 0;
@@ -74,10 +81,14 @@ static void input_tick(void *timer) {
         IP.image_delete(o->image); /* DELETE owns timer and owner destruction. */
         return;
     }
+    if (o->mask&4u) {
+        unsigned worn=MM_INPUT_WEAR_STATE!=0;
+        if (worn!=o->worn) {o->worn=(uint8_t)worn;input_push(o,8,worn,now);}
+    }
     if (!(o->mask&2u)) return;
-    unsigned state=MM_INPUT_HEAD_STATE,raised=state==3u || state==4u;
+    unsigned raised=(unsigned)MM_INPUT_HEAD_STATE-3u<2u;
     if (raised==o->raised) return;
-    o->raised=(uint8_t)raised;input_push(o,3,raised ? 2u:3u,now);
+    o->raised=(uint8_t)raised;input_push(o,3,3u-raised,now);
 }
 static input_owner *input_find(void *parent) {
     input_owner *o=parent ? IP.find_owner(parent,input_deleted):0;
@@ -87,7 +98,7 @@ static input_owner *input_create(void *parent,uint8_t mask,uint32_t nonce,uint32
     if (!parent || IP.free_bytes()<65536u+sizeof(input_owner)) return 0;
     input_owner *o=IP.alloc(sizeof(*o));if (!o) return 0;
     for (size_t i=0;i<sizeof(*o);i++) ((uint8_t *)o)[i]=0;
-    o->magic=INPUT_MAGIC;o->parent=parent;o->mask=mask;o->nonce=nonce;o->renewed=now;
+    o->magic=INPUT_MAGIC;o->parent=parent;o->mask=mask;o->nonce=nonce;o->renewed=now;o->worn=INPUT_WEAR_UNKNOWN;
     o->image=IP.image_create(parent);
     if (!o->image) {IP.free(o);return 0;}
     /* Hidden still participates in child ownership and can invalidate/layout.
@@ -100,8 +111,8 @@ static input_owner *input_create(void *parent,uint8_t mask,uint32_t nonce,uint32
     if (!o->timer) {IP.image_delete(o->image);return 0;}
     return o;
 }
-/* Stock head raise (2) and lower (3) repeat what the tick already reported and its
- * raise timeout (5) is not a lowered head: each is recorded only as a state change. */
+/* Stock head raise (2), lower (3) and raise timeout (5) are not recorded: the tick
+ * reports the raise and the lower from the detector's state. */
 void glassly_input_observe(const void *envelope) {
     const uint8_t *e=envelope;
     if (!e || e[6] || e[7]) return;
@@ -117,10 +128,7 @@ void glassly_input_observe(const void *envelope) {
     if (!o || !(o->mask&mask)) return;
     uint32_t now=IP.now();
     if (input_expired(o,now)) return; /* Observer never deletes or renews. */
-    if (cls==3) {
-        if (id==5 || (id==2 && o->raised) || (id==3 && !o->raised)) return;
-        if (id==2 || id==3) o->raised=id==2;
-    }
+    if (cls==3 && (id==2 || id==3 || id==5)) return;
     input_push(o,cls,id,now);
 }
 /* Bounded integer-only JSON; no printf import, no writable static storage. */

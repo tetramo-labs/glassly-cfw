@@ -174,7 +174,7 @@ class InputTests(unittest.TestCase):
         for nonce in (0, -1, True, 1 << 32):
             with self.assertRaises(ValueError):
                 client.subscribe(nonce=nonce)
-        for mask in (0, 4, True):
+        for mask in (0, 8, True):
             with self.assertRaises(ValueError):
                 client.subscribe(mask, nonce=1)
         for method in (client.poll, client.stop):

@@ -2,8 +2,9 @@
  * assertion that stock LVGL handles OOM gracefully. ASan/UBSan catch lifetimes. */
 #include "graphics.h"
 #include <stdint.h>
-static uint8_t head_state;
+static uint8_t head_state,wear_state;
 #define MM_INPUT_HEAD_STATE head_state
+#define MM_INPUT_WEAR_STATE wear_state
 #include "../input.c" /* Production TU included for explicit sequence-exhaustion boundary injection. */
 #include <assert.h>
 #include <stdlib.h>
@@ -194,13 +195,13 @@ static void filter_and_masks(void) {
     subscribe(123,3,"ok");assert(images->hidden && !images->source && own_allocations==1);
     input_owner *o=current();assert(o && !o->count && !o->sequence);
     now_value=99;
-    /* All class byte/id combinations: only 88 combinations admitted, including
-     * the four high-bit aliases of each known low-six-bit class; the raise
-     * timeout (class 3 id 5) of each alias is not. */
+    /* All class byte/id combinations: only 80 combinations admitted, including
+     * the four high-bit aliases of each known low-six-bit class; the head raise,
+     * lower and raise timeout (class 3 ids 2, 3 and 5) of each alias are not. */
     for(unsigned cls=0;cls<256;cls++) for(unsigned id=0;id<65536;id++) observe(cls,id,0);
-    assert(o->sequence==88 && o->count==32 && o->drops==56 && o->ack==0);
+    assert(o->sequence==80 && o->count==32 && o->drops==48 && o->ack==0);
     for(unsigned cls=2;cls<=3;cls++) for(unsigned len=1;len<65536;len++) observe(cls,cls==2?0x1f7b:1,len);
-    assert(o->sequence==88);
+    assert(o->sequence==80);
     assert(o->records[o->head].tick==99);
     stop(123,"ok");assert(!images && !timers && !own_allocations);
     for(unsigned mask=1;mask<=2;mask++) {
@@ -215,18 +216,34 @@ static unsigned last_id(const input_owner *o) {
 static void head_state_transitions(void) {
     head_state=0;subscribe(9,2,"ok");input_owner *o=current();
     tick_once();assert(o->sequence==0);
-    observe(3,2,0);assert(o->sequence==1 && last_id(o)==2);
-    observe(3,2,0);head_state=3;tick_once();assert(o->sequence==1);
+    observe(3,2,0);observe(3,3,0);observe(3,5,0);assert(o->sequence==0);
+    head_state=3;tick_once();assert(o->sequence==1 && last_id(o)==2);
     head_state=4;tick_once();assert(o->sequence==1);
-    observe(3,5,0);assert(o->sequence==1);
     head_state=0;tick_once();assert(o->sequence==2 && last_id(o)==3);
-    observe(3,3,0);tick_once();assert(o->sequence==2);
+    tick_once();assert(o->sequence==2);
     head_state=3;tick_once();assert(o->sequence==3 && last_id(o)==2);
-    observe(3,3,0);assert(o->sequence==4 && last_id(o)==3);
-    tick_once();assert(o->sequence==5 && last_id(o)==2);
+    observe(3,1,0);assert(o->sequence==4 && last_id(o)==1);
     head_state=0;stop(9,"ok");
     head_state=3;subscribe(9,1,"ok");o=current();tick_once();assert(o->sequence==0);
     head_state=0;stop(9,"ok");assert(!images && !timers && !own_allocations);
+}
+static void wear_state_reports(void) {
+    wear_state=1;subscribe(9,4,"ok");input_owner *o=current();
+    assert(o->sequence==0);
+    tick_once();assert(o->sequence==1 && last_id(o)==1 && o->records[o->head].class_id==8);
+    tick_once();observe(8,0,0);observe(8,1,0);assert(o->sequence==1);
+    wear_state=0;tick_once();assert(o->sequence==2 && last_id(o)==0);
+    wear_state=7;tick_once();assert(o->sequence==3 && last_id(o)==1);
+    head_state=3;tick_once();assert(o->sequence==3);
+    head_state=0;stop(9,"ok");
+    wear_state=0;subscribe(9,6,"ok");o=current();
+    head_state=3;tick_once();assert(o->sequence==2 && o->records[o->head].class_id==8 && o->records[o->head].id==0 && last_id(o)==2);
+    head_state=0;stop(9,"ok");
+    wear_state=1;subscribe(9,3,"ok");o=current();tick_once();assert(o->sequence==0);
+    wear_state=0;stop(9,"ok");
+    uint8_t wide[7]={1,1,8};put32(wide+3,9);
+    uint8_t e=8;void *r=command(wide,7,1,&e);assert(r && strstr(r,"invalid"));release(&r);
+    assert(!images && !timers && !own_allocations);
 }
 static void acknowledgements_and_sessions(void) {
     subscribe(0xaabbccdd,3,"ok");input_owner *o=current();
@@ -307,7 +324,7 @@ static void malformed_worker_envelopes(void) {
     glassly_input_display(0);glassly_graphics_display(0);
 }
 int main(void) {
-    passive_and_validation();filter_and_masks();clear_all();head_state_transitions();clear_all();acknowledgements_and_sessions();
+    passive_and_validation();filter_and_masks();clear_all();head_state_transitions();clear_all();wear_state_reports();clear_all();acknowledgements_and_sessions();
     overflow_and_sequence_exhaustion();clear_all();lifecycle_and_failures();malformed_worker_envelopes();clear_all();
     assert(source_calls==0 && input_sends==sends);
     printf("PASS input: strict copied requests; all16777216 class/id pairs; ACK retention, overflow, exhaustion, wrap, hidden lifecycle and failures; %u replies\n",sends);

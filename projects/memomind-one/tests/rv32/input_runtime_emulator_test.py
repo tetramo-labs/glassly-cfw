@@ -21,6 +21,7 @@ REPLIES = []
 
 
 def subscribe(nonce=123, mask=3): return bytes([1, 1, mask])+struct.pack('<I', nonce)
+def read_reply(value): return [(x['class'], x['id'], x['tick']) for x in value['records']]
 def poll(nonce=123, ack=0): return bytes([1, 2])+struct.pack('<II', nonce, ack)
 def stop(nonce=123): return bytes([1, 3])+struct.pack('<I', nonce)
 
@@ -29,6 +30,10 @@ class InputMachine(graphics.Machine):
     def __init__(self, *, four_aligned=False):
         self.four_aligned = four_aligned
         super().__init__()
+        try:
+            self.uc.mem_map(graphics.WEAR_STATE & ~4095, 4096, graphics.u.UC_PROT_READ | graphics.u.UC_PROT_WRITE)
+        except graphics.u.UcError:
+            pass
         assert self.build['input_observer'] is True and self.build['scene_session'] is True
         self.hidden, self.native_send_commands = set(), []
 
@@ -129,7 +134,7 @@ class InputRuntimeTests(unittest.TestCase):
         m.active_launcher = False  # Independent from graphics launcher ownership.
         value = m.execute(subscribe()); self.assertTrue(value['active'])
         self.assertEqual(len(m.owned_live()), 1); self.assertEqual(m.owner()%8, 4)
-        m.observe(2, 0x1f7b); m.observe(3, 2)
+        m.observe(2, 0x1f7b); m.observe(3, 1)
         value = m.execute(poll()); self.assertEqual([x['sequence'] for x in value['records']], [1, 2])
         self.assertEqual([x['class'] for x in value['records']], [2, 3])
         m.execute(stop()); m.assert_stopped()
@@ -180,16 +185,32 @@ class InputRuntimeTests(unittest.TestCase):
 
     def test_head_state_transitions_report_raise_and_lower(self):
         m = InputMachine(); m.execute(subscribe(mask=2))
-        m.tick(100); self.assertEqual(m.execute(poll())['records'], [])
-        m.observe(3, 2); m.observe(3, 2); m.observe(3, 5)
+        m.tick(100); m.observe(3, 2); m.observe(3, 3); m.observe(3, 5)
+        self.assertEqual(m.execute(poll())['records'], [])
+        m.uc.mem_write(graphics.HEAD_STATE, b'\x03'); m.tick(110)
         m.uc.mem_write(graphics.HEAD_STATE, b'\x04'); m.tick(120)
-        m.uc.mem_write(graphics.HEAD_STATE, b'\x00'); m.tick(140); m.observe(3, 3)
+        m.uc.mem_write(graphics.HEAD_STATE, b'\x00'); m.tick(140)
         m.uc.mem_write(graphics.HEAD_STATE, b'\x03'); m.tick(160)
         records = m.execute(poll())['records']
-        self.assertEqual([(x['class'], x['id'], x['tick']) for x in records], [(3, 2, 100), (3, 3, 140), (3, 2, 160)])
+        self.assertEqual([(x['class'], x['id'], x['tick']) for x in records], [(3, 2, 110), (3, 3, 140), (3, 2, 160)])
         m.execute(stop()); m.execute(subscribe(mask=1)); m.tick(180)
         self.assertEqual(m.execute(poll())['records'], [])
         m.uc.mem_write(graphics.HEAD_STATE, b'\x00'); m.execute(stop()); m.assert_stopped()
+
+    def test_wear_state_is_reported_at_once_and_on_change(self):
+        m = InputMachine(); m.uc.mem_write(graphics.WEAR_STATE, b'\x01'); m.execute(subscribe(mask=6))
+        m.tick(100); m.tick(120); m.observe(8, 0); m.observe(8, 1)
+        m.uc.mem_write(graphics.WEAR_STATE, b'\x00'); m.tick(140)
+        m.uc.mem_write(graphics.HEAD_STATE, b'\x03'); m.tick(160)
+        value = m.execute(poll())
+        self.assertEqual(value['mask'], 6)
+        self.assertEqual(read_reply(value), [(8, 1, 100), (8, 0, 140), (3, 2, 160)])
+        m.uc.mem_write(graphics.HEAD_STATE, b'\x00'); m.execute(stop())
+        m.uc.mem_write(graphics.WEAR_STATE, b'\x01'); m.execute(subscribe(mask=3)); m.tick(180)
+        self.assertEqual(m.execute(poll())['records'], [])
+        m.uc.mem_write(graphics.WEAR_STATE, b'\x00'); m.execute(stop()); m.assert_stopped()
+        result, _ = m.service(0x7c, m.request(subscribe(mask=8)))
+        self.assertEqual(result['result'], 'invalid'); m.assert_stopped()
 
     def test_actual_native_failure_paths_and_queue_lifetime(self):
         for failure in ('owner', 'image', 'event', 'timer', 'headroom', 'screen'):
@@ -226,7 +247,7 @@ class InputRuntimeTests(unittest.TestCase):
         m.execute_display(graphics.point_message())
         self.assertEqual(len(m.images), 2); self.assertEqual(len(m.hidden), 1)
         self.assertTrue(m.image_sources)
-        m.observe(3, 2); self.assertEqual(m.execute(poll())['sequence'], 1)
+        m.observe(3, 1); self.assertEqual(m.execute(poll())['sequence'], 1)
         m.execute_display(b'\x0b')
         self.assertEqual(list(m.images), [hidden]); self.assertEqual(m.owner(), owner)
         # Parent/ancestor deletion invokes the actual native DELETE callback,

@@ -38,6 +38,16 @@ final class ButtonObserverTests: XCTestCase {
         XCTAssertTrue(try decode(JSONSerialization.data(withJSONObject: overflow)).exhausted)
     }
 
+    func testWearStateDecodesUnderItsMask() throws {
+        let rows = [record(1, 1, cls: 8), record(2, 0, cls: 8), record(3, 2, cls: 3)]
+        let decoded = try decode(JSONSerialization.data(withJSONObject: snapshot(sequence: 3, rows: rows, mask: 6)))
+        XCTAssertEqual(decoded.mask, 6)
+        XCTAssertEqual(decoded.records.map(\.worn), [true, false, nil])
+        XCTAssertEqual(decoded.records.map(\.imuGesture), [nil, nil, .headRaise])
+        XCTAssertThrowsError(try decode(JSONSerialization.data(withJSONObject: snapshot(sequence: 1, rows: [record(1, 1, cls: 8)], mask: 3))))
+        XCTAssertThrowsError(try decode(JSONSerialization.data(withJSONObject: snapshot(sequence: 1, rows: [record(1, 2, cls: 8)], mask: 4))))
+    }
+
     func testIMUGesturesDecodeUnderTheirMask() throws {
         let rows = (1 ... 8).map { record(UInt32($0), UInt16($0), cls: 3) }
         let decoded = try decode(JSONSerialization.data(withJSONObject: snapshot(sequence: 8, rows: rows, mask: 3)))
@@ -54,7 +64,7 @@ final class ButtonObserverTests: XCTestCase {
     func testMalformedMetadataAndRecordsRejected() throws {
         var cases = [[String: Any]]()
         for (key, value) in [("nonce", true as Any), ("sequence", 4_294_967_296 as Any), ("ack", 1 as Any),
-                             ("mask", 4 as Any), ("capacity", 33 as Any), ("active", 1 as Any), ("exhausted", true as Any)]
+                             ("mask", 8 as Any), ("capacity", 33 as Any), ("active", 1 as Any), ("exhausted", true as Any)]
         {
             var item = snapshot(); item[key] = value; cases.append(item)
         }

@@ -39,7 +39,7 @@ def main():
   class RetainedInputTests(suite.InputRuntimeTests):
    def test_hidden_and_graphics_owners_are_independent(self):
     m=DiagnosticMachine();m.execute(suite.subscribe());hidden=next(iter(m.images));owner=m.owner();m.execute_display(suite.graphics.point_message())
-    self.assertEqual(len(m.images),2);self.assertEqual(len(m.hidden),1);self.assertTrue(m.image_sources);m.observe(3,2);self.assertEqual(m.execute(suite.poll())['sequence'],1)
+    self.assertEqual(len(m.images),2);self.assertEqual(len(m.hidden),1);self.assertTrue(m.image_sources);m.observe(3,1);self.assertEqual(m.execute(suite.poll())['sequence'],1)
     m.execute_display(b'\x0b');self.assertNotIn(hidden,m.images);self.assertFalse(m.allocations[owner]['live']);self.assertFalse(m.execute(bytes([1,0]))['active'])
     # New cleanup deliberately stops input too. Only tagged diagnostic metadata
     # may survive; assert_clear validates it and executes its DELETE callback.

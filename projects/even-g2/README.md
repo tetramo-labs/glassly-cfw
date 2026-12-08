@@ -538,6 +538,19 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Stabilizer hands the IMU back while idle (revision 61)
+
+With stabilization on, revisions 57 to 60 kept the gyro running at about 100
+samples a second for as long as the framebuffer lease was live, including the
+phone's black idle page and while the glasses were off the head. Revision 61
+(`GLASSLYCFW/61`) hands the IMU back and stops the stabilizer's timer while the
+panel shows nothing, or while the right lens's stock wear status reads off the
+head, and takes it again on the next content or when the glasses are put back
+on. A restart keeps the learned gyro bias and settles in 8 samples rather than
+64. Status byte 60 says why the IMU is idle. Host test:
+`test_blank_panel_and_off_head_hand_the_imu_back`. The power saved has not been
+measured, and revision 61 has not been tested on hardware.
+
 ### Stabilizer latency no longer counts an offset that was taken back (revision 60)
 
 Revision 59 ran on glasses with a batch of 1: about 100 gyro samples a second

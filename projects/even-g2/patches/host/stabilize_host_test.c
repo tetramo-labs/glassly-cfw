@@ -88,6 +88,9 @@ static int stub_send(int type, int sid, unsigned char *buf, unsigned len) {
 #define STAB_FW_MODE_TABLE     ((volatile uint8_t *)g_table)
 #define STAB_FW_BATCH_NOW      g_batch_now
 #define STAB_FW_GYRO_NOW       g_gyro_now
+static uint32_t g_wear;
+static uint32_t stub_wear(void) { return g_wear; }
+#define STAB_FW_WEAR_STATUS    stub_wear
 #define FW_COMPASS_START stub_compass_start
 #define FW_COMPASS_STOP  stub_compass_stop
 
@@ -220,6 +223,7 @@ static void fresh(void) {
     g_batch_now = 10;
     g_gyro_now = 0;
     g_mode_set_ignored = 0;
+    g_wear = 2;
     g_compass_starts = g_compass_stops = g_mode_sets = 0;
     g_bridge_sends = g_bridge_fail = 0;
     g_timer_starts = g_timer_stops = g_timer_deletes = 0;
@@ -567,7 +571,7 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     present_rows(0, PANEL_H);
     configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
     assert(st->ticking && g_timer_ms == 20 && !st->imu_on && g_compass_starts == 0);
-    assert(g_sends == 1 && g_sent_len == 67 && g_sent[4] == 0xba && g_sent[5] == 0x08 && g_sent[6] == 60);
+    assert(g_sends == 1 && g_sent_len == 68 && g_sent[4] == 0xba && g_sent[5] == 0x08 && g_sent[6] == 61);
 
     stab_tick(&g_ctx);
     assert(st->imu_on && st->imu_owned && st->sampling && g_compass_starts == 1);
@@ -602,7 +606,7 @@ static void test_session_runs_the_imu_and_restores_it(void) {
     assert(b[8] == STAB_FLAG_ENABLED && b[11] == 64 && b[12] == 96 && b[14] == 20 && b[15] == 2);
     assert(b[24] == (10000 & 0xff) && b[25] == (10000 >> 8));
     assert(b[26] == STAB_WARMUP_SAMPLES + 12 && b[30] == 1);
-    assert(b[56] == 7 && b[57] == 7 && b[58] == 0 && b[59] == 0 && st->latency_max == 0);
+    assert(b[56] == 7 && b[57] == 7 && b[58] == 0 && b[59] == 0 && b[60] == 0 && st->latency_max == 0);
     assert(b[38] == 56 && b[39] == 0 && b[40] == 0xe4 && b[41] == 0xff);
     assert(b[42] == (20 * 16) % 256 && b[43] == (20 * 16) / 256);
     assert(b[46] == (uint8_t)(-10 * 16) && b[47] == 0xff);
@@ -649,6 +653,8 @@ static void test_latency_forgets_an_offset_that_was_taken_back(void) {
 
 static void test_compass_is_shared_with_mode_10(void) {
     fresh();
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
     cfw_stabilizer *st = &g_ctx.stab;
     stub_compass_start();
     g_compass_starts = 0;
@@ -677,6 +683,8 @@ static void test_compass_is_shared_with_mode_10(void) {
 
 static void test_compass_closed_elsewhere_is_reopened(void) {
     fresh();
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
     cfw_stabilizer *st = &g_ctx.stab;
     configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
     stab_tick(&g_ctx);
@@ -692,6 +700,8 @@ static void test_compass_closed_elsewhere_is_reopened(void) {
 
 static void test_mode_that_ignores_the_row_is_reapplied_a_few_times(void) {
     fresh();
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
     cfw_stabilizer *st = &g_ctx.stab;
     g_compass_open = 1;
     g_imu_mode = 1;
@@ -710,6 +720,8 @@ static void test_mode_that_ignores_the_row_is_reapplied_a_few_times(void) {
 
 static void test_unexpected_mode_table_is_left_alone(void) {
     fresh();
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
     cfw_stabilizer *st = &g_ctx.stab;
     table_row(1, 0x01, 0, 10);
     table_row(2, 0x01, 10000, 500);
@@ -801,6 +813,63 @@ static void test_left_lens_follows_the_bridge(void) {
     assert(st->fb_dx == 0 && st->fb_dy == 0);
 }
 
+static uint8_t idle_status(void) {
+    uint8_t query[4] = {'G', 'S', 1, 2};
+    stabilizer_apply_control(query, sizeof query);
+    return g_sent[7 + 60];
+}
+
+static void test_blank_panel_and_off_head_hand_the_imu_back(void) {
+    fresh();
+    cfw_stabilizer *st = &g_ctx.stab;
+    configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
+    stab_tick(&g_ctx);
+    assert(!st->imu_on && g_compass_starts == 0 && !st->ticking && idle_status() == 1);
+
+    draw_box(100, 150, 300, 120, 9);
+    present_rows(0, PANEL_H);
+    assert(st->ticking);
+    stab_tick(&g_ctx);
+    assert(st->imu_on && g_compass_starts == 1 && st->core.warmup == STAB_WARMUP_SAMPLES);
+    feed(0, 0, 0, STAB_WARMUP_SAMPLES, 10);
+    feed(DPS(20), 0, 0, 10, 10);
+    stab_tick(&g_ctx);
+    display_task();
+    assert(st->fb_dx == 56 && idle_status() == 0);
+
+    memset(g_shadow, 0, sizeof g_shadow);
+    present_rows(0, PANEL_H);
+    expect_glass("blank frame");
+    stab_tick(&g_ctx);
+    assert(!st->imu_on && !st->sampling && g_compass_stops == 1 && table_batch(2) == 10);
+    assert(st->fb_dx == 0 && st->want_dx == 0 && !st->ticking && idle_status() == 1);
+    int32_t bias = st->core.bias[0];
+
+    draw_box(200, 200, 100, 40, 7);
+    present_rows(200, 240);
+    assert(st->ticking);
+    stab_tick(&g_ctx);
+    assert(st->imu_on && g_compass_starts == 2 && st->core.warmup == STAB_RESUME_SAMPLES);
+    assert(st->core.bias[0] == bias);
+
+    g_wear = 1;
+    stab_tick(&g_ctx);
+    assert(!st->imu_on && g_compass_stops == 2 && !st->ticking && idle_status() == 2);
+    g_wear = 2;
+    cfw_stab_wear_changed(&g_ctx);
+    assert(st->ticking);
+    stab_tick(&g_ctx);
+    assert(st->imu_on && g_compass_starts == 3);
+
+    g_side = 2;
+    g_wear = 1;
+    assert(idle_status() == 0);
+    configure(0, 28 * 16, 0, 2);
+    int starts = g_timer_starts;
+    cfw_stab_wear_changed(&g_ctx);
+    assert(g_timer_starts == starts);
+}
+
 int main(void) {
     test_core_integrates_degrees_to_pixels();
     test_core_travel_limit_and_recenter();
@@ -821,6 +890,7 @@ int main(void) {
     test_unexpected_mode_table_is_left_alone();
     test_lease_loss_and_cleanup_stop_everything();
     test_left_lens_follows_the_bridge();
-    printf("PASS: stabilizer filter, shifted copy, dirty rows, IMU ownership, lease loss and the lens bridge\n");
+    test_blank_panel_and_off_head_hand_the_imu_back();
+    printf("PASS: stabilizer filter, shifted copy, dirty rows, IMU ownership, lease loss, the lens bridge and idle hand-back\n");
     return 0;
 }

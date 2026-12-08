@@ -26,6 +26,7 @@
 #define STAB_BIAS_SHIFT        8
 #define STAB_WARMUP_SAMPLES    64u
 #define STAB_WARMUP_SHIFT      3
+#define STAB_RESUME_SAMPLES    8u
 #define STAB_WINDOW_GAP_MS     250u
 #define STAB_STEP_H_LOG2       1u
 #define STAB_STEP_V_LOG2       0u
@@ -96,7 +97,7 @@ static inline void stab_recenter(stab_state *s) {
 
 static inline void stab_begin(stab_state *s) {
     stab_recenter(s);
-    s->warmup = STAB_WARMUP_SAMPLES;
+    s->warmup = s->samples >= STAB_WARMUP_SAMPLES ? STAB_RESUME_SAMPLES : STAB_WARMUP_SAMPLES;
     s->window_count = 0u;
 }
 

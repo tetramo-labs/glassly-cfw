@@ -15,12 +15,13 @@ typedef int (*stab_send_fn)(int type, int sid, unsigned char *buf, unsigned len)
 #define STAB_FW_MODE_TABLE     ((volatile uint8_t *)0x20000ec0U)
 #define STAB_FW_BATCH_NOW      (*(volatile uint16_t *)0x20078374U)
 #define STAB_FW_GYRO_NOW       (*(volatile uint8_t *)0x20005518U)
+#define STAB_FW_WEAR_STATUS    FW_WEAR_STATUS
 #endif
 
 #define STAB_CONTROL_VERSION   1u
 #define STAB_OP_CONFIGURE      1u
 #define STAB_OP_QUERY          2u
-#define STAB_STATUS_LEN        60u
+#define STAB_STATUS_LEN        61u
 #define STAB_KICK_MS           1u
 #define STAB_BRIDGE_KIND       4u
 #define STAB_BRIDGE_LEN        6u
@@ -32,6 +33,9 @@ typedef int (*stab_send_fn)(int type, int sid, unsigned char *buf, unsigned len)
 #define STAB_IMU_CHECK_MS      1000u
 #define STAB_RESEND_TICKS      25u
 #define STAB_REAPPLY_LIMIT     3u
+#define STAB_WEAR_OFF          1u
+#define STAB_IDLE_BLANK        0x01u
+#define STAB_IDLE_OFF_HEAD     0x02u
 #define STAB_COLD              __attribute__((noinline, minsize))
 
 static uint32_t stab_period(const cfw_stabilizer *st) {
@@ -41,6 +45,13 @@ static uint32_t stab_period(const cfw_stabilizer *st) {
 static int stab_lease_live(const customCfwContext *ctx) {
     uint32_t deadline = __atomic_load_n(&ctx->direct_lease_deadline, __ATOMIC_RELAXED);
     return deadline != 0u && (int32_t)(deadline - FW_MS_TICK) > 0;
+}
+
+static uint8_t stab_idle(const customCfwContext *ctx) {
+    uint8_t why = 0u;
+    if (ctx->stab.ext_top >= ctx->stab.ext_bot) why |= STAB_IDLE_BLANK;
+    if (FW_SIDE() == 1u && STAB_FW_WEAR_STATUS() == STAB_WEAR_OFF) why |= STAB_IDLE_OFF_HEAD;
+    return why;
 }
 
 static volatile uint8_t *stab_row(unsigned index) {
@@ -232,7 +243,7 @@ __attribute__((minsize)) void stab_tick(void *arg) {
     cfw_stabilizer *st = &ctx->stab;
     st->ticking = 0u;
     int live = stab_lease_live(ctx);
-    int enabled = live && (st->core.cfg.flags & STAB_FLAG_ENABLED);
+    int enabled = live && (st->core.cfg.flags & STAB_FLAG_ENABLED) && !stab_idle(ctx);
     if (!enabled) stab_halt(ctx);
     else if (FW_SIDE() == 1u) stab_drive(ctx);
     if (live) stab_apply(ctx);
@@ -252,6 +263,10 @@ STAB_COLD static void stab_wake(customCfwContext *ctx) {
     if (st->timer == 0u) return;
     st->ticking = 1u;
     FW_TIMER_START(st->timer, stab_period(st));
+}
+
+STAB_COLD static void cfw_stab_wear_changed(customCfwContext *ctx) {
+    if (ctx->magic == CFW_CTX_MAGIC && (ctx->stab.core.cfg.flags & STAB_FLAG_ENABLED)) stab_wake(ctx);
 }
 
 STAB_COLD static void cfw_stab_job(customCfwContext *ctx, uint16_t *top, uint16_t *bot) {
@@ -432,6 +447,7 @@ STAB_COLD static void stab_push_status(customCfwContext *ctx) {
     b[56] = st->latency_last;
     b[57] = st->latency_max;
     stab_put16(b + 58, st->waited);
+    b[60] = stab_idle(ctx);
     st->latency_max = 0u;
     STAB_FW_SEND(1, 9, p, 7u + STAB_STATUS_LEN);
 }

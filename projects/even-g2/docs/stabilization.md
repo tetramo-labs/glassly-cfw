@@ -81,11 +81,12 @@ path only works on the right lens, so the phone sees the right lens's status.
 | 56 | revision 58: milliseconds from the gyro samples that moved the offset to that offset being copied to the panel buffer, last frame |
 | 57 | revision 58: the largest such time since the last status |
 | 58..59 | revision 58: ticks that found the previous frame not copied yet |
+| 60 | revision 61: why the IMU is handed back while on, bit 0 nothing on the panel, bit 1 the glasses are off the head (right lens only) |
 
-Revision 57 sends the first 56 bytes. In revisions 58 and 59 bytes 56..57 can
-read far too high (95 and 255 were seen): an offset that went back to what the
-glass showed before it was presented left its timestamp behind. Revision 60
-drops it.
+Revision 57 sends the first 56 bytes and revisions 58 to 60 the first 60. In
+revisions 58 and 59 bytes 56..57 can read far too high (95 and 255 were seen):
+an offset that went back to what the glass showed before it was presented left
+its timestamp behind. Revision 60 drops it.
 
 Bytes 42..47 are how the axis mapping is found: nod, read the status, and the
 axis with the large value is the vertical one. Its sign says whether to invert.
@@ -95,6 +96,17 @@ axis with the large value is the vertical one. Its sign says whether to invert.
 Stabilization is active while it is on and the framebuffer lease is live. A
 lapsed or released lease, a CONFIGURE with bit 0 clear and a mode 11 cleanup all
 stop it, hand the IMU back and put the frame back in the middle.
+
+From revision 61 it also hands the IMU back, and stops its timer, while the
+panel shows nothing (the rows a full-frame present left lit are empty, as after
+the phone's HIDE) or, on the right lens, while the stock wear status says the
+glasses are off the head. Before 61 the gyro and the compass mode it rides on
+kept running at about 100 samples a second through both. The next present with
+content, or the stock wear handler reporting the glasses back on, starts the
+timer again, and the IMU is taken on its first tick. A restart keeps the
+learned bias and waits 8 samples instead of 64 when the filter has run before.
+Only a full-frame present can find the panel empty, so content cleared by a
+partial update keeps the IMU on, as before.
 
 The right lens does the measuring. A one-shot timer on the RTOS timer task
 runs every frame period, and from revision 58 also 1 ms after each batch of
@@ -117,7 +129,8 @@ While the offset is 0 the copy is the one revision 56 had.
 The filter (`patches/stabilize_core.h`) integrates the gyro rate into pixels,
 leaks toward 0 with the recentre time, and clamps to the travel. It tracks a
 slow bias per axis from samples under 3 degrees per second, and does only that
-for the first 64 samples after the IMU starts. It measures the sample period
+for the first 64 samples after the IMU starts (8 when it has run before,
+revision 61). It measures the sample period
 from the tick rather than assuming 100 Hz. The offset on the panel changes only
 when the filter is three quarters of a step away from it. When no sample
 arrives for 250 ms the offset decays to 0.

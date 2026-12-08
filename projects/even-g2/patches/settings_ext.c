@@ -280,6 +280,7 @@ void faceclaw_idle_input_forward(const unsigned char *record) {
 __attribute__((used, noinline)) void faceclaw_send_wear_event(unsigned wearing) {
     customCfwContext *ctx = getCustomCfwContext();
     if (!ctx) return;
+    cfw_stab_wear_changed(ctx);
     unsigned char *p = ctx->wear_notify_buf;
     p[0] = 0x08; p[1] = 0x03;
     p[2] = 0x10; p[3] = 0x00;
@@ -658,7 +659,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/60";
+        static const char caps[] = "GLASSLYCFW/61";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

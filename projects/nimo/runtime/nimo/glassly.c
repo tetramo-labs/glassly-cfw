@@ -287,7 +287,8 @@ int glassly_command(uint32_t cmd, uint32_t key, const uint8_t *payload, uint32_t
         break;
     case KEY_ACQUIRE:
     case KEY_RELEASE:
-        status = post((key & 0xFFu) == KEY_ACQUIRE ? nimo_ui_acquire : nimo_ui_release, 0, seq);
+        status = post((key & 0xFFu) == KEY_ACQUIRE ? nimo_ui_acquire : nimo_ui_release,
+                      (key & 0xFFu) == KEY_ACQUIRE && len == 1 ? payload[0] : 0u, seq);
         if (status == STATUS_OK) goto posted;
         reply[n++] = (uint8_t)status;
         break;

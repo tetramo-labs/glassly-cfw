@@ -89,7 +89,7 @@ STOCK = {
     "lv_timer_create": 0x0423F7F8, "lv_timer_delete": 0x0423F89E,
     "critical_enter": 0x041FA74E, "critical_exit": 0x041FA760, "ancs_intake": 0x0428C846,
     "head_callback": 0x041FAECA, "still_reset": 0x04277B18, "imu_copy": 0x0422C3A4,
-    "light_read": 0x041FF79C, "light_power": 0x041FAF7E,
+    "light_read": 0x041FF79C, "light_power": 0x041FAF7E, "display_wake": 0x04269DE2,
 }
 MUTEX, SCREEN, TIMER, LIGHT_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300
 # The light sensor's driver flag, the stock auto-brightness's power request and the factory stream flag.
@@ -184,6 +184,7 @@ class Machine:
         self.stock_args = []
         self.left, self.light_timer_fn, self.light_period, self.lux, self.light_error = left, None, 0, 0, 0
         self.allocations, self.freed, self.lock_depth, self.now = {}, [], 0, 5000
+        self.wakes = 0
         self.heap_next, self.heap_base_free, self.largest_gap = HEAP + 4, heap_free, largest_gap
         self.timer_fn, self.fake_flush_calls, self.stopped_at = None, [], None
         self.in_light_tick = False
@@ -397,6 +398,10 @@ class Machine:
             elif self.left:
                 self.uc.mem_write(LIGHT_POWERED, bytes([1 if a[0] else 0]))
             self.stock_args.append((name, a[0], 0))
+        elif name == "display_wake":
+            check(self.context == "ui" and self.lock_depth == 0, "display wake off the UI task or under the display mutex")
+            self.uc.mem_write(DISPLAY_ON, b"\x01")
+            self.wakes += 1
         elif name in ("head_callback", "imu_copy"):
             self.stock_args.append((name, a[0], a[1]))
         elif name == "critical_enter":
@@ -458,6 +463,7 @@ class Machine:
     def hold(self, seconds):
         for _ in range(int(seconds * 1000 / self.tick_ms)):
             self.tick()
+        self.run_ui()
 
     def light_tick(self, lux=None):
         """The light sampler's LVGL timer firing once on the UI task, then the UI queue."""
@@ -622,7 +628,7 @@ def test_router_gate(build):
     check(all(m.reg(x) == v for x, v in saved.items()), "callee-saved registers changed")
 
 
-@test("flush gate: stock path tail-calls the panel op, owned path skips it")
+@test("flush gate: stock path tail-calls the panel op, owned path skips it, a dark canvas leaves the auto-off alone")
 def test_flush_gate(build):
     m = Machine(build)
     gate = m.symbols["glassly_flush_gate"]
@@ -641,6 +647,13 @@ def test_flush_gate(build):
           "owned path wrote the panel or broke the replay")
     check(m.u32(m.ram_block[0] + 12) == 1 and m.u8(LIT) == 1 and m.u32(BLANK) == 0, "owned path bookkeeping")
     check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(2) == STACK_TOP, "callee-saved registers changed")
+    m.uc.mem_write(m.ram_block[0] + 0x7F, b"\x01")
+    m.uc.mem_write(LIT, b"\x00")
+    m.uc.mem_write(BLANK, struct.pack("<I", 2))
+    m.call(gate, regs=regs)
+    check(len(m.fake_flush_calls) == 1 and m.reg(10) == 0 and m.u32(m.ram_block[0] + 12) == 2, "dark owned path")
+    check(m.u8(LIT) == 0 and m.u32(BLANK) == 2, "a dark canvas leaves the auto-off flags to the stock tick")
+    check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(2) == STACK_TOP, "callee-saved registers changed (dark)")
 
 
 @test("kick gate: stock path replays the hooked bytes, owned path skips the commit")
@@ -713,7 +726,7 @@ def demo_session(build, left):
     check(acquire == bytes([0, 0, 1, 1 if left else 2]), f"acquire reply {acquire.hex()}")
     check(m.u8(m.ram_block[0] + 8) == 1 and m.timer_fn and m.flushes[-1][:2] == (0, 280), "acquire state")
     check(set(m.flushes[-1][3]) == {0}, "acquire presents black")
-    check(m.u8(LIT) == 1 and m.u32(BLANK) == 0, "acquire keeps the display lit")
+    check(m.u8(LIT) == 0 and m.u8(m.ram_block[0] + 0x7F) == 1, "a black canvas leaves the stock auto-off to run")
     demos = scene_packets.retained()
     reply = m.command(0x20, scene_packets.demo())[2]
     check(reply == b"\0" and m.flushes[-1][:2] == (0, 280) and pixel(m.flushes[-1][3], 0, 3, 140) == 15, "mode-36 demo")
@@ -1004,6 +1017,29 @@ def test_right(build):
     demo_session(build, False)
 
 
+@test("v14: a black canvas lets the display go off, content wakes it, the lease renews and runs out")
+def test_dark_and_lease(build):
+    m = Machine(build, False)
+    check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+    dark = m.ram_block[0] + 0x7F
+    m.uc.mem_write(LIT, b"\x01")
+    m.tick()
+    check(m.u8(dark) == 1 and m.u8(LIT) == 0 and m.wakes == 0, "black canvas: lit flag left clear for the stock auto-off")
+    m.uc.mem_write(DISPLAY_ON, b"\x00")
+    flushes = len(m.flushes)
+    check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame")
+    check(m.wakes == 1 and m.u8(DISPLAY_ON) == 1 and m.u8(dark) == 0 and m.u8(LIT) == 1, "content woke the display")
+    check(len(m.flushes) == flushes + 1 and m.flushes[-1][:2] == (0, 280), "the woken panel got the frame")
+    m.hold(60)
+    renew = m.command(0x21, b"\x01")[2]
+    check(renew == bytes([0, 0xFF, 1, 2]) and len(m.flushes) == flushes + 1, f"renew redraws nothing: {renew.hex()}")
+    m.hold(60)
+    check(m.u8(m.ram_block[0] + 8) == 1, "renewed lease still held 120 s after acquire")
+    m.hold(31)
+    check(m.u8(m.ram_block[0] + 8) == 0 and m.timer_fn is None and not m.allocations, "lease ran out and released")
+    check(any(rep[1] == 0x22 for rep in m.replies), "release reported to the phone")
+
+
 @test("hardware steps through the first mode-36 frame with the glasses' heap (the GLASSLYCFW/5 reset)")
 def test_steps_to_geometry(build):
     m = Machine(build, heap_free=HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
@@ -1176,7 +1212,7 @@ def main():
         print(json.dumps(got, indent=2))
         return
     tests = [test_plain, test_router_gate, test_flush_gate, test_kick_gate, test_input_gate, test_ancs_gates, test_v11_input_peer, test_v12_head_imu, test_v13_light, test_text, test_left, test_right,
-             test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
+             test_dark_and_lease, test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

@@ -199,7 +199,7 @@ static void test_lifecycle(int left)
     acquire();
     expect_flush(0, 0, NIMO_PANEL_H);
     for (unsigned i = 0; i < NIMO_FRAME_BYTES; i++) assert(host.panel[i] == 0);
-    assert(nimo_host_lit == 1 && nimo_host_blank_ticks == 0 && host.cancels == 1);
+    assert(nimo_host_lit == 0 && NIMO_RAM->dark == 1 && host.cancels == 1);
     assert(session()->eye == (left ? 1 : 2) && session()->scene.core.eye == session()->eye);
     host_reply *r = command(KEY_IDENTITY, 0, 0);
     assert(strstr((const char *)r->data + 1, "\"owned\":1") && strstr((const char *)r->data + 1, left ? "\"eye\":\"left\"" : "\"eye\":\"right\""));
@@ -1139,6 +1139,77 @@ static void test_v13_light(void)
     printf("v13: light lease, sampling timer, forced power and its restore, peer hand-over and master send passed\n");
 }
 
+static void test_v14_dark_and_lease(void)
+{
+    host_reset(0);
+    request_id = 0;
+    acquire();
+    assert(NIMO_RAM->dark == 1 && NIMO_RAM->darks == 1 && host.wakes == 0);
+    host.now += NIMO_PUMP_MS;
+    nimo_host_lit = 1;
+    nimo_host_blank_ticks = 0;
+    host_timer_tick();
+    assert(nimo_host_lit == 0 && nimo_host_blank_ticks == 0);
+
+    reset_scene();
+    put_rect(1, 5, 5, 10, 5, 7);
+    uint32_t one[1] = { 1 };
+    show(one, 1, 0);
+    assert(NIMO_RAM->dark == 0 && nimo_host_lit == 1 && host.wakes == 0 && panel_matches_shadow());
+    host.now += NIMO_PUMP_MS;
+    nimo_host_lit = 0;
+    host_timer_tick();
+    assert(nimo_host_lit == 1);
+
+    uint8_t hide[7] = { 39, 0, 0, 0, 0, 1, 0 };
+    assert(cache_status(scene(hide, sizeof hide)) == 0);
+    assert(NIMO_RAM->dark == 1 && NIMO_RAM->darks == 2 && nimo_host_lit == 0);
+    nimo_host_blank_ticks = 2;
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(nimo_host_lit == 0 && nimo_host_blank_ticks == 2);
+
+    nimo_host_display_on = 0;
+    unsigned flushes = host.flush_count;
+    show(one, 1, 0);
+    assert(host.wakes == 1 && nimo_host_display_on == 1 && NIMO_RAM->dark == 0 && NIMO_RAM->wakes == 1);
+    assert(host.flush_count > flushes && pixel(host.panel, 6, 6) == 7 && panel_matches_shadow());
+
+    nimo_host_display_on = 0;
+    host.flush_rc = -1;
+    assert(cache_status(scene(hide, sizeof hide)) == 0);
+    host.flush_rc = 0;
+    nimo_host_display_on = 1;
+    flushes = host.flush_count;
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(host.flush_count == flushes + 1 && panel_matches_shadow() && NIMO_RAM->dark == 1);
+    flushes = host.flush_count;
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(host.flush_count == flushes);
+
+    host.now += NIMO_DISPLAY_LEASE_MS - 1000u;
+    host_reply *r = command(KEY_ACQUIRE, (const uint8_t *)"\x01", 1);
+    assert(r->key == KEY_ACQUIRE && r->len == 4 && r->data[0] == STATUS_OK && r->data[1] == 0xFF);
+    assert(host.flush_count == flushes && NIMO_RAM->display_lease_until == host.now + NIMO_DISPLAY_LEASE_MS);
+    host.now += 2000u;
+    host_timer_tick();
+    assert(NIMO_RAM->owned && session());
+
+    host.now += NIMO_DISPLAY_LEASE_MS;
+    host_timer_tick();
+    assert(NIMO_RAM->expiry_posted == 1);
+    host_timer_tick();
+    host_run_ui();
+    assert(!NIMO_RAM->owned && !session() && !host.timer_live && NIMO_RAM->display_lease_until == 0);
+    assert(NIMO_RAM->dark == 0 && !NIMO_RAM->expiry_posted && last()->key == KEY_RELEASE);
+    assert(!NIMO_RAM->pinned && host.allocations == 0 && host.heap_used == 0);
+    r = command(KEY_ACQUIRE, (const uint8_t *)"\x01", 1);
+    assert(r->len == 4 && r->data[0] == STATUS_NOT_OWNED && !NIMO_RAM->owned && !session() && !host.timer_live);
+    printf("v14: dark canvas lets the stock auto-off run, the gate keeps it dark, content wakes the display, the lease is renewed and expires\n");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--scenes")) {
@@ -1166,6 +1237,7 @@ int main(int argc, char **argv)
     test_v12_head_and_imu();
     test_v13_light();
     test_builtin_text();
+    test_v14_dark_and_lease();
     printf("PASS: NIMO session host tests\n");
     return 0;
 }

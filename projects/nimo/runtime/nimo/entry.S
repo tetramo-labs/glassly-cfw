@@ -44,12 +44,14 @@ glassly_flush_gate:
 2:  lw      t1, NIMO_RAM_GATE_SKIPS(t0)
     addi    t1, t1, 1
     sw      t1, NIMO_RAM_GATE_SKIPS(t0)
+    lbu     t1, NIMO_RAM_DARK(t0)
+    bnez    t1, 3f
     li      t1, NIMO_LIT_FLAG
     li      t2, 1
     sb      t2, 0(t1)
     li      t1, NIMO_BLANK_TICKS
     sw      zero, 0(t1)
-    li      a0, 0
+3:  li      a0, 0
     ret
 
 /* Kick gate. The frame kick (0x041f703c) jumps here from its entry with

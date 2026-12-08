@@ -66,6 +66,7 @@ int nimo_panel_flush(const uint8_t *fb, uint32_t x, uint32_t row0, uint32_t w, u
 int nimo_set_brightness(uint32_t level);
 void nimo_repaint_all(void);
 void nimo_cancel_auto_off(uint32_t reason);
+int nimo_display_wake(void);
 void *nimo_lv_screen_active(void);
 void nimo_lv_obj_invalidate(void *obj);
 void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user);
@@ -172,6 +173,9 @@ typedef void (*nimo_void_fn)(void);
 /* Cancels an armed display auto-off (reason 2 is the quiet one). */
 typedef void (*nimo_cancel_auto_off_fn)(uint32_t reason);
 #define nimo_cancel_auto_off ((nimo_cancel_auto_off_fn)0x04268164u)
+
+typedef int (*nimo_display_wake_fn)(void);
+#define nimo_display_wake ((nimo_display_wake_fn)0x04269de2u)
 
 /* LVGL 9.3: lv_screen_active, lv_obj_invalidate, lv_timer_create(cb, period,
  * user_data) (asserts forever on out of memory), lv_timer_delete. UI task only. */

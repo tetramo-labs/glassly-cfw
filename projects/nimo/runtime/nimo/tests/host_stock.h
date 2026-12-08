@@ -29,7 +29,7 @@ typedef struct {
     uint8_t panel[NIMO_FRAME_BYTES];
     unsigned brightness_calls;
     uint32_t brightness;
-    unsigned repaints, invalidates, cancels;
+    unsigned repaints, invalidates, cancels, wakes;
     nimo_timer_fn timer_fn;
     unsigned timers_created, timers_deleted, timer_live;
     unsigned critical, criticals;

@@ -231,6 +231,13 @@ int nimo_set_brightness(uint32_t level)
 
 void nimo_repaint_all(void) { host.repaints++; }
 void nimo_cancel_auto_off(uint32_t reason) { assert(reason == 2); host.cancels++; }
+int nimo_display_wake(void)
+{
+    assert(host.lock_depth == 0 && host.critical == 0);
+    host.wakes++;
+    nimo_host_display_on = 1;
+    return 0;
+}
 void *nimo_lv_screen_active(void) { return &screen_object; }
 void nimo_lv_obj_invalidate(void *obj) { assert(obj == &screen_object); host.invalidates++; }
 

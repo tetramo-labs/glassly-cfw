@@ -13,6 +13,7 @@
 #define NIMO_RAM_BYTES 0x1000
 #define NIMO_RAM_OWNED 8         /* u8: read by the flush gate */
 #define NIMO_RAM_GATE_SKIPS 12   /* u32: bumped by the flush and kick gates */
+#define NIMO_RAM_DARK 0x7f
 #define NIMO_CRUMB_BASE 0x0209ce74
 #define NIMO_CRUMB_BYTES 0x100
 #define NIMO_IMU_RING 64u
@@ -92,7 +93,7 @@ typedef struct {
     uint8_t pinned;               /* 0x7c 1 while the stock front index is pinned to the back buffer */
     uint8_t front;                /* 0x7d the stock front index the lease found, restored at release */
     uint8_t back;                 /* 0x7e the stock back index while pinned; the canvas is the other buffer */
-    uint8_t reserved3;
+    uint8_t dark;
     uint32_t repins;              /* 0x80 pump ticks that found the stock indices moved and pinned them again */
     uint32_t inputs;              /* 0x84 touch messages the input gate handed over while owned */
     uint8_t lease_brightness;     /* 0x88 the stock panel level when the lease began */
@@ -124,7 +125,11 @@ typedef struct {
     uint16_t light_failures;      /* 0x242 readings the sensor or a transport refused */
     volatile uint8_t light_posted; /* 0x244 1 while a light job is queued */
     uint8_t light_forced;         /* 0x245 1 once the lease powered a sensor the stock had off */
-    uint8_t reserved6[2];
+    uint8_t expiry_posted;
+    uint8_t reserved6;
+    uint32_t display_lease_until;
+    uint16_t darks;
+    uint16_t wakes;
 } nimo_ram;
 
 _Static_assert(sizeof(nimo_ram) <= NIMO_RAM_BYTES, "RAM block layout exceeds the carve");
@@ -134,12 +139,14 @@ _Static_assert(sizeof(nimo_crumbs) <= NIMO_CRUMB_BYTES - 16, "breadcrumbs exceed
 /* The offsets in the comments are the RV32 ones; host tests use wider pointers. */
 _Static_assert(offsetof(nimo_ram, owned) == NIMO_RAM_OWNED, "flush gate reads the owned flag here");
 _Static_assert(offsetof(nimo_ram, gate_skips) == NIMO_RAM_GATE_SKIPS, "flush gate counts here");
+_Static_assert(offsetof(nimo_ram, dark) == NIMO_RAM_DARK, "flush gate reads the dark flag here");
 _Static_assert(offsetof(nimo_ram, last) == 0x58 && offsetof(nimo_ram, repins) == 0x80 &&
                offsetof(nimo_ram, inputs) == 0x84 && offsetof(nimo_ram, ancs_lease_until) == 0x8c &&
                offsetof(nimo_ram, input_lease_until) == 0x9c &&
                offsetof(nimo_ram, ancs_send_errors) == 0xa0 && offsetof(nimo_ram, imu_lease_until) == 0xa4 &&
                offsetof(nimo_ram, imu_ring) == 0xb4 && offsetof(nimo_ram, light_lease_until) == 0x234 &&
-               offsetof(nimo_ram, light_posted) == 0x244 && sizeof(nimo_ram) == 0x248, "layout offsets documented above");
+               offsetof(nimo_ram, light_posted) == 0x244 && offsetof(nimo_ram, display_lease_until) == 0x248 &&
+               sizeof(nimo_ram) == 0x250, "layout offsets documented above");
 _Static_assert(NIMO_RAM_BASE + NIMO_RAM_BYTES == NIMO_CRUMB_BASE, "breadcrumbs follow the block");
 #endif
 

@@ -39,13 +39,43 @@ static void job_start(uint32_t key, uint32_t seq, uint32_t mode, uint32_t len)
  * stock canvas; while owned the panel is ours, so keep it marked lit. */
 static void keep_lit(void)
 {
+    if (NIMO_RAM->dark) {
+        NIMO_LIT = 0;
+        return;
+    }
     NIMO_LIT = 1;
     NIMO_BLANK = 0;
+}
+
+static int frame_blank(const uint8_t *fb)
+{
+    const uint32_t *w = (const uint32_t *)(const void *)fb;
+    for (uint32_t i = 0; i < NIMO_FRAME_BYTES / 4u; i++)
+        if (w[i] != 0u) return 0;
+    return 1;
+}
+
+static void track_dark(const uint8_t *fb)
+{
+    nimo_ram *ram = NIMO_RAM;
+    int dark = frame_blank(fb);
+    if (!dark && !NIMO_DISPLAY_ON && ram->lane == NIMO_LANE_UI) {
+        ram->wakes++;
+        nimo_display_wake();
+    }
+    if (dark && !ram->dark) ram->darks++;
+    ram->dark = (uint8_t)dark;
+}
+
+static int lease_live(uint32_t until, uint32_t now)
+{
+    return until != 0 && (int32_t)(until - now) > 0;
 }
 
 static int flush_rows(const uint8_t *fb, uint32_t top, uint32_t bottom)
 {
     nimo_ram *ram = NIMO_RAM;
+    track_dark(fb);
     nimo_crumb_stage(ram->lane, NIMO_STAGE_PRESENT);
     void *mutex = nimo_display_mutex();
     if (mutex != 0) nimo_os_lock(mutex);
@@ -285,10 +315,25 @@ static void pump(void *timer)
     nimo_session *s = ram->session;
     uint32_t tick = ++ram->pump_ticks;
     if (!ram->owned || s == 0 || s->magic != NIMO_SESSION_MAGIC) return;
+    if (!lease_live(ram->display_lease_until, nimo_now_ms())) {
+        if (!ram->expiry_posted) {
+            ram->expiry_posted = 1;
+            if (!nimo_gui_post_async(nimo_ui_release, 0)) {
+                ram->expiry_posted = 0;
+                ram->busy++;
+            }
+        }
+        return;
+    }
     ram->lane = NIMO_LANE_PUMP;
     nimo_crumb_start(NIMO_LANE_PUMP, NIMO_STAGE_TICK, tick, 0, 0, 0);
     keep_lit();
     check_pin(s);
+    if (s->pend_bottom > s->pend_top && NIMO_DISPLAY_ON) {
+        uint32_t top = s->pend_top, bottom = s->pend_bottom;
+        s->pend_top = s->pend_bottom = 0;
+        if (flush_rows(s->shadow, top, bottom) != 0) join_rows(&s->pend_top, &s->pend_bottom, top, bottom);
+    }
     mm_scene_session_pump(&s->scene);
     flush_settled(s);
     nimo_crumb_stage(NIMO_LANE_PUMP, NIMO_STAGE_DONE);
@@ -301,6 +346,13 @@ void nimo_ui_acquire(void *arg)
     nimo_ram *ram = NIMO_RAM;
     uint8_t out[4] = { STATUS_OK, 0xFF, NIMO_DISPLAY_ON, NIMO_IS_LEFT ? 1u : 2u };
     nimo_session *s = ram->session;
+    uint32_t until = nimo_now_ms() + NIMO_DISPLAY_LEASE_MS;
+    if (NIMO_JOB_ARG(arg) == 1u) {
+        if (ram->owned && s != 0 && s->magic == NIMO_SESSION_MAGIC) ram->display_lease_until = until != 0 ? until : 1u;
+        else out[0] = STATUS_NOT_OWNED;
+        reply(KEY_ACQUIRE, out, sizeof out);
+        return;
+    }
     if (s == 0) {
         uint8_t *canvas = pin_canvas();
         if (canvas == 0) {
@@ -324,6 +376,8 @@ void nimo_ui_acquire(void *arg)
     }
     if (ram->timer == 0) ram->timer = nimo_lv_timer_create(pump, NIMO_PUMP_MS, 0);
     ram->eye = s->eye;
+    ram->display_lease_until = until != 0 ? until : 1u;
+    ram->expiry_posted = 0;
     ram->owned = 1;
     ram->acquires++;
     nimo_cancel_auto_off(2);
@@ -350,6 +404,9 @@ void nimo_ui_release(void *arg)
     }
     if (s != 0) session_destroy(s);
     unpin_canvas();
+    ram->display_lease_until = 0;
+    ram->expiry_posted = 0;
+    ram->dark = 0;
     /* A level set during the lease was the phone's; the wearer's comes back. */
     if (ram->acquired && ram->brightness_changed) nimo_set_brightness(ram->lease_brightness);
     ram->acquired = 0;
@@ -517,11 +574,6 @@ int glassly_input(uint32_t id, const uint8_t *param, uint32_t len)
     for (uint32_t i = 0; i < n; i++) out[3 + i] = param[i];
     reply(KEY_INPUT, out, 3 + n);
     return nimo_is_master();
-}
-
-static int lease_live(uint32_t until, uint32_t now)
-{
-    return until != 0 && (int32_t)(until - now) > 0;
 }
 
 static void head_job(void *arg)

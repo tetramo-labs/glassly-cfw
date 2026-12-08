@@ -631,3 +631,41 @@ RAM additions: `light_lease_until` 0x234, `light_timer` 0x238,
 `light_interval` 0x23c, `light_period` 0x23e, `light_samples` 0x240,
 `light_failures` 0x242, `light_posted` 0x244, `light_forced` 0x245, total
 0x248. No new hook: the input gate passes one more message id (`0x7e2d`).
+
+## Revision 14: the display goes dark with the scene, and the lease expires
+
+Up to revision 13 the pump wrote the stock auto-off flags (lit = 1, black ticks
+= 0) every 10 ms for as long as the lease was held, so the display stayed on
+behind a hidden, all-black scene for the whole connection, and a phone that
+went away without a release left it lit until a reboot.
+
+From revision 14 every flush first checks the whole canvas. When it is black
+(`dark`, RAM 0x7f) the pump and the present write lit = 0 and leave the
+black-tick counter alone, and the flush gate skips its flag writes too, so
+the stock auto-off tick (`0x04268558`: three black ticks with the display on)
+switches the display off through `0x0426894a` as it does for a black stock
+screen. A flush with content on the UI task while the display is off calls
+the stock wake `0x04269de2` first: `c.li a0,1` then a tail jump to
+`DISP_WAKE(src)` at `0x04269b72`, the entry the stock UI dispatcher itself
+calls (at `0x0420a4e4`) and which applies the stock wake policy (battery,
+case, debounce). Rows a refused flush left pending go out on the next pump
+tick that finds the display on.
+
+| Address | What |
+|---|---|
+| `0x04269b72` | `DISP_WAKE(src)`, logs `[DISP] DISP_WAKE src=%u stage=0 crit=%u nv_off=%u hall=%u` and `[DISP] DISP_PWR on=1 fast=%d rc=%d src=%u` |
+| `0x04269de2` / `0x04269dd2` | wrappers with source 1 and 0 (no arguments); source 1 is called from the UI dispatcher, the sensor task and others |
+| `0x041f6604` → `0x041f6d06` | the panel power-on routine `DISP_WAKE` reaches; guarded by the display state `0x02011fa6` |
+| `0x041f6612` → `0x041f6c4a` | power-off; the auto-off reaches it from `0x0426894a`, which also clears lit and the black-tick counter |
+
+The display lease lasts 90 s (`display_lease_until`, RAM 0x248). Acquire sets
+it; key 0x21 with payload `[1]` renews it without redrawing (reply byte 1 is
+0xff) or answers status 3 when nothing is owned, and never acquires. When it
+runs out the pump posts the release job, which answers key 0x22 `[0]`
+unprompted and gives the panel back to the stock screens. The Glassly App
+renews it every 45 s on iOS and every 30 s on Android.
+
+RAM additions: `dark` 0x7f (was reserved), `expiry_posted` 0x246,
+`display_lease_until` 0x248, `darks` 0x24c (times the canvas went black),
+`wakes` 0x24e (stock wakes called), total 0x250. One new stock call
+(`0x04269de2`); no new hook.

@@ -21,6 +21,11 @@ def encode(pixels: bytes, sequence: int, wake: int = 0, flags: int = 0) -> bytes
     return b"GLF1" + struct.pack("<IIBBH", sequence, total, wake, flags, 0) + bytes(rle)
 
 
+def keep(sequence: int) -> bytes:
+    """A frame with no pixels that only extends the hold of the one on screen."""
+    return b"GLF1" + struct.pack("<IIBBH", sequence, 16, 0, 8, 0)
+
+
 def test_pixels() -> bytes:
     px = bytearray(W * H)
     for y in range(H):

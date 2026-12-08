@@ -51,7 +51,8 @@ enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
 enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
 enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
 /* A held frame keeps the panel on by repeating its wake calls; the panel sleeps a few seconds after one. */
-enum { PAN_TRIES = 15, HOLD_POLLS = 8, HELLO_POLLS = 40 };
+/* A hold ends by itself HOLD_LIFE polls (60 s) after the last frame or keep, so glasses whose phone went away do not stay lit. */
+enum { PAN_TRIES = 15, HOLD_POLLS = 8, HELLO_POLLS = 40, HOLD_LIFE = 240 };
 enum { ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
 
 /* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
@@ -64,7 +65,7 @@ _Static_assert(sizeof(struct plane) == 28, "plane info layout");
 struct ctx {
     uint8_t *buf;
     uint32_t last_seq;
-    int have_last, fb, tries, error, hold, ticks, quiet;
+    int have_last, fb, tries, error, hold, ticks, quiet, left;
     uint8_t head;
     unsigned wake;
     struct plane plane;
@@ -215,7 +216,9 @@ static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
 
 /* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
 static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
+    if (h->flags & GLF_KEEP) { c->left = HOLD_LIFE; tell(c, 1, h->seq, 0); return; }
     c->hold = (h->flags & (GLF_HOLD | GLF_RELEASE)) == GLF_HOLD;
+    c->left = HOLD_LIFE;
     c->wake = h->wake;
     if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0, 0, 0); tell(c, 1, h->seq, 0); return; }
     if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0, 0, 0); tell(c, 1, h->seq, ERR_LOCK); return; }
@@ -259,6 +262,7 @@ static int worker(int argc, char **argv) {
     for (;; os_usleep(250000)) {
         if (!c.buf && !(c.buf = os_malloc(GLF_CAP))) continue;
         poll_frame(&c);
+        if (c.hold && --c.left <= 0) c.hold = 0;
         if (c.hold && ++c.ticks >= HOLD_POLLS) { c.ticks = 0; apply_wake(c.wake); }
         uint8_t head = *HEAD_STATE;
         if (head != c.head || ++c.quiet >= HELLO_POLLS) { c.head = head; tell(&c, 0, 0, 0); }

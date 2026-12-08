@@ -92,6 +92,8 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 - The traced `read` and `write` stubs were swapped at first: read is 0x106d3558, write is 0x106d12a0.
 - Writing /data from a background shell task (`echo ok > /data/x`) takes the glasses down, like `rm` on /data2.
 - The module talks to the phone on business 1 command 8, the stock status indication: `{"glassly":"1","head":"N"}` every 10 s and whenever the head state changes, and the same with `"frame":"SEQ","pan":"RC"` after each frame. All values are strings. `head` is the posture service's state byte (0 uncalibrated, 1 neutral, 2 head up, 3 head down), which only moves while `head_up_wake` is on; it read 0 on a desk and has not been seen to change.
+- A hold ends by itself 60 s after the last frame or keep file (flag 8: 16-byte file with no pixels that only extends the hold). Checked: a frame 85 s after the first was accepted with a keep at 40 s, and refused with 0x17 after 75 s without one.
+- The wake notification needs an id the glasses have not seen since startup; a repeated id does not wake them.
 - With the lock held and the panel asleep, a stock notification (5/29) wakes the glasses without drawing its popup, and the next upload is accepted. That is the way to show a frame after the panel slept.
 - Upload start is refused with 0x17 whenever the power state is not WORKING or FORCE_WORKING (`pm_is_working`, 0x106834f4).
 - Not yet confirmed by eye: all display evidence is /dev/fb0 readback and the pan result.

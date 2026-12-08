@@ -23,6 +23,20 @@
 #define os_battery FN(unsigned (*)(void), 0x10674340)
 #define os_display_on FN(int (*)(int), 0x10683600)
 #define os_errno FN(int *(*)(void), 0x106d3c38)
+#define os_json_object FN(void *(*)(void), 0x1068ccd0)
+#define os_json_string FN(void *(*)(void *, const char *, const char *), 0x1068cc78)
+#define os_json_delete FN(void (*)(void *), 0x1068c604)
+#define os_link_send FN(void (*)(const char *, int, int, void *, int), 0x1066fbb0)
+
+/* The phone hears from the module the way the firmware's status broadcaster (0x1067226c) talks
+ * to it: a JSON object sent on the "glasses" link as business 1 command 8, dropped by the
+ * firmware when no phone is connected. Values are strings because the firmware's number adder
+ * takes a hard-float double and this module is built soft-float.
+ */
+#define LINK_NAME ((const char *)0x180677d1u)
+/* posture_evaluate (0x10646a1c) keeps its state here: 0 uncalibrated, 1 neutral, 2 head up,
+ * 3 head down. It only moves while the head_up_wake setting is on. */
+#define HEAD_STATE ((const volatile uint8_t *)0x1823a1bcu)
 
 /* Wake method 2 repeats the call in notification_wake_service (0x106452e4):
  * publish(bus -1, "screen/wake", trigger 4, battery percent, async 0). The "screen/wake"
@@ -37,7 +51,7 @@ enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
 enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
 enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
 /* A held frame keeps the panel on by repeating its wake calls; the panel sleeps a few seconds after one. */
-enum { PAN_TRIES = 15, HOLD_POLLS = 8 };
+enum { PAN_TRIES = 15, HOLD_POLLS = 8, HELLO_POLLS = 40 };
 enum { ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
 
 /* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
@@ -50,7 +64,8 @@ _Static_assert(sizeof(struct plane) == 28, "plane info layout");
 struct ctx {
     uint8_t *buf;
     uint32_t last_seq;
-    int have_last, fb, tries, error, hold, ticks;
+    int have_last, fb, tries, error, hold, ticks, quiet;
+    uint8_t head;
     unsigned wake;
     struct plane plane;
     struct glf_page page;
@@ -181,16 +196,34 @@ static int draw(struct ctx *c, const uint8_t *rle, unsigned n) {
     }
 }
 
+static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
+    char head[12], a[12], b[12];
+    void *o = os_json_object();
+    if (!o) return;
+    os_json_string(o, "glassly", "1");
+    head[put_int(head, c->head)] = 0;
+    os_json_string(o, "head", head);
+    if (frame) {
+        a[put_int(a, (int)seq)] = 0; b[put_int(b, pan)] = 0;
+        os_json_string(o, "frame", a);
+        os_json_string(o, "pan", b);
+    }
+    os_link_send(LINK_NAME, 1, 8, o, 0);
+    os_json_delete(o);
+    c->quiet = 0;
+}
+
 /* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
 static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
     c->hold = (h->flags & (GLF_HOLD | GLF_RELEASE)) == GLF_HOLD;
     c->wake = h->wake;
-    if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0, 0, 0); return; }
-    if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0, 0, 0); return; }
+    if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0, 0, 0); tell(c, 1, h->seq, 0); return; }
+    if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0, 0, 0); tell(c, 1, h->seq, ERR_LOCK); return; }
     int wake = apply_wake(h->wake);
     c->tries = 0; c->error = 0;
     int pan = draw(c, rle, n);
     put_status(h->seq, pan, wake, c->tries, c->error);
+    tell(c, 1, h->seq, pan);
 }
 
 static void poll_frame(struct ctx *c) {
@@ -227,6 +260,8 @@ static int worker(int argc, char **argv) {
         if (!c.buf && !(c.buf = os_malloc(GLF_CAP))) continue;
         poll_frame(&c);
         if (c.hold && ++c.ticks >= HOLD_POLLS) { c.ticks = 0; apply_wake(c.wake); }
+        uint8_t head = *HEAD_STATE;
+        if (head != c.head || ++c.quiet >= HELLO_POLLS) { c.head = head; tell(&c, 0, 0, 0); }
     }
 }
 

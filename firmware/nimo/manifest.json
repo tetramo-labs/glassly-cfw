@@ -1,0 +1,14 @@
+{
+  "files": {
+    "glassly-nimo-cfw-13.bin": {
+      "size": 1961838,
+      "sha256": "8f7d19ec791f1b63f1c2331ffe2d24f4388ef5e31981e79e354f653bdcad0b79",
+      "source": "tetramo-labs/glassly-cfw@25cb311951d541e6038979d74ea0b506af25e11e projects/nimo (GLASSLYCFW/13, ambient light): scripts/build_runtime.py over the stock 1.1.5.1 image, boots as FW-VERSION-v1.1.5.1-GLASSLYCFW/13; the same file the Glassly App bundles as nimo-glassly-cfw-13.bin; verified offline (docs/release-cfw13.md), not yet flashed on glasses (revision 12 was flashed from the Glassly App on 2026-11-16)"
+    },
+    "official-nimo-1.1.5.1.bin": {
+      "size": 1928892,
+      "sha256": "baa41550d8af80b48a623c0b8bf006664804e83acee6520305bd9f4f341636bf",
+      "source": "projects/nimo captures/firmware/ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin: the vendor's 1.1.5.1 OTA image (build 8e6f7a, 2026-10-27) rebuilt byte for byte from the vendor app's update of Nimo-4026 (HCI capture 2026-11-09); the same file the Glassly App bundles as nimo-stock-1.1.5.1.bin"
+    }
+  }
+}

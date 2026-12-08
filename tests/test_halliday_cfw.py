@@ -54,6 +54,7 @@ class FakeFileSystem:
         self.drop_writes = drop_writes
         self.writes = []
         self.deleted = []
+        self.files = {}
 
     def read_twice(self, path, size):
         assert path == "/dev/ap"
@@ -73,6 +74,9 @@ class FakeFileSystem:
 
     def delete(self, path):
         self.deleted.append(path)
+
+    def write_file(self, path, data):
+        self.files[path] = bytes(data)
 
 
 class BondKeyTests(unittest.TestCase):
@@ -96,7 +100,7 @@ class HookImageTests(unittest.TestCase):
     def test_hooked_script_keeps_the_stock_length_and_loads_the_module_after_bluetooth(self):
         script = hook.hooked_rcs()
         self.assertEqual(len(script), 324)
-        self.assertLess(script.index(b"bluetoothd &"), script.index(b"insmod /data/glassly.o glassly"))
+        self.assertLess(script.index(b"bluetoothd &"), script.index(b"sh /data/glassly.sh &"))
         self.assertIn(b"if [ ! -f /data/glassly.off ]", script)
         self.assertIn(b"uname -a > /data/glassly.boot", script)
 
@@ -155,6 +159,24 @@ class HookWriteTests(unittest.TestCase):
         result = cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000"])
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
+
+    def test_install_puts_the_command_loop_and_its_switch_on_the_data_volume(self):
+        device = FakeFileSystem(self.ap)
+        cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(device.files["/data/glassly.dev"], b"1\n")
+        self.assertEqual(device.files["/data/glassly.sh"], (
+            b"while [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
+            b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run\necho done > /tmp/glassly.done\nfi\n"
+            b"sleep 1\ndone\n"))
+
+    def test_install_replaces_the_first_hook_that_loaded_a_module(self):
+        device = FakeFileSystem(self.ap)
+        start, size = hook.find_file(self.ap, "init.d/rcS")
+        device.ap[start:start + size] = hook.hooked_rcs(hook.FIRST_HOOKED_BODY)
+        result = cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000", "0x280000"])
+        self.assertIn(b"sh /data/glassly.sh &", bytes(device.ap[start:start + size]))
+        self.assertNotIn(b"insmod", bytes(device.ap[start:start + size]))
 
     def test_install_on_fully_installed_glasses_writes_nothing(self):
         device = FakeFileSystem(self.ap)
@@ -235,8 +257,9 @@ class FakeUpload:
 class FakeFtp:
     """Keeps a REST offset for later transfers, as the build 2279 server does."""
 
-    def __init__(self, files, listing=(), refuse_after=None):
+    def __init__(self, files, listing=(), refuse_after=None, agent=None):
         self.files = files
+        self.agent = agent
         self.refuse_after = refuse_after
         self.listing = list(listing)
         self.reads = 0
@@ -252,8 +275,12 @@ class FakeFtp:
         return "200 OK"
 
     def retrlines(self, command, callback):
+        directory = command.split(" ", 1)[1].rstrip("/") + "/"
         for line in self.listing:
             callback(line)
+        for path in self.files:
+            if path.startswith(directory) and not self.listing:
+                callback("-rw-rw-rw- 1 0 0 1 Jan 01 00:00 " + path[len(directory):])
         return "226 Transfer complete"
 
     def retrbinary(self, command, callback, blocksize):
@@ -281,6 +308,15 @@ class FakeFtp:
         if path not in self.files:
             raise ftplib.error_perm("550 Can not delete file !")
         del self.files[path]
+
+    def storbinary(self, command, source):
+        self.files[command.split(" ", 1)[1]] = source.read()
+        return "226 Transfer complete"
+
+    def rename(self, old, new):
+        self.files[new] = self.files.pop(old)
+        if new == "/tmp/glassly.cmd" and self.agent:
+            self.files.update(self.agent(self.files.pop(new)))
 
     def quit(self):
         return "221 Bye"
@@ -312,6 +348,23 @@ class FileSystemTests(unittest.TestCase):
         self.assertEqual(filesystem.read("/dev/ap", 16), b"\0" * 8 + b"\1\2" + b"\0" * 6)
         with self.assertRaises(FlashError):
             filesystem.write_at("/dev/ap", 0, b"\1")
+
+    def test_shell_hands_the_script_to_the_command_loop_and_returns_its_output(self):
+        ran = []
+
+        def agent(script):
+            ran.append(script)
+            return {"/tmp/glassly.out": b"ap 6815744\n", "/tmp/glassly.done": b"done\n"}
+
+        files = {"/tmp/glassly.out": b"stale", "/tmp/glassly.done": b"done\n"}
+        filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp(files, agent=agent))
+        self.assertEqual(cfw.run_shell(filesystem, "ls -l /dev > /tmp/glassly.out"), {"output": "ap 6815744\n"})
+        self.assertEqual(ran, [b"ls -l /dev > /tmp/glassly.out\n"])
+
+    def test_shell_reports_glasses_that_never_run_the_script(self):
+        filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp({}))
+        with self.assertRaisesRegex(FlashError, "did not run the command"):
+            cfw.run_shell(filesystem, "ps", timeout=0)
 
     def test_deleting_a_missing_file_moves_to_a_fresh_session(self):
         sessions = []

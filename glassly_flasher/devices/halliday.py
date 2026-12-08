@@ -323,12 +323,19 @@ def main(argv):
     for mode, text in (("backup", "Read every listed partition twice over filesystem FTP and save it"),
                        ("check", "Report the startup hook state, About label and boot marker"),
                        ("hook", "Install the Glassly startup hook and About label (developer glasses only)"),
-                       ("unhook", "Restore the stock sectors from a backup (developer glasses only)")):
+                       ("unhook", "Restore the stock sectors from a backup (developer glasses only)"),
+                       ("shell", "Run NuttShell lines on hooked developer glasses"),
+                       ("screenshot", "Save the last frame the glasses drew as a PNG")):
         command = sub.add_parser(mode, help=text)
         command.add_argument("name", help="Bluetooth name shown in the Halliday app, such as Halliday-G2-06AE")
         command.add_argument("--interface", default="en0", help="Mac Wi-Fi interface (default en0)")
         if mode in ("hook", "unhook"):
             command.add_argument("--backup", type=Path, required=True, help="Folder written by the backup command")
+        if mode == "shell":
+            command.add_argument("script", help="Lines to run; send their output to /tmp/glassly.out to get it back")
+            command.add_argument("--timeout", type=int, default=30, metavar="SECONDS")
+        if mode == "screenshot":
+            command.add_argument("output", type=Path, help="PNG file to write")
     args = parser.parse_args(argv)
     try:
         if args.mode == "inspect-ota":
@@ -344,11 +351,13 @@ def main(argv):
             from . import halliday_cfw as cfw
             keys = cfw.bond_keys(cfw.read_mmkv(serial=args.serial, mmkv=args.mmkv, archive=args.archive))
             result = {"saved": str(cfw.save_bond_keys(keys)), "devices": len(keys)}
-        elif args.mode in ("backup", "check", "hook", "unhook"):
+        elif args.mode in ("backup", "check", "hook", "unhook", "shell", "screenshot"):
             from . import halliday_cfw as cfw
-            if args.mode in ("hook", "unhook"):
+            if args.mode in ("hook", "unhook", "shell"):
                 cfw.developer_only()
             work = {"backup": lambda: cfw.backup, "check": lambda: cfw.check,
+                    "shell": lambda: cfw.shell(args.script, args.timeout),
+                    "screenshot": lambda: cfw.screenshot(args.output),
                     "hook": lambda: cfw.install_hook(args.backup), "unhook": lambda: cfw.remove_hook(args.backup)}
             result = cfw.run(args.name, args.interface, work[args.mode]())
         else:

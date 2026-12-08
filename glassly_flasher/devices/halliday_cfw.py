@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tarfile
+import time
 
 from .. import paths
 from .base import FlashError
@@ -23,6 +24,12 @@ PACKAGE = "com.halliday.oasis"
 MMKV = f"/data/data/{PACKAGE}/app_flutter/mmkv/mmkv.default"
 DEVELOPER = "GLASSLY_FLASHER_DEVELOPER"
 MIN_BATTERY = 50
+# The startup hook runs this in the background. While /data/glassly.dev exists it runs each NuttShell script that
+# arrives as /tmp/glassly.cmd, which is how a computer gets a shell on glasses that have no USB data line.
+DEVELOPMENT = "/data/glassly.dev"
+COMMAND, RUNNING, OUTPUT, FINISHED = "/tmp/glassly.cmd", "/tmp/glassly.run", "/tmp/glassly.out", "/tmp/glassly.done"
+AGENT = (f"while [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING}\n"
+         f"echo done > {FINISHED}\nfi\nsleep 1\ndone\n").encode()
 
 
 def folder():
@@ -231,8 +238,10 @@ def _write_sector(filesystem, ap, sector, data, expected):
 def _mixed(current, saved, target):
     """True when some sector of current matches neither the backup nor the Glassly image."""
     size = hook.SECTOR_SIZE
+    known = [target, *hook.earlier_images(saved)]
     return len(current) != len(saved) or any(
-        current[sector:sector + size] != target[sector:sector + size] for sector in hook.changed_sectors(current, saved))
+        all(current[sector:sector + size] != image[sector:sector + size] for image in known)
+        for sector in hook.changed_sectors(current, saved))
 
 
 def _move(filesystem, current, target):
@@ -265,6 +274,8 @@ def install_hook(backup_path):
         current = filesystem.read_twice("/dev/ap", len(saved))
         if _mixed(current, saved, target):
             raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
+        for path, data in ((hook.SCRIPT, AGENT), (DEVELOPMENT, b"1\n")):
+            filesystem.write_file(path, data)
         if current == target:
             return {"hooked": True, "sectors": []}
         filesystem.delete(hook.MARKER)
@@ -291,8 +302,56 @@ def check(filesystem, info):
     sizes = filesystem.devices()
     ap = filesystem.read("/dev/ap", sizes["ap"])
     state = _ap_state(ap)
-    result = {"ap": state, "about_label": hook.about_label(ap), "module_present": filesystem.exists("/data", "glassly.o"),
+    result = {"ap": state, "about_label": hook.about_label(ap), "current_hook": state == "hooked" and hook.current(ap),
+              "script_present": filesystem.exists("/data", "glassly.sh"),
               "disabled": filesystem.exists("/data", "glassly.off"), "boot_marker": None}
     if filesystem.exists("/data", "glassly.boot"):
         result["boot_marker"] = filesystem.read(hook.MARKER, 4096).decode("utf-8", "replace").strip()
     return result
+
+
+def shell(script, timeout=30):
+    """Run NuttShell lines through the startup script's command loop and return what they wrote to OUTPUT."""
+    def work(filesystem, info):
+        return run_shell(filesystem, script, timeout)
+    return work
+
+
+def run_shell(filesystem, script, timeout=30):
+    present = filesystem.names("/tmp")
+    for path in (FINISHED, OUTPUT):
+        if path.rsplit("/", 1)[1] in present:
+            filesystem.delete(path)
+    filesystem.write_file(COMMAND + ".new", script.encode() + b"\n")
+    filesystem.rename(COMMAND + ".new", COMMAND)
+    deadline = time.monotonic() + timeout
+    while FINISHED.rsplit("/", 1)[1] not in (present := filesystem.names("/tmp")):
+        if time.monotonic() > deadline:
+            raise FlashError("The glasses did not run the command. Check that they were restarted after `hook` "
+                             f"and that {DEVELOPMENT} exists.")
+        time.sleep(0.5)
+    output = filesystem.read(OUTPUT, 1 << 20) if OUTPUT.rsplit("/", 1)[1] in present else b""
+    return {"output": output.decode("utf-8", "replace")}
+
+
+SCREEN_WIDTH, SCREEN_HEIGHT = 688, 660
+
+
+def screenshot(path):
+    """Save the frame in /dev/fb0, the last one the glasses drew, as a PNG."""
+    def work(filesystem, info):
+        import struct
+        import zlib
+        frame = filesystem.read("/dev/fb0", 4 << 20)[:SCREEN_WIDTH * SCREEN_HEIGHT * 3]
+        if len(frame) != SCREEN_WIDTH * SCREEN_HEIGHT * 3:
+            raise FlashError("The glasses returned a shorter frame than their display. Wake them and try again.")
+        rows = b"".join(b"\0" + frame[row * SCREEN_WIDTH * 3:(row + 1) * SCREEN_WIDTH * 3]
+                        for row in range(SCREEN_HEIGHT))
+
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        header = struct.pack(">IIBBBBB", SCREEN_WIDTH, SCREEN_HEIGHT, 8, 2, 0, 0, 0)
+        Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows))
+                               + chunk(b"IEND", b""))
+        return {"saved": str(path), "lit_pixels": sum(1 for index in range(0, len(frame), 3) if frame[index + 1])}
+    return work

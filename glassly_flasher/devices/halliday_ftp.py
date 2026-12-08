@@ -2,6 +2,7 @@
 
 import ftplib
 import hashlib
+from io import BytesIO
 import re
 
 from .base import FlashError
@@ -116,6 +117,30 @@ class FileSystem:
         if dropped is not None or not reply.startswith(("226", "250")):
             raise FlashError(f"The glasses refused the write to {path} after {sent} of {len(data)} bytes "
                              f"({dropped or reply}). Read {path} back before restarting them.")
+
+    def write_file(self, path, data):
+        """Replace a file on a mounted filesystem and read it back."""
+        try:
+            reply = self.ftp.storbinary("STOR " + path, BytesIO(data))
+        except (OSError, EOFError, ftplib.Error) as error:
+            self.reconnect()
+            raise FlashError(f"The glasses refused to store {path} ({type(error).__name__}: {error}). Check that "
+                             "the glasses have free space and try again.") from error
+        if not reply.startswith(("226", "250")) or self.read(path, len(data) + 1) != data:
+            raise FlashError(f"{path} did not read back as written. Try again.")
+
+    def rename(self, old, new):
+        try:
+            self.ftp.rename(old, new)
+        except (OSError, EOFError, ftplib.Error) as error:
+            self.reconnect()
+            raise FlashError(f"The glasses refused to rename {old} ({type(error).__name__}: {error}). Try "
+                             "again.") from error
+
+    def names(self, directory):
+        lines = []
+        self.ftp.retrlines("LIST " + directory, lines.append)
+        return {line.split()[-1] for line in lines if line.split()}
 
     def delete(self, path):
         """The build 2279 server resets the session after it refuses a DELE, such as for a file that is not there,

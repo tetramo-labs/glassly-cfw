@@ -14,7 +14,7 @@ ROMFS_OFFSET = 0x2803F8
 SECTOR_SIZE = 0x2000
 MARKER = "/data/glassly.boot"
 DISABLE = "/data/glassly.off"
-MODULE = "/data/glassly.o"
+SCRIPT = "/data/glassly.sh"
 # UI strings as (AP offset, stock text, Glassly text). The table packs strings back to back, so every replacement
 # keeps the stock byte length. The first entry is the device name on the About screen.
 STRINGS = (
@@ -37,15 +37,17 @@ HOOKED_BODY = (
     b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\nbluetoothd &\n"
     b'if [ "$ADBDMODE" == "true" ]\nthen\necho "Start adbd and conn with background"\nadbd &\nsleep 1\nconn &\nfi\n'
     b"uname -a > " + MARKER.encode() + b"\nif [ ! -f " + DISABLE.encode() + b" ]\nthen\n"
-    b"insmod " + MODULE.encode() + b" glassly\nfi\nfi\n"
+    b"sh " + SCRIPT.encode() + b" &\nfi\nfi\n"
 )
+# The first hook, written to development glasses on 2026-12-06, loaded a module that was never installed.
+FIRST_HOOKED_BODY = HOOKED_BODY.replace(b"sh " + SCRIPT.encode() + b" &", b"insmod /data/glassly.o glassly")
 
 
-def hooked_rcs():
-    padding = len(STOCK_RCS) - len(HOOKED_BODY) - 2
+def hooked_rcs(body=HOOKED_BODY):
+    padding = len(STOCK_RCS) - len(body) - 2
     if padding < 0:
         raise AssertionError("The hooked rcS is longer than the stock file.")
-    return HOOKED_BODY + b"#" + b" " * padding + b"\n"
+    return body + b"#" + b" " * padding + b"\n"
 
 
 def _entry(image, offset):
@@ -86,7 +88,7 @@ def stock_image(ap):
     return image
 
 
-def cfw_image(ap):
+def cfw_image(ap, body=HOOKED_BODY):
     """A stock AP partition read with the Glassly startup hook and UI strings applied."""
     stock_image(ap)
     start, size = find_file(ap, "init.d/rcS")
@@ -95,12 +97,17 @@ def cfw_image(ap):
     if start // SECTOR_SIZE != (start + size - 1) // SECTOR_SIZE:
         raise FlashError("The startup script crosses a flash sector; refusing to hook it.")
     image = bytearray(ap)
-    image[start:start + size] = hooked_rcs()
+    image[start:start + size] = hooked_rcs(body)
     for offset, stock, text in STRINGS:
         if len(text) != len(stock) or ap[offset - 1:offset + len(stock) + 1] != b"\0" + stock + b"\0":
             raise FlashError(f"The text {stock.decode()!r} is not where stock build 2279 keeps it.")
         image[offset:offset + len(text)] = text
     return bytes(image)
+
+
+def earlier_images(ap):
+    """Glassly images that glasses may still hold, each replaceable by the current one."""
+    return [cfw_image(ap, FIRST_HOOKED_BODY)]
 
 
 def changed_sectors(before, after):
@@ -109,6 +116,11 @@ def changed_sectors(before, after):
 
 
 def hooked(ap):
+    start, size = find_file(ap, "init.d/rcS")
+    return ap[start:start + size] in (hooked_rcs(), hooked_rcs(FIRST_HOOKED_BODY))
+
+
+def current(ap):
     start, size = find_file(ap, "init.d/rcS")
     return ap[start:start + size] == hooked_rcs()
 

@@ -1,0 +1,202 @@
+/* Halliday G2 build 2279 loadable module: shows frames dropped at /data2/upload/g.fr on the
+ * framebuffer the way pngplayer does. Every address is a 2279 PLT stub or function; Thumb code,
+ * so each is called with bit 0 set. The module is never unloaded.
+ */
+#include <stdint.h>
+#include <stddef.h>
+#include "frame_decode.h"
+
+#define FN(type, address) ((type)((uintptr_t)(address) | 1u))
+#define os_open FN(int (*)(const char *, int, ...), 0x106d19a8)
+#define os_close FN(int (*)(int), 0x106d3618)
+#define os_read FN(int (*)(int, void *, unsigned), 0x106d12a0)
+#define os_write FN(int (*)(int, const void *, unsigned), 0x106d3558)
+#define os_ioctl FN(int (*)(int, int, void *), 0x106d2f48)
+#define os_mmap FN(void *(*)(void *, unsigned, int, int, int, int64_t), 0x106d1b28)
+#define os_malloc FN(void *(*)(unsigned), 0x106d3350)
+#define os_unlink FN(int (*)(const char *), 0x106d3e00)
+#define os_getpid FN(int (*)(void), 0x106d3ae0)
+#define os_usleep FN(int (*)(unsigned), 0x106d32f8)
+#define os_task_create FN(int (*)(const char *, int, int, int (*)(int, char **), char *const *), 0x106d1780)
+#define os_lcd_control FN(int (*)(int), 0x1067f788)
+#define os_bus_publish FN(int (*)(int, const char *, int, unsigned, int), 0x106850c8)
+#define os_battery FN(unsigned (*)(void), 0x10674340)
+
+/* Wake method 2 repeats the call in notification_wake_service (0x106452e4):
+ * publish(bus -1, "screen/wake", trigger 4, battery percent, async 0). The "screen/wake"
+ * handler (0x1066bda9) takes the trigger as an index into the wake_up_trigger name table
+ * (4 = "notification"), the next argument as battery_percent for the JSON it sends the phone,
+ * and with async 0 only records a pending wake. The site then calls 0x10683600(1) to turn the
+ * display on; this module does not. The name pointer is the firmware's own string.
+ */
+#define SCREEN_WAKE_NAME ((const char *)0x18067494u)
+
+enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
+enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
+enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
+enum { ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
+
+/* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
+struct video { uint8_t fmt, pad; uint16_t width, height; uint8_t planes, overlays; };
+struct plane { uint32_t memory, length; uint16_t stride; uint8_t display, bpp;
+               uint32_t virtual_width, virtual_height, xoffset, yoffset; };
+_Static_assert(sizeof(struct video) == 8, "video info layout");
+_Static_assert(sizeof(struct plane) == 28, "plane info layout");
+
+struct ctx {
+    uint8_t *buf;
+    uint32_t last_seq;
+    int have_last, fb;
+    struct plane plane;
+    struct glf_page page;
+};
+
+static const char frame_path[] = "/data2/upload/g.fr";
+static const char lock_path[] = "/data2/pngplayer.lock";
+static const char status_path[] = "/tmp/glassly.mod";
+static const char fb_path[] = "/dev/fb0";
+
+static unsigned put_int(char *p, int v) {
+    char r[11]; unsigned n = 0, k = 0;
+    unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    if (v < 0) p[k++] = '-';
+    do { r[n++] = (char)('0' + u % 10); u /= 10; } while (u);
+    while (n) p[k++] = r[--n];
+    return k;
+}
+
+static void put_file(const char *text, unsigned n) {
+    int fd = os_open(status_path, O_WR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return;
+    os_write(fd, text, n);
+    os_close(fd);
+}
+
+static void put_status(uint32_t seq, int pan, int wake) {
+    char t[48]; unsigned n = 0;
+    t[n++] = 's'; t[n++] = 'e'; t[n++] = 'q'; t[n++] = '=';
+    n += put_int(t + n, (int)seq);
+    t[n++] = ' '; t[n++] = 'p'; t[n++] = 'a'; t[n++] = 'n'; t[n++] = '=';
+    n += put_int(t + n, pan);
+    t[n++] = ' '; t[n++] = 'w'; t[n++] = 'a'; t[n++] = 'k'; t[n++] = 'e'; t[n++] = '=';
+    n += put_int(t + n, wake);
+    t[n++] = '\n';
+    put_file(t, n);
+}
+
+static unsigned read_full(int fd, uint8_t *dst, unsigned want) {
+    unsigned got = 0;
+    while (got < want) {
+        int n = os_read(fd, dst + got, want - got);
+        if (n <= 0 || (unsigned)n > want - got) break;
+        got += (unsigned)n;
+    }
+    return got;
+}
+
+static unsigned pid_text(char *t) {
+    unsigned n = put_int(t, os_getpid());
+    t[n++] = '\n';
+    return n;
+}
+
+static int own_lock(const char *t, unsigned n) {
+    char d[32];
+    int fd = os_open(lock_path, O_RD);
+    if (fd < 0) return 0;
+    int got = os_read(fd, d, sizeof d);
+    os_close(fd);
+    if (got != (int)n) return 0;
+    for (unsigned i = 0; i < n; i++) if (d[i] != t[i]) return 0;
+    return 1;
+}
+
+/* Same sequence as pngplayer: unlink, then create with O_TRUNC|O_CREAT|O_WR mode 0644 and
+ * write "%ld\n" of the pid. */
+static int take_lock(void) {
+    char t[16]; unsigned n = pid_text(t);
+    if (own_lock(t, n)) return 0;
+    os_unlink(lock_path);
+    int fd = os_open(lock_path, O_WR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    int w = os_write(fd, t, n);
+    os_close(fd);
+    return w == (int)n && own_lock(t, n) ? 0 : -1;
+}
+
+static void release_lock(void) {
+    char t[16]; unsigned n = pid_text(t);
+    if (own_lock(t, n)) os_unlink(lock_path);
+}
+
+static int apply_wake(unsigned method) {
+    if (method == 1) { os_lcd_control(1); return 1; }
+    if (method == 2) { os_bus_publish(-1, SCREEN_WAKE_NAME, 4, os_battery(), 0); return 2; }
+    return 0;
+}
+
+static int open_fb(struct ctx *c) {
+    struct video v; struct plane *p = &c->plane;
+    uint8_t *z = (uint8_t *)&v; for (unsigned i = 0; i < sizeof v; i++) z[i] = 0;
+    z = (uint8_t *)p; for (unsigned i = 0; i < sizeof *p; i++) z[i] = 0;
+    int fd = os_open(fb_path, O_RW);
+    if (fd < 0) return ERR_OPEN;
+    unsigned bytes = 0;
+    if (os_ioctl(fd, GET_VIDEO, &v) < 0 || os_ioctl(fd, GET_PLANE, p) < 0
+        || !((v.fmt == FMT_RGB565 && p->bpp == 16) || (v.fmt == FMT_RGB24 && p->bpp == 24))
+        || v.width < GLF_W || v.height < GLF_H
+        || p->stride < v.width * (bytes = p->bpp / 8u)
+        || p->length < (unsigned)p->stride * v.height || p->length > 4u * 1024 * 1024) {
+        os_close(fd);
+        return ERR_FB;
+    }
+    void *m = os_mmap(0, p->length, 3, 9, fd, 0);
+    if (m == (void *)-1 || !m) { os_close(fd); return ERR_MMAP; }
+    c->page.base = m; c->page.length = p->length; c->page.stride = p->stride;
+    c->page.width = v.width; c->page.height = v.height; c->page.bytes = bytes;
+    c->fb = fd;
+    return 0;
+}
+
+static int draw(struct ctx *c, const uint8_t *rle, unsigned n) {
+    if (c->fb < 0) { int e = open_fb(c); if (e) return e; }
+    if (glf_blit(&c->page, rle, n) < 0) return ERR_BLIT;
+    c->plane.xoffset = 0; c->plane.yoffset = 0;
+    return os_ioctl(c->fb, PAN, &c->plane);
+}
+
+/* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
+static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
+    if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0); return; }
+    if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0); return; }
+    int wake = apply_wake(h->wake);
+    put_status(h->seq, draw(c, rle, n), wake);
+}
+
+static void poll_frame(struct ctx *c) {
+    struct glf_header h;
+    int fd = os_open(frame_path, O_RD);
+    if (fd < 0) return;
+    unsigned got = read_full(fd, c->buf, GLF_HDR);
+    if (glf_parse(c->buf, got, &h) < 0 || (c->have_last && h.seq == c->last_seq)) { os_close(fd); return; }
+    got += read_full(fd, c->buf + got, h.total - got);
+    os_close(fd);
+    if (got < h.total) return;
+    show(c, &h, c->buf + GLF_HDR, h.total - GLF_HDR);
+    c->last_seq = h.seq; c->have_last = 1;
+}
+
+static int worker(int argc, char **argv) {
+    struct ctx c;
+    uint8_t *z = (uint8_t *)&c; for (unsigned i = 0; i < sizeof c; i++) z[i] = 0;
+    (void)argc; (void)argv;
+    c.fb = -1;
+    put_file("up\n", 3);
+    for (;; os_usleep(250000)) {
+        if (!c.buf && !(c.buf = os_malloc(GLF_CAP))) continue;
+        poll_frame(&c);
+    }
+}
+
+static void glassly_init(void) { os_task_create("glassly", 100, 12288, worker, NULL); }
+__attribute__((section(".init_array"), used)) static void (*const init_entry)(void) = glassly_init;

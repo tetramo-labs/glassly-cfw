@@ -165,9 +165,17 @@ class HookWriteTests(unittest.TestCase):
         cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(device.files["/data/glassly.dev"], b"1\n")
         self.assertEqual(device.files["/data/glassly.sh"], (
-            b"while [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
-            b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run\necho done > /tmp/glassly.done\nfi\n"
+            b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.show &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
+            b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
             b"sleep 1\ndone\n"))
+
+    def test_install_stores_the_frame_loop_that_keeps_the_shell_off_the_upload_volume(self):
+        device = FakeFileSystem(self.ap)
+        cfw.install_hook(self.backup)(device, self.info)
+        self.assertEqual(device.files["/data/glassly.show"], (
+            b"set +e\necho none > /tmp/g.cur\nwhile [ -f /data/glassly.dev ]\ndo\n"
+            b"gzip -d -c /data2/upload/g.gz > /tmp/g.new\nif cmp /tmp/g.cur /tmp/g.new\nthen\nusleep 1\nelse\n"
+            b"cp /tmp/g.new /tmp/g.cur\npngplayer start /data2/upload/g.png\nfi\nusleep 500000\ndone\n"))
 
     def test_install_replaces_the_first_hook_that_loaded_a_module(self):
         device = FakeFileSystem(self.ap)
@@ -359,7 +367,28 @@ class FileSystemTests(unittest.TestCase):
         files = {"/tmp/glassly.out": b"stale", "/tmp/glassly.done": b"done\n"}
         filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp(files, agent=agent))
         self.assertEqual(cfw.run_shell(filesystem, "ls -l /dev > /tmp/glassly.out"), {"output": "ap 6815744\n"})
-        self.assertEqual(ran, [b"ls -l /dev > /tmp/glassly.out\n"])
+        self.assertEqual(ran, [b"set +e\nls -l /dev > /tmp/glassly.out\necho done > /tmp/glassly.done\n"])
+
+    def test_watchdog_stores_the_idle_restart_script_and_starts_it(self):
+        ran = []
+
+        def agent(script):
+            ran.append(script)
+            return {"/tmp/glassly.done": b"done\n"}
+
+        files = {}
+        filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp(files, agent=agent))
+        self.assertEqual(cfw.watchdog(True)(filesystem, {}), {"watchdog": True, "restarts_after_idle_seconds": 300})
+        self.assertEqual(files["/data/glassly.watch"], (
+            b"set +e\nwhile [ -f /data/glassly.watch ]\ndo\nsleep 300\nif [ -f /tmp/glassly.keep ]\nthen\n"
+            b"rm /tmp/glassly.keep\nelse\nif [ -f /data/glassly.watch ]\nthen\nreboot\nfi\nfi\ndone\n"))
+        self.assertEqual(files["/tmp/glassly.keep"], b"1\n")
+        self.assertEqual(ran, [b"set +e\nsh /data/glassly.watch &\necho done > /tmp/glassly.done\n"])
+
+    def test_watchdog_off_removes_the_script(self):
+        device = FakeFileSystem(b"")
+        self.assertEqual(cfw.watchdog(False)(device, {}), {"watchdog": False})
+        self.assertEqual(device.deleted, ["/data/glassly.watch"])
 
     def test_shell_reports_glasses_that_never_run_the_script(self):
         filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp({}))

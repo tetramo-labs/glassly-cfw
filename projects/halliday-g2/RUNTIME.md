@@ -53,3 +53,34 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 4. Input: phone receives key_type/key_event via CmdStatus IND (no script); extra sensors via `uorb_listener sensor_accgyro -n 0 -t 3600 > /tmp/imu.log &` if hexdump of /dev/input0 is not usable.
 5. Recovery: BLE CmdReboot (biz1 id 13) and /data/glassly.off marker already exist; keep pngplayer's power-long-press shutdown as the escape hatch.
 6. Native module only if (a) dd to /dev/fb0 does not present, or (b) frame rate matters: module mmaps /dev/fb0 once, takes the lvgl pause signal and pans, reading frames from a fifo.
+
+## Checked on glasses, 2026-12-07 (script hook on the developer pair)
+
+- The hooked rcS starts `sh /data/glassly.sh &` at boot and the loop runs command scripts dropped at /tmp/glassly.cmd over fs FTP.
+- A NuttShell script stops at the first failing command unless it starts with `set +e`. The loop and every command script start with it.
+- Shell tasks get a 2 KB stack, about 95% used by `sh` itself. `ls -l /data2` and a bare `fb2` each took the glasses down; they had to be powered on by hand.
+- `reboot` from the shell and BLE 1/13 both restart healthy glasses in under a minute. After a crash like the two above the glasses stay off.
+- `halliday-g2 watchdog <name> on` stores /data/glassly.watch: the glasses restart after 5 to 10 minutes without a shell command. Seen restarting and coming back unattended.
+- `pngplayer start <png>` draws a 640x480 RGB PNG at (24,90) in the 688x660 framebuffer and pauses the stock UI itself. Ordinary zlib compression decodes (a full frame of flat shapes is about 2.5 KB).
+- Only the first `pngplayer start` after a boot holds: after `pngplayer stop` the framebuffer is black and every later start renders, then exits with result=fail.
+- `fb2 display on`, `fb2 lvgloff` and `fb2 lvglon` return 1 and change nothing visible in the framebuffer.
+- `dd if=<raw RGB888> of=/dev/fb0 bs=2064 seek=<row>` while pngplayer is running changes the framebuffer rows. Not yet confirmed by eye that the panel shows pngplayer or dd output: all evidence is /dev/fb0 readback.
+- /dev/fb0 reads as two 688x660 RGB888 pages; only page 0 has been seen in use.
+- BLE upload (business 0, commands 4, 7, 5 with a zero checksum word) writes /data2/upload/<filename>: 20 KB took 1.3 s. A `../` in the filename is refused with code 0x17.
+- From the shell, `[ -f /data2/upload/x ]` and `cp /data2/upload/x /tmp/x` work, `mv` from /data2 to /tmp returns 1, and `rm /data2/upload/x` took the glasses down. Never delete on /data2 from the shell; an upload start followed by upload cancel (command 6) makes the firmware remove the file instead (not yet tried).
+- pngplayer's failure after the first run is the pan call being refused while the panel is asleep: with the panel awake every `pngplayer start` succeeds, including one that replaces a running instance (the firmware stops the old one itself). Asleep, it renders and exits with result=fail.
+- Of the stock commands tried, only a notification (5/29, with wear detection off on a desk) wakes the panel. Brightness, `disp_y`, scene start 7/0 0x11 and `head_up_wake` writes do not. `screen_timeout` 600 was stored but the panel still slept within 45 s.
+- Bluetooth-only frame delivery ran end to end: wake by notification, upload g.png and a one-byte g.go to /data2/upload (about 1 s for a 2.5 KB frame), a shell loop polling `[ -f /data2/upload/g.go ]` runs `pngplayer start /data2/upload/g.png`, and upload start plus upload cancel (0/6) removes g.go. Two of three frames reached the framebuffer; the glasses then crashed with the loop polling /data2 five times a second.
+- On the charger a crash restarts the glasses by itself; off the charger they stay off.
+- NuttShell here has no `2>` redirection: a line using it does not run.
+- The panel stays awake for under 5 s after a notification: `pngplayer start` 3 s after it succeeds, 5 s after it fails.
+- Upload start is also refused (0x17) once the panel has gone back to sleep, so the trigger file cannot be removed later; a loop that compares the trigger's contents (`cmp /tmp/g.cur /data2/upload/g.go`) needs no removal.
+- Soak with that loop polling every 300 ms: 7 of 9 frames reached the framebuffer, then the glasses crashed (an older polling loop was still running beside it). With 1 s polling and no frames changing, the glasses stayed up for 11 minutes.
+- `nsh <script>` as a builtin app gets the same 2 KB stack as `sh` (98% used); only nsh_main, which runs rcS, has 4 KB.
+- NuttShell has `cmp`, `expr`, `source`, `pmconfig`, `df`; builtin apps include `buttons`, `oasis`, `dpms`, `als`, `gzip`, `tar`, `curl`, `ssh`, `scp`.
+- Repeat of the soak after a clean restart with a single loop polling every 500 ms: the glasses crashed after 4 frames. A background shell loop that reads /data2 while uploads arrive is not stable enough to carry frames.
+
+## Native module, built offline 2026-12-08 (never loaded)
+
+`module/` holds a loadable module for build 2279 (`build.sh`, NDK clang, 3520-byte `glassly.o`, no undefined symbols). Its constructor starts a task with a 12 KB stack that watches /data2/upload/g.fr, takes pngplayer's lock, optionally wakes the panel (`brn_lcd_control(1)` or the `screen/wake` bus event), run-length decodes a 640x480 frame into /dev/fb0 at (24,90) and pans, then writes `seq=N pan=RC wake=M` to /tmp/glassly.mod. `frame.py` encodes frames; `test.sh` checks the decoder on the host. The firmware has the NuttX module loader (modlib, `insmod`), and the system calls are 2279 PLT stubs traced from pngplayer. Open: whether `insmod` survives on a 2 KB shell stack, whether `brn_lcd_control(1)` makes the pan succeed on a sleeping panel, and which byte of an RGB24 pixel is green.
+The stock firmware never sends a head event over Bluetooth; its posture service (`posture_evaluate`, 0x10646a1c) publishes `screen/wake` and `screen/sleep` on the internal bus, so head up and down need the module too.

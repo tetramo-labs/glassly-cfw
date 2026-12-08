@@ -25,11 +25,25 @@ MMKV = f"/data/data/{PACKAGE}/app_flutter/mmkv/mmkv.default"
 DEVELOPER = "GLASSLY_FLASHER_DEVELOPER"
 MIN_BATTERY = 50
 # The startup hook runs this in the background. While /data/glassly.dev exists it runs each NuttShell script that
-# arrives as /tmp/glassly.cmd, which is how a computer gets a shell on glasses that have no USB data line.
+# arrives as /tmp/glassly.cmd, which is how a computer gets a shell on glasses that have no USB data line. A NuttShell
+# script stops at the first failing command unless it starts with `set +e`, and each command script runs as a
+# background task so one that hangs leaves the loop running.
 DEVELOPMENT = "/data/glassly.dev"
+# A testing aid: while this script exists the glasses restart themselves every WATCH_SECONDS in which no command
+# arrived, so a session that lost them gets them back without anyone pressing the power button.
+WATCHDOG, KEEPALIVE, WATCH_SECONDS = "/data/glassly.watch", "/tmp/glassly.keep", 300
+WATCH = (f"set +e\nwhile [ -f {WATCHDOG} ]\ndo\nsleep {WATCH_SECONDS}\nif [ -f {KEEPALIVE} ]\nthen\nrm {KEEPALIVE}\n"
+         f"else\nif [ -f {WATCHDOG} ]\nthen\nreboot\nfi\nfi\ndone\n").encode()
+# The frame loop shows /data2/upload/g.png whenever the number in /data2/upload/g.gz changes; a phone writes both
+# with the stock Bluetooth upload. Shell tasks have a 2 KB stack and reading /data2 from one takes the glasses down,
+# so gzip, which runs as its own task, copies the number to /tmp and the shell only compares files there.
+FRAMES = "/data/glassly.show"
+SHOW = ("set +e\necho none > /tmp/g.cur\nwhile [ -f /data/glassly.dev ]\ndo\n"
+        "gzip -d -c /data2/upload/g.gz > /tmp/g.new\nif cmp /tmp/g.cur /tmp/g.new\nthen\nusleep 1\nelse\n"
+        "cp /tmp/g.new /tmp/g.cur\npngplayer start /data2/upload/g.png\nfi\nusleep 500000\ndone\n").encode()
 COMMAND, RUNNING, OUTPUT, FINISHED = "/tmp/glassly.cmd", "/tmp/glassly.run", "/tmp/glassly.out", "/tmp/glassly.done"
-AGENT = (f"while [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING}\n"
-         f"echo done > {FINISHED}\nfi\nsleep 1\ndone\n").encode()
+AGENT = (f"set +e\nsh {WATCHDOG} &\nsh {FRAMES} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
+         f"fi\nsleep 1\ndone\n").encode()
 
 
 def folder():
@@ -274,7 +288,7 @@ def install_hook(backup_path):
         current = filesystem.read_twice("/dev/ap", len(saved))
         if _mixed(current, saved, target):
             raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
-        for path, data in ((hook.SCRIPT, AGENT), (DEVELOPMENT, b"1\n")):
+        for path, data in ((hook.SCRIPT, AGENT), (FRAMES, SHOW), (DEVELOPMENT, b"1\n")):
             filesystem.write_file(path, data)
         if current == target:
             return {"hooked": True, "sectors": []}
@@ -322,7 +336,8 @@ def run_shell(filesystem, script, timeout=30):
     for path in (FINISHED, OUTPUT):
         if path.rsplit("/", 1)[1] in present:
             filesystem.delete(path)
-    filesystem.write_file(COMMAND + ".new", script.encode() + b"\n")
+    filesystem.write_file(KEEPALIVE, b"1\n")
+    filesystem.write_file(COMMAND + ".new", f"set +e\n{script}\necho done > {FINISHED}\n".encode())
     filesystem.rename(COMMAND + ".new", COMMAND)
     deadline = time.monotonic() + timeout
     while FINISHED.rsplit("/", 1)[1] not in (present := filesystem.names("/tmp")):
@@ -332,6 +347,18 @@ def run_shell(filesystem, script, timeout=30):
         time.sleep(0.5)
     output = filesystem.read(OUTPUT, 1 << 20) if OUTPUT.rsplit("/", 1)[1] in present else b""
     return {"output": output.decode("utf-8", "replace")}
+
+
+def watchdog(enabled):
+    """Turn the idle restart on or off. Turning it on also starts it, so no restart is needed."""
+    def work(filesystem, info):
+        if not enabled:
+            filesystem.delete(WATCHDOG)
+            return {"watchdog": False}
+        filesystem.write_file(WATCHDOG, WATCH)
+        run_shell(filesystem, f"sh {WATCHDOG} &")
+        return {"watchdog": True, "restarts_after_idle_seconds": WATCH_SECONDS}
+    return work
 
 
 SCREEN_WIDTH, SCREEN_HEIGHT = 688, 660

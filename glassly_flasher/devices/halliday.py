@@ -325,6 +325,7 @@ def main(argv):
                        ("hook", "Install the Glassly startup hook and About label (developer glasses only)"),
                        ("unhook", "Restore the stock sectors from a backup (developer glasses only)"),
                        ("shell", "Run NuttShell lines on hooked developer glasses"),
+                       ("watchdog", "Restart hooked developer glasses after five minutes without a command"),
                        ("screenshot", "Save the last frame the glasses drew as a PNG")):
         command = sub.add_parser(mode, help=text)
         command.add_argument("name", help="Bluetooth name shown in the Halliday app, such as Halliday-G2-06AE")
@@ -334,6 +335,8 @@ def main(argv):
         if mode == "shell":
             command.add_argument("script", help="Lines to run; send their output to /tmp/glassly.out to get it back")
             command.add_argument("--timeout", type=int, default=30, metavar="SECONDS")
+        if mode == "watchdog":
+            command.add_argument("state", choices=("on", "off"))
         if mode == "screenshot":
             command.add_argument("output", type=Path, help="PNG file to write")
     args = parser.parse_args(argv)
@@ -351,12 +354,13 @@ def main(argv):
             from . import halliday_cfw as cfw
             keys = cfw.bond_keys(cfw.read_mmkv(serial=args.serial, mmkv=args.mmkv, archive=args.archive))
             result = {"saved": str(cfw.save_bond_keys(keys)), "devices": len(keys)}
-        elif args.mode in ("backup", "check", "hook", "unhook", "shell", "screenshot"):
+        elif args.mode in ("backup", "check", "hook", "unhook", "shell", "watchdog", "screenshot"):
             from . import halliday_cfw as cfw
-            if args.mode in ("hook", "unhook", "shell"):
+            if args.mode in ("hook", "unhook", "shell", "watchdog"):
                 cfw.developer_only()
             work = {"backup": lambda: cfw.backup, "check": lambda: cfw.check,
                     "shell": lambda: cfw.shell(args.script, args.timeout),
+                    "watchdog": lambda: cfw.watchdog(args.state == "on"),
                     "screenshot": lambda: cfw.screenshot(args.output),
                     "hook": lambda: cfw.install_hook(args.backup), "unhook": lambda: cfw.remove_hook(args.backup)}
             result = cfw.run(args.name, args.interface, work[args.mode]())

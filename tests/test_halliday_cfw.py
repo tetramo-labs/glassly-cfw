@@ -165,17 +165,16 @@ class HookWriteTests(unittest.TestCase):
         cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(device.files["/data/glassly.dev"], b"1\n")
         self.assertEqual(device.files["/data/glassly.sh"], (
-            b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.show &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
+            b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.load &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
             b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
             b"sleep 1\ndone\n"))
 
-    def test_install_stores_the_frame_loop_that_keeps_the_shell_off_the_upload_volume(self):
+    def test_install_stores_the_module_and_the_script_that_loads_it_after_a_delay(self):
         device = FakeFileSystem(self.ap)
         cfw.install_hook(self.backup)(device, self.info)
-        self.assertEqual(device.files["/data/glassly.show"], (
-            b"set +e\necho none > /tmp/g.cur\nwhile [ -f /data/glassly.dev ]\ndo\n"
-            b"gzip -d -c /data2/upload/g.gz > /tmp/g.new\nif cmp /tmp/g.cur /tmp/g.new\nthen\nusleep 1\nelse\n"
-            b"cp /tmp/g.new /tmp/g.cur\npngplayer start /data2/upload/g.png\nfi\nusleep 500000\ndone\n"))
+        self.assertEqual(device.files["/data/glassly.load"], b"set +e\nsleep 45\ninsmod /data/glassly.o glassly\n")
+        self.assertEqual(device.files["/data/glassly.o"][:4], b"\x7fELF")
+        self.assertEqual(device.files["/data/glassly.o"], cfw.MODULE_FILE.read_bytes())
 
     def test_install_replaces_the_first_hook_that_loaded_a_module(self):
         device = FakeFileSystem(self.ap)

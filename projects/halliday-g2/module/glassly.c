@@ -9,8 +9,8 @@
 #define FN(type, address) ((type)((uintptr_t)(address) | 1u))
 #define os_open FN(int (*)(const char *, int, ...), 0x106d19a8)
 #define os_close FN(int (*)(int), 0x106d3618)
-#define os_read FN(int (*)(int, void *, unsigned), 0x106d12a0)
-#define os_write FN(int (*)(int, const void *, unsigned), 0x106d3558)
+#define os_read FN(int (*)(int, void *, unsigned), 0x106d3558)
+#define os_write FN(int (*)(int, const void *, unsigned), 0x106d12a0)
 #define os_ioctl FN(int (*)(int, int, void *), 0x106d2f48)
 #define os_mmap FN(void *(*)(void *, unsigned, int, int, int, int64_t), 0x106d1b28)
 #define os_malloc FN(void *(*)(unsigned), 0x106d3350)
@@ -21,6 +21,8 @@
 #define os_lcd_control FN(int (*)(int), 0x1067f788)
 #define os_bus_publish FN(int (*)(int, const char *, int, unsigned, int), 0x106850c8)
 #define os_battery FN(unsigned (*)(void), 0x10674340)
+#define os_display_on FN(int (*)(int), 0x10683600)
+#define os_errno FN(int *(*)(void), 0x106d3c38)
 
 /* Wake method 2 repeats the call in notification_wake_service (0x106452e4):
  * publish(bus -1, "screen/wake", trigger 4, battery percent, async 0). The "screen/wake"
@@ -34,6 +36,8 @@
 enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
 enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
 enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
+/* A held frame keeps the panel on by repeating its wake calls; the panel sleeps a few seconds after one. */
+enum { PAN_TRIES = 15, HOLD_POLLS = 8 };
 enum { ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
 
 /* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
@@ -46,7 +50,8 @@ _Static_assert(sizeof(struct plane) == 28, "plane info layout");
 struct ctx {
     uint8_t *buf;
     uint32_t last_seq;
-    int have_last, fb;
+    int have_last, fb, tries, error, hold, ticks;
+    unsigned wake;
     struct plane plane;
     struct glf_page page;
 };
@@ -72,14 +77,18 @@ static void put_file(const char *text, unsigned n) {
     os_close(fd);
 }
 
-static void put_status(uint32_t seq, int pan, int wake) {
-    char t[48]; unsigned n = 0;
+static void put_status(uint32_t seq, int pan, int wake, int tries, int error) {
+    char t[80]; unsigned n = 0;
     t[n++] = 's'; t[n++] = 'e'; t[n++] = 'q'; t[n++] = '=';
     n += put_int(t + n, (int)seq);
     t[n++] = ' '; t[n++] = 'p'; t[n++] = 'a'; t[n++] = 'n'; t[n++] = '=';
     n += put_int(t + n, pan);
     t[n++] = ' '; t[n++] = 'w'; t[n++] = 'a'; t[n++] = 'k'; t[n++] = 'e'; t[n++] = '=';
     n += put_int(t + n, wake);
+    t[n++] = ' '; t[n++] = 't'; t[n++] = 'r'; t[n++] = 'i'; t[n++] = 'e'; t[n++] = 's'; t[n++] = '=';
+    n += put_int(t + n, tries);
+    t[n++] = ' '; t[n++] = 'e'; t[n++] = 'r'; t[n++] = 'r'; t[n++] = 'n'; t[n++] = 'o'; t[n++] = '=';
+    n += put_int(t + n, error);
     t[n++] = '\n';
     put_file(t, n);
 }
@@ -129,10 +138,12 @@ static void release_lock(void) {
     if (own_lock(t, n)) os_unlink(lock_path);
 }
 
-static int apply_wake(unsigned method) {
-    if (method == 1) { os_lcd_control(1); return 1; }
-    if (method == 2) { os_bus_publish(-1, SCREEN_WAKE_NAME, 4, os_battery(), 0); return 2; }
-    return 0;
+/* The wake byte is a mask so the phone can try the calls separately or together. */
+static int apply_wake(unsigned mask) {
+    if (mask & 1) os_lcd_control(1);
+    if (mask & 2) os_bus_publish(-1, SCREEN_WAKE_NAME, 4, os_battery(), 0);
+    if (mask & 4) os_display_on(1);
+    return (int)(mask & 7);
 }
 
 static int open_fb(struct ctx *c) {
@@ -162,15 +173,24 @@ static int draw(struct ctx *c, const uint8_t *rle, unsigned n) {
     if (c->fb < 0) { int e = open_fb(c); if (e) return e; }
     if (glf_blit(&c->page, rle, n) < 0) return ERR_BLIT;
     c->plane.xoffset = 0; c->plane.yoffset = 0;
-    return os_ioctl(c->fb, PAN, &c->plane);
+    for (c->tries = 1; ; c->tries++) {
+        int rc = os_ioctl(c->fb, PAN, &c->plane);
+        c->error = rc < 0 ? *os_errno() : 0;
+        if (rc >= 0 || c->tries == PAN_TRIES) return rc;
+        os_usleep(100000);
+    }
 }
 
 /* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
 static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
-    if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0); return; }
-    if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0); return; }
+    c->hold = (h->flags & (GLF_HOLD | GLF_RELEASE)) == GLF_HOLD;
+    c->wake = h->wake;
+    if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0, 0, 0); return; }
+    if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0, 0, 0); return; }
     int wake = apply_wake(h->wake);
-    put_status(h->seq, draw(c, rle, n), wake);
+    c->tries = 0; c->error = 0;
+    int pan = draw(c, rle, n);
+    put_status(h->seq, pan, wake, c->tries, c->error);
 }
 
 static void poll_frame(struct ctx *c) {
@@ -186,15 +206,27 @@ static void poll_frame(struct ctx *c) {
     c->last_seq = h.seq; c->have_last = 1;
 }
 
+/* A frame left from before a restart must not come back on screen by itself. */
+static void skip_stale(struct ctx *c) {
+    uint8_t head[GLF_HDR]; struct glf_header h;
+    int fd = os_open(frame_path, O_RD);
+    if (fd < 0) return;
+    unsigned got = read_full(fd, head, GLF_HDR);
+    os_close(fd);
+    if (glf_parse(head, got, &h) == 0) { c->last_seq = h.seq; c->have_last = 1; }
+}
+
 static int worker(int argc, char **argv) {
     struct ctx c;
     uint8_t *z = (uint8_t *)&c; for (unsigned i = 0; i < sizeof c; i++) z[i] = 0;
     (void)argc; (void)argv;
     c.fb = -1;
     put_file("up\n", 3);
+    skip_stale(&c);
     for (;; os_usleep(250000)) {
         if (!c.buf && !(c.buf = os_malloc(GLF_CAP))) continue;
         poll_frame(&c);
+        if (c.hold && ++c.ticks >= HOLD_POLLS) { c.ticks = 0; apply_wake(c.wake); }
     }
 }
 

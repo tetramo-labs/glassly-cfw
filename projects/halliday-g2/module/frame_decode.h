@@ -9,6 +9,7 @@
 #define GLF_CAP 262144u
 #define GLF_RELEASE 1u
 #define GLF_NOLOCK 2u
+#define GLF_HOLD 4u
 
 struct glf_header { uint32_t seq, total; uint8_t wake, flags; };
 

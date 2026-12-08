@@ -34,15 +34,14 @@ DEVELOPMENT = "/data/glassly.dev"
 WATCHDOG, KEEPALIVE, WATCH_SECONDS = "/data/glassly.watch", "/tmp/glassly.keep", 300
 WATCH = (f"set +e\nwhile [ -f {WATCHDOG} ]\ndo\nsleep {WATCH_SECONDS}\nif [ -f {KEEPALIVE} ]\nthen\nrm {KEEPALIVE}\n"
          f"else\nif [ -f {WATCHDOG} ]\nthen\nreboot\nfi\nfi\ndone\n").encode()
-# The frame loop shows /data2/upload/g.png whenever the number in /data2/upload/g.gz changes; a phone writes both
-# with the stock Bluetooth upload. Shell tasks have a 2 KB stack and reading /data2 from one takes the glasses down,
-# so gzip, which runs as its own task, copies the number to /tmp and the shell only compares files there.
-FRAMES = "/data/glassly.show"
-SHOW = ("set +e\necho none > /tmp/g.cur\nwhile [ -f /data/glassly.dev ]\ndo\n"
-        "gzip -d -c /data2/upload/g.gz > /tmp/g.new\nif cmp /tmp/g.cur /tmp/g.new\nthen\nusleep 1\nelse\n"
-        "cp /tmp/g.new /tmp/g.cur\npngplayer start /data2/upload/g.png\nfi\nusleep 500000\ndone\n").encode()
+# The native module draws frames that arrive as /data2/upload/g.fr. It loads LOAD_DELAY seconds after startup so
+# that a module that takes the glasses down still leaves time to delete it over Bluetooth and FTP: nothing run from
+# a startup shell task can keep a marker, because writing /data from one takes the glasses down too.
+MODULE, LOADER, LOAD_DELAY = "/data/glassly.o", "/data/glassly.load", 45
+MODULE_FILE = Path(__file__).resolve().parents[2] / "projects" / "halliday-g2" / "module" / "glassly.o"
+LOAD = f"set +e\nsleep {LOAD_DELAY}\ninsmod {MODULE} glassly\n".encode()
 COMMAND, RUNNING, OUTPUT, FINISHED = "/tmp/glassly.cmd", "/tmp/glassly.run", "/tmp/glassly.out", "/tmp/glassly.done"
-AGENT = (f"set +e\nsh {WATCHDOG} &\nsh {FRAMES} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
+AGENT = (f"set +e\nsh {WATCHDOG} &\nsh {LOADER} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
          f"fi\nsleep 1\ndone\n").encode()
 
 
@@ -288,7 +287,8 @@ def install_hook(backup_path):
         current = filesystem.read_twice("/dev/ap", len(saved))
         if _mixed(current, saved, target):
             raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
-        for path, data in ((hook.SCRIPT, AGENT), (FRAMES, SHOW), (DEVELOPMENT, b"1\n")):
+        for path, data in ((hook.SCRIPT, AGENT), (LOADER, LOAD), (MODULE, MODULE_FILE.read_bytes()),
+                           (DEVELOPMENT, b"1\n")):
             filesystem.write_file(path, data)
         if current == target:
             return {"hooked": True, "sectors": []}

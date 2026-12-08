@@ -80,7 +80,17 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 - NuttShell has `cmp`, `expr`, `source`, `pmconfig`, `df`; builtin apps include `buttons`, `oasis`, `dpms`, `als`, `gzip`, `tar`, `curl`, `ssh`, `scp`.
 - Repeat of the soak after a clean restart with a single loop polling every 500 ms: the glasses crashed after 4 frames. A background shell loop that reads /data2 while uploads arrive is not stable enough to carry frames.
 
-## Native module, built offline 2026-12-08 (never loaded)
+## Native module, checked on glasses 2026-12-08
 
-`module/` holds a loadable module for build 2279 (`build.sh`, NDK clang, 3520-byte `glassly.o`, no undefined symbols). Its constructor starts a task with a 12 KB stack that watches /data2/upload/g.fr, takes pngplayer's lock, optionally wakes the panel (`brn_lcd_control(1)` or the `screen/wake` bus event), run-length decodes a 640x480 frame into /dev/fb0 at (24,90) and pans, then writes `seq=N pan=RC wake=M` to /tmp/glassly.mod. `frame.py` encodes frames; `test.sh` checks the decoder on the host. The firmware has the NuttX module loader (modlib, `insmod`), and the system calls are 2279 PLT stubs traced from pngplayer. Open: whether `insmod` survives on a 2 KB shell stack, whether `brn_lcd_control(1)` makes the pan succeed on a sleeping panel, and which byte of an RGB24 pixel is green.
+`module/` holds a loadable module for build 2279 (`build.sh`, NDK clang, no undefined symbols; `test.sh` checks the decoder on the host). `hook` stores it as /data/glassly.o with /data/glassly.load, which runs `insmod /data/glassly.o glassly` 45 s after startup.
+
+- `insmod` from a 2 KB shell task works. The module's constructor starts a task with a 12 KB stack that polls /data2/upload/g.fr four times a second.
+- Frame file (`frame.py`): "GLF1", sequence, total length, wake mask, flags, then run-length pairs of 8-bit intensity for 640x480. The module takes pngplayer's lock, draws into /dev/fb0 at (24,90), pans, and writes `seq=N pan=RC wake=M tries=T errno=E` to /tmp/glassly.mod. A frame already present when the module starts is not shown.
+- The pan is refused with errno 28 while the panel sleeps. Wake mask 6 (publish the `screen/wake` bus event, then call 0x10683600(1), the pair the firmware's notification wake uses) wakes it with no popup and the pan succeeds on the first try. `brn_lcd_control(1)` alone and the bus event alone do nothing; 0x10683600(1) alone worked once and failed in a later run.
+- Flag 4 (hold) repeats the wake calls every 2 s. While a frame is held, Bluetooth uploads are accepted at any time: frames sent 1, 20 and 40 s apart over Bluetooth alone all drew, about 0.5 to 1 s each for 5 to 11 KB. After a frame without hold the panel sleeps and the next upload start is refused with 0x17 until something wakes the glasses (a notification does).
+- Flag 1 (release) removes the lock so the stock UI draws again.
+- The traced `read` and `write` stubs were swapped at first: read is 0x106d3558, write is 0x106d12a0.
+- Writing /data from a background shell task (`echo ok > /data/x`) takes the glasses down, like `rm` on /data2.
+- Not yet confirmed by eye: all display evidence is /dev/fb0 readback and the pan result.
+
 The stock firmware never sends a head event over Bluetooth; its posture service (`posture_evaluate`, 0x10646a1c) publishes `screen/wake` and `screen/sleep` on the internal bus, so head up and down need the module too.

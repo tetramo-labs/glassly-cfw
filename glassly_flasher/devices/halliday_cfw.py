@@ -16,6 +16,7 @@ from .. import paths
 from .base import FlashError
 from . import halliday_ftp as ftp
 from . import halliday_hook as hook
+from . import halliday_protocol as protocol
 from . import halliday_wifi as wifi
 from .halliday_link import Link, require_build
 from .halliday_protocol import BOND_KEY_PATTERN
@@ -119,7 +120,7 @@ def save_bond_keys(keys):
 def bond_key():
     path = folder() / "bond-keys.json"
     if not path.exists():
-        raise FlashError("No saved bond key. Run `--cli halliday-g2 bond-key --from-phone` first.")
+        return protocol.GLASSLY_BOND_KEY
     keys = set(json.loads(path.read_text()).values())
     if len(keys) != 1:
         raise FlashError(f"{path} holds {len(keys)} different bond keys; keep only the pair you are connecting to.")

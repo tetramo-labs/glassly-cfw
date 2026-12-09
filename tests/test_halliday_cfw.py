@@ -84,6 +84,12 @@ class BondKeyTests(unittest.TestCase):
         store = b"\0\0\0\0junk" + mmkv_record({"u|SN:1": KEY}) + b"other" + mmkv_record({"u|SN:1": NEWER, "u|M1": NEWER})
         self.assertEqual(cfw.bond_keys(store), {"u|SN:1": NEWER, "u|M1": NEWER})
 
+    def test_without_a_saved_key_the_glassly_key_is_used(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(cfw, "folder", return_value=Path(root)):
+            self.assertEqual(cfw.bond_key(), "1:8c1b155c-fb6b-4083-b732-cbc4374f6ad2")
+            cfw.save_bond_keys({"u|SN:1": KEY})
+            self.assertEqual(cfw.bond_key(), KEY)
+
     def test_store_without_a_bond_key_is_refused(self):
         with self.assertRaises(FlashError):
             cfw.bond_keys(b"\0" * 64 + mmkv_record({"u|SN:1": "not-a-key"}))

@@ -10,6 +10,7 @@ NOTIFY_UUID = "05000500-0000-1000-8000-009178563412"
 WRITE_UUID = "06000600-0000-1000-8000-009278563412"
 SCALAR_LENGTHS = (0, 1, 2, 4, 8)
 FTP_USERS = ("ota", "fs")
+GLASSLY_BOND_KEY = "1:8c1b155c-fb6b-4083-b732-cbc4374f6ad2"
 BOND_KEY_PATTERN = re.compile(r"1:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
@@ -75,7 +76,7 @@ def version_request(session_id):
 def bond_request(session_id, credential, *, os_version, timestamp_ms, timezone_minutes):
     credential = credential.strip()
     if not BOND_KEY_PATTERN.fullmatch(credential):
-        raise ValueError("Use the existing paired device's server-issued bond key in 1:UUID form.")
+        raise ValueError("Use a bond key in 1:UUID form.")
     payload = {"uuid": credential, "type": "android", "model": "android-" + os_version,
                "timestamp": timestamp_ms, "timeZoneOffsetInMinutes": timezone_minutes}
     return Packet(session_id, 0, 1, 7, json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()).encode()

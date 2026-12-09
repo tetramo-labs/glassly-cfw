@@ -104,16 +104,26 @@ To check whether the selected file matches the companion’s last recorded serve
 
 ## Filesystem backup over Wi-Fi
 
-Build 2279 accepts four FTP accounts in its FTP-start handler (`0x10673414`, a `strcmp` chain over `ota`, `fs`, `record` and `ftp`). The `fs` account opens the whole NuttX filesystem, including the raw flash devices under `/dev`, over the glasses' own access point. The Mac does the whole exchange itself: Bluetooth version and bond with the companion's existing key, Wi-Fi AP start, a wait for `status: started`, FTP start for `fs`, then a join of the glasses network on `en0`. A heartbeat keeps the Bluetooth session open while FTP runs. The Mac leaves the glasses network, forgets it and power-cycles Wi-Fi when the command ends, so it rejoins its usual network.
+Build 2279 accepts four FTP accounts in its FTP-start handler (`0x10673414`, a `strcmp` chain over `ota`, `fs`, `record` and `ftp`). The `fs` account opens the whole NuttX filesystem, including the raw flash devices under `/dev`, over the glasses' own access point. The Mac does the whole exchange itself: Bluetooth version and bond, Wi-Fi AP start, a wait for `status: started`, FTP start for `fs`, then a join of the glasses network on `en0`. A heartbeat keeps the Bluetooth session open while FTP runs. The Mac leaves the glasses network, forgets it and power-cycles Wi-Fi when the command ends, so it rejoins its usual network.
 
-Save the bond key once. It comes from the companion's MMKV store (`app_flutter/mmkv/mmkv.default`, key `device_bond_keys`), read through root ADB or from a copy of the app data:
+The Mac bonds with the Glassly key `1:8c1b155c-fb6b-4083-b732-cbc4374f6ad2`, the same one the Glassly App uses. Glasses accept any `1:` UUID key while they show their pairing screen and then refuse every other key (NCK `0x18`) until they are unpaired in the Halliday app or reset with Unpair & Factory Reset on the glasses. Seen on the developer pair on 2026-12-09: the Glassly key bonded, was granted after a restart, and the Halliday key was then refused.
+
+To keep the Halliday app working on the same glasses, save its key instead; the saved key replaces the Glassly key. It comes from the companion's MMKV store (`app_flutter/mmkv/mmkv.default`, key `device_bond_keys`), read through root ADB or from a copy of the app data:
 
 ```sh
 .venv/bin/python -m glassly_flasher --cli halliday-g2 bond-key --from-phone
 .venv/bin/python -m glassly_flasher --cli halliday-g2 bond-key --archive projects/halliday-g2/captures/install-20261124T012801Z/credential-data.tar
 ```
 
-The key is written with mode 0600 to `halliday-g2/bond-keys.json` in the flasher backup directory. Close the Halliday app on the phone (or turn off its Bluetooth) so the glasses accept the Mac, then back up:
+Without a rooted phone, get the key from Halliday's cloud the way the companion does: sign in to the Halliday account the glasses are paired to and name the glasses by their classic Bluetooth MAC (`bt_addr` in their device info) or their Bluetooth name. The command asks for the account password.
+
+```sh
+.venv/bin/python -m glassly_flasher --cli halliday-g2 bond-key --from-account you@example.com --glasses Halliday-G2-XXXX
+```
+
+It uses the key the account's device list already holds for those glasses; if there is none, it asks the cloud to issue one with `bindByBtMac`. The output says which (`source`). Glasses keep the first key they bonded with and refuse any other, so a newly issued key works only if it is the one they already hold; a key that differs from the one already saved is not written unless you add `--replace`. The requests, and what is confirmed or inferred about them, are in [CLOUD_BIND.md](CLOUD_BIND.md).
+
+The key is written with mode 0600 to `halliday-g2/bond-keys.json` in the flasher backup directory; delete that file to go back to the Glassly key. Close the Halliday app on the phone (or turn off its Bluetooth) so the glasses accept the Mac, then back up:
 
 ```sh
 .venv/bin/python -m glassly_flasher --cli halliday-g2 backup Halliday-G2-XXXX

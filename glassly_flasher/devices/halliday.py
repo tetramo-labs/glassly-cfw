@@ -298,6 +298,25 @@ def check_offer(archive, app_log, build):
             "archive_sha256": digest, "matches_offer": (len(data), digest) == offer}
 
 
+def bond_key_from_account(email, glasses, password=None, client=None, replace=False):
+    from . import halliday_cfw as cfw
+    from . import halliday_cloud as cloud
+    if password is None:
+        import getpass
+        password = getpass.getpass(f"Halliday password for {email.strip()}: ")
+    keys, source = cloud.fetch_bond_key(email, password, glasses, client)
+    path = cfw.folder() / "bond-keys.json"
+    before = set(json.loads(path.read_text()).values()) if path.exists() else None
+    if before is not None and before != set(keys.values()) and not replace:
+        raise FlashError(f"Halliday's cloud ({source}) gave a different key from the one saved in {path}, so nothing "
+                         f"was saved. Glasses accept only the key they bonded with; if the saved key works, keep it. "
+                         f"Add --replace to save the new key instead.")
+    saved = cfw.save_bond_keys(keys)
+    return {"saved": str(saved), "devices": len(keys), "source": source,
+            "glasses": next(iter(keys)).rpartition("MAC:")[2],
+            "matches_previous_key": None if before is None else before == set(keys.values())}
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="glassly-flash-tool --cli halliday-g2")
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -319,6 +338,13 @@ def main(argv):
     source.add_argument("--from-phone", action="store_true", help="Read it from a rooted phone over USB")
     source.add_argument("--mmkv", type=Path, help="Read it from a copy of the app's mmkv.default")
     source.add_argument("--archive", type=Path, help="Read it from a tar of the app's data directory")
+    source.add_argument("--from-account", metavar="EMAIL",
+                        help="Sign in to this Halliday account and get the key from Halliday's cloud")
+    keys.add_argument("--glasses", metavar="MAC_OR_NAME",
+                      help="With --from-account: the glasses' classic Bluetooth MAC (bt_addr), or their Bluetooth "
+                           "name such as Halliday-G2-06AE")
+    keys.add_argument("--replace", action="store_true",
+                      help="With --from-account: save the key even if it differs from the one already saved")
     keys.add_argument("--serial", help="ADB serial (defaults to the single USB device)")
     for mode, text in (("backup", "Read every listed partition twice over filesystem FTP and save it"),
                        ("check", "Report the startup hook state, About label and boot marker"),
@@ -350,6 +376,10 @@ def main(argv):
             return 0 if result["matches_offer"] else 2
         elif args.mode == "verify-update":
             result = verify_update(read_trace(args.capture))
+        elif args.mode == "bond-key" and args.from_account:
+            if not args.glasses:
+                parser.error("--from-account needs --glasses with the glasses' classic Bluetooth MAC or name")
+            result = bond_key_from_account(args.from_account, args.glasses, replace=args.replace)
         elif args.mode == "bond-key":
             from . import halliday_cfw as cfw
             keys = cfw.bond_keys(cfw.read_mmkv(serial=args.serial, mmkv=args.mmkv, archive=args.archive))

@@ -160,8 +160,13 @@ four bytes of the confirm buffer.
 The firmware atomically queues a whole event or drops the whole event, consuming
 its sequence. The 32-record SPSC queue never overwrites unread input. Four records
 per 20 ms timer tick drain through the stock phone sender, outside the BLE task.
-One-second status heartbeats expose loss. The one-shot timer parks after a
-disabled instance drains, so a status query does not leave a permanent timer loop. Failed stock ATT callback allocations
+One-second status heartbeats expose loss while a keyboard is connected, a scan
+is running or a drop is unreported. From revision 62 the 20 ms tick runs only
+while records are queued: with nothing queued the timer fires once a second for
+an owned link and four times a second during a scan, and an instance that is
+disabled, or enabled with no link and no scan, parks it and sends no heartbeat.
+Timeouts are checked on those ticks, so they can fire up to a second late (a
+quarter second for a scan). Failed stock ATT callback allocations
 also consume a sequence. Lost DM callback allocations use an immediate WSF-only
 keyboard fallback, preserving close ownership. A send refusal creates a gap;
 the relay does not retry old keystrokes.

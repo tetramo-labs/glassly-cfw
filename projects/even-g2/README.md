@@ -538,6 +538,22 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Keyboard bridge timer rests when nothing is queued (revision 62)
+
+From revision 39 the right lens ran the keyboard bridge's timer every 20 ms for
+as long as the bridge was enabled, and sent the phone a status record every
+second, even with no keyboard connected and no scan running. A phone that
+enabled the bridge for a scan and never disabled it left that running until the
+link dropped. Revision 62 (`GLASSLYCFW/62`) runs the 20 ms timer only while
+records are waiting to be sent. With a keyboard connected and nothing queued
+the timer fires once a second, and four times a second during a scan, for the
+deadlines and the status heartbeat. A bridge that is enabled with no keyboard
+and no scan stops its timer and sends no heartbeat. A record that arrives
+during a rest restarts the timer at 20 ms. Connect, pairing and ATT timeouts
+can now fire up to a second late, and a scan timeout up to a quarter second
+late. Host test: `timers` in `patches/host/keyboard_host_test.c`. The power
+saved has not been measured, and revision 62 has not been tested on hardware.
+
 ### Stabilizer hands the IMU back while idle (revision 61)
 
 With stabilization on, revisions 57 to 60 kept the gyro running at about 100

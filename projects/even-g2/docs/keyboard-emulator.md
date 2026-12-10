@@ -57,6 +57,17 @@ needed for these scenarios. During runner development an expected Find Informati
 packet contained one excess zero byte; the expectation was corrected to its
 13-byte allocation. No captured firmware failure was suppressed.
 
+## Revision 62
+
+On 2026-12-09 the runner gained a ninth scenario, `idle_timer`, for the timer
+change in revision 62: an enabled bridge with no keyboard and no scan leaves no
+timer running and sends no heartbeat, a scan rests 250 ms between ticks, an
+owned link rests 1000 ms and still sends its heartbeat, and an input report
+that arrives during a rest restarts the timer at 20 ms. All nine scenarios pass
+on image `df640a6d6caf4cafb907ec9709ba8bfc967aefc6bddd88c9fc0d29ff98d0db1f`
+with the same emulator commit and Unicorn 2.1.4. The result file above is still
+the revision 39 run.
+
 ## Qualification boundary
 
 The upstream full-system Renode runtime is pinned to **2.2.9.22**, whereas this

@@ -29,18 +29,41 @@ _Static_assert(offsetof(kb_advert,addr)==12, "Cordio advertising ABI");
 #define KB_ATT_CONFIRM ((void (*)(uint8_t))0x004ca759u)
 
 static uint32_t kb_now(void) { return FW_MS_TICK; }
+static int kb_queued(kb_state *s) {
+    return __atomic_load_n(&s->head,__ATOMIC_ACQUIRE)!=__atomic_load_n(&s->tail,__ATOMIC_ACQUIRE);
+}
 static void kb_kick(kb_state *s) {
-    if (!__atomic_exchange_n(&s->timer_armed,1,__ATOMIC_ACQ_REL))
-        if (FW_TIMER_START(s->timer,20)!=0)
-            __atomic_store_n(&s->timer_armed,0,__ATOMIC_RELEASE);
+    if (__atomic_exchange_n(&s->timer_armed,KB_TIMER_DRAIN,__ATOMIC_ACQ_REL)!=KB_TIMER_DRAIN)
+        if (FW_TIMER_START(s->timer,KB_DRAIN_MS)!=0)
+            __atomic_store_n(&s->timer_armed,KB_TIMER_PARKED,__ATOMIC_RELEASE);
+}
+__attribute__((noinline,minsize)) static void kb_rest(kb_state *s, uint32_t ms) {
+    uint32_t parked=KB_TIMER_PARKED;
+    if (!__atomic_compare_exchange_n(&s->timer_armed,&parked,KB_TIMER_REST,0,
+                                     __ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) return;
+    if (FW_TIMER_START(s->timer,ms)!=0) {
+        __atomic_store_n(&s->timer_armed,KB_TIMER_PARKED,__ATOMIC_RELEASE);
+        return;
+    }
+    if (kb_queued(s)) {
+        __atomic_store_n(&s->timer_armed,KB_TIMER_DRAIN,__ATOMIC_RELEASE);
+        if (FW_TIMER_START(s->timer,KB_DRAIN_MS)!=0)
+            __atomic_store_n(&s->timer_armed,KB_TIMER_PARKED,__ATOMIC_RELEASE);
+    }
+}
+__attribute__((noinline,minsize)) static void kb_arm(kb_state *s) {
+    uint32_t rest=__atomic_load_n(&s->active,__ATOMIC_ACQUIRE);
+    if (kb_queued(s)) kb_kick(s);
+    else if (rest) kb_rest(s,rest);
 }
 /* Publish timer demand from the WSF-owned state. Timer callbacks only read the
  * atomic snapshot; they never race a connection-state byte or stop a producer's
  * newly started timer. Disabled/queried-only instances park after draining. */
 static void kb_schedule(kb_state *s) {
-    uint32_t active=s->enabled || s->conn || s->scanning || s->drops!=s->reported_drops;
-    __atomic_store_n(&s->active,active,__ATOMIC_RELEASE);
-    if (active || __atomic_load_n(&s->head,__ATOMIC_ACQUIRE)!=__atomic_load_n(&s->tail,__ATOMIC_ACQUIRE)) kb_kick(s);
+    uint32_t rest=s->scanning ? KB_SCAN_POLL_MS
+                : (s->conn || s->drops!=s->reported_drops) ? KB_POLL_MS : 0;
+    __atomic_store_n(&s->active,rest,__ATOMIC_RELEASE);
+    kb_arm(s);
 }
 static int kb_scan_available(void) {
     if (KB_SCAN_STATE) return 0;
@@ -143,9 +166,8 @@ __attribute__((used)) static void kb_tick(void *arg) {
     }
     if (!__atomic_exchange_n(&s->poll_pending,1,__ATOMIC_ACQ_REL))
         if (!kb_post(0,0)) __atomic_store_n(&s->poll_pending,0,__ATOMIC_RELEASE);
-    __atomic_store_n(&s->timer_armed,0,__ATOMIC_RELEASE);
-    if (__atomic_load_n(&s->active,__ATOMIC_ACQUIRE) ||
-        __atomic_load_n(&s->head,__ATOMIC_ACQUIRE)!=__atomic_load_n(&s->tail,__ATOMIC_ACQUIRE)) kb_kick(s);
+    __atomic_store_n(&s->timer_armed,KB_TIMER_PARKED,__ATOMIC_RELEASE);
+    kb_arm(s);
 }
 void keyboard_apply_control(const uint8_t *data, uint32_t len) {
     if (!kb_valid_control(data,len) || FW_SIDE_ID()!=1) return;

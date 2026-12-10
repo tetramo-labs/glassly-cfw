@@ -83,7 +83,8 @@ class KeyboardMachine:
         return 0 if self.fail_timer else len(self.timers)
 
     def timer_start(self, h, c):
-        assert c.args[:2] == (1, 20)
+        assert c.args[0] == 1 and c.args[1] in (20, 250, 1000)
+        self.timer_ms = c.args[1]
         self.timer_active = True
         return 0
 
@@ -353,6 +354,32 @@ def scan_and_capacity(m):
     assert not m.opens and m.packets[-1][12:14] == b"\x05\x00"
 
 
+def idle_timer(m):
+    m.control(1)
+    m.drain()
+    assert not m.timer_active and len(m.packets) == 1
+    m.h.write_u32(0x20077e4c, 60000)
+    m.drain()
+    assert not m.timer_active and len(m.packets) == 1
+    m.control(3)
+    m.drain()
+    assert m.timer_active and m.timer_ms == 250
+    m.event(0x25, conn=0)
+    m.drain()
+    assert not m.timer_active
+    m.connected()
+    assert m.timer_active and m.timer_ms == 1000
+    m.watch()
+    m.att()
+    assert m.timer_ms == 20
+    m.drain()
+    assert m.timer_ms == 1000 and any(p[3] == 3 for p in m.packets)
+    m.h.write_u32(0x20077e4c, 61000)
+    m.packets.clear()
+    m.drain()
+    assert [p[3] for p in m.packets] == [1] and m.timer_ms == 1000
+
+
 def allocation_failure(m):
     m.alloc.fail_after = 0
     m.control(1)
@@ -399,7 +426,8 @@ def main():
         emulator_sources[relative] = hashlib.sha256(source).hexdigest()
     results = []
     for test in [dormant, pairing_and_routing, io_capability, att_requests,
-                 fragments_overflow_and_oom, timeout_and_disable, scan_and_capacity, allocation_failure]:
+                 fragments_overflow_and_oom, timeout_and_disable, scan_and_capacity, idle_timer,
+                 allocation_failure]:
         m = KeyboardMachine(executable, layout, symbols)
         test(m)
         assert not m.alloc.invalid_frees

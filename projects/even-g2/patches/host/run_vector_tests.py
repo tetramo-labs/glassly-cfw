@@ -46,8 +46,8 @@ def main():
     (out / "upstream_functions.inc").write_text("\n\n".join(fields + functions) + "\n")
     keyboard = (ROOT / "patches/keyboard.c").read_text()
     timers = []
-    for name in ("kb_kick", "kb_schedule", "kb_tick"):
-        match = re.search(r"static void " + name + r"\([^;{]*\) \{\n.*?^\}", keyboard, re.M | re.S)
+    for name in ("kb_queued", "kb_kick", "kb_rest", "kb_arm", "kb_schedule", "kb_tick"):
+        match = re.search(r"static (?:int|void) " + name + r"\([^;{]*\) \{\n.*?^\}", keyboard, re.M | re.S)
         if not match:
             raise RuntimeError(f"Cannot find keyboard timer function {name}")
         timers.append(match[0])

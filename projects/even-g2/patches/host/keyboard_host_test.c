@@ -8,13 +8,14 @@ static uint32_t now=100;
 static unsigned scans,closes,requests,confirms,dm_calls,sec_calls,auth_calls;
 static int scan_ok=1,space=KB_OK,security_ok=1,alloc_ok=1;
 static uint32_t kb_now(void) { return now; }
-static unsigned timer_pending,timer_starts,phone_sends,poll_queued;
-static int fail_timer,fail_post,in_wsf,inject_after_drain;
+static unsigned timer_pending,timer_starts,timer_ms,phone_sends,poll_queued;
+static int fail_timer,fail_post,in_wsf,inject_after_drain,inject_on_rest;
 static kb_state *timer_state;
 static int host_timer_start(uint32_t timer,uint32_t ms) {
-    (void)timer;assert(ms==20);timer_starts++;
+    (void)timer;assert(ms==KB_DRAIN_MS || ms==KB_POLL_MS || ms==KB_SCAN_POLL_MS);timer_starts++;
     if(fail_timer)return -1;
-    timer_pending=1;return 0;
+    if(inject_on_rest && ms!=KB_DRAIN_MS) { inject_on_rest=0;kb_status(timer_state,1,0); }
+    timer_pending=1;timer_ms=ms;return 0;
 }
 static int host_notify(int type,int sid,uint8_t *p,unsigned n) {
     assert(!in_wsf && type==1 && sid==9 && n>=7 && n<=130);
@@ -160,14 +161,42 @@ static void fire_timer(void) {
 static void process_poll(void) {
     assert(poll_queued);poll_queued--;in_wsf=1;kb_poll(&s);kb_schedule(&s);in_wsf=0;
 }
+static void wsf_dm(uint8_t event) {
+    kb_hdr h={3,event,0};in_wsf=1;assert(kb_event(&s,&h));kb_schedule(&s);in_wsf=0;
+}
+static void settle(void) {
+    while(timer_pending && timer_ms==KB_DRAIN_MS) { fire_timer();while(poll_queued)process_poll(); }
+}
 static void timers(void) {
     memset(&s,0,sizeof s);timer_state=&s;
     timer_pending=timer_starts=phone_sends=poll_queued=0;
-    ctl(KB_ENABLE,0,0);assert(timer_pending && !phone_sends);
-    fire_timer();assert(phone_sends==1 && poll_queued==1 && timer_pending);
-    process_poll();
-    ctl(KB_DISABLE,0,0);fire_timer();process_poll();
-    assert(!timer_pending && !s.timer_armed && !s.active);
+    ctl(KB_ENABLE,0,0);assert(timer_pending && timer_ms==KB_DRAIN_MS && !phone_sends);
+    fire_timer();assert(phone_sends==1 && poll_queued==1 && !timer_pending && !s.timer_armed);
+    process_poll();assert(!timer_pending && !s.active && s.head==s.tail);
+    unsigned starts=timer_starts;
+    for(unsigned i=0;i<60;i++) { now+=1000;in_wsf=1;kb_poll(&s);kb_schedule(&s);in_wsf=0; }
+    assert(timer_starts==starts && !timer_pending && s.head==s.tail && phone_sends==1);
+    ctl(KB_SCAN,0,0);assert(s.scanning && timer_ms==KB_DRAIN_MS);settle();
+    assert(timer_pending && timer_ms==KB_SCAN_POLL_MS && s.timer_armed==KB_TIMER_REST && s.head==s.tail);
+    in_wsf=1;kb_status(&s,0,0);in_wsf=0;
+    assert(timer_ms==KB_DRAIN_MS && s.timer_armed==KB_TIMER_DRAIN);
+    unsigned sent=phone_sends;settle();
+    assert(phone_sends==sent+1 && timer_ms==KB_SCAN_POLL_MS && s.timer_armed==KB_TIMER_REST);
+    now+=7001;fire_timer();process_poll();assert(!s.scanning);settle();
+    assert(!timer_pending && !s.timer_armed && !s.active && s.head==s.tail);
+    uint8_t peer[7]={1,1,2,3,4,5,6};ctl(KB_CONNECT,peer,7);assert(s.conn==3);
+    wsf_dm(0x27);wsf_dm(0x2c);settle();
+    assert(timer_pending && timer_ms==KB_POLL_MS && s.timer_armed==KB_TIMER_REST);
+    sent=phone_sends;starts=timer_starts;
+    for(unsigned i=0;i<10;i++) { now+=1000;fire_timer();process_poll();settle(); }
+    assert(phone_sends==sent+10 && timer_starts==starts+30 && timer_ms==KB_POLL_MS);
+    now+=1000;inject_on_rest=1;fire_timer();
+    assert(!inject_on_rest && timer_ms==KB_DRAIN_MS && s.timer_armed==KB_TIMER_DRAIN && s.head!=s.tail);
+    process_poll();settle();assert(timer_ms==KB_POLL_MS && s.head==s.tail);
+    fail_post=1;fire_timer();assert(!s.poll_pending && timer_pending);
+    fail_post=0;fire_timer();process_poll();settle();
+    ctl(KB_DISABLE,0,0);assert(s.closing);wsf_dm(0x28);settle();
+    assert(!timer_pending && !s.timer_armed && !s.active && !s.conn);
     /* A producer arriving after drain but before parking cannot lose its wake. */
     ctl(KB_QUERY,0,0);inject_after_drain=1;fire_timer();
     assert(timer_pending && s.head!=s.tail);process_poll();fire_timer();process_poll();
@@ -175,11 +204,9 @@ static void timers(void) {
     /* Failed start remains retryable, rather than permanently marking armed. */
     fail_timer=1;ctl(KB_QUERY,0,0);assert(!s.timer_armed && !timer_pending);
     fail_timer=0;ctl(KB_QUERY,0,0);assert(timer_pending);fire_timer();process_poll();
-    ctl(KB_ENABLE,0,0);fail_post=1;fire_timer();
-    assert(!s.poll_pending && timer_pending);fail_post=0;fire_timer();process_poll();
-    ctl(KB_DISABLE,0,0);fire_timer();process_poll();assert(!timer_pending);
+    assert(!timer_pending && s.head==s.tail);
 }
 int main(void) {
     isolation();commands();reports();prompts();malformed();timers();
-    puts("PASS keyboard: isolation, commands, timeout ownership, encrypted reports, queue overflow/wrap, pairing prompts, malformed controls, timer drain/parking/retry");
+    puts("PASS keyboard: isolation, commands, timeout ownership, encrypted reports, queue overflow/wrap, pairing prompts, malformed controls, timer drain/rest/parking/retry");
 }

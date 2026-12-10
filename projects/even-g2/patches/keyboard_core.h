@@ -10,6 +10,11 @@
 #define KB_CONTROL_MAX 80u
 #define KB_WSF_EVENT 0xfeu
 #define KB_WSF_MAGIC 0x4b42u
+#define KB_DRAIN_MS 20u
+#define KB_POLL_MS 1000u
+#define KB_SCAN_POLL_MS 250u
+
+enum { KB_TIMER_PARKED, KB_TIMER_REST, KB_TIMER_DRAIN };
 
 enum { KB_QUERY, KB_ENABLE, KB_DISABLE, KB_SCAN, KB_CONNECT, KB_DISCONNECT,
        KB_PAIR, KB_AUTH, KB_COMPARE, KB_FIND, KB_READ, KB_WRITE, KB_WATCH };
@@ -127,9 +132,9 @@ static void kb_poll(kb_state *s) {
     if (s->scanning && (int32_t)(now-s->scan_deadline)>=0 && kb_scan_available()) {
         s->scanning=0; kb_status(s,0,KB_TIMEOUT);
     }
-    if ((int32_t)(now-s->heartbeat)>=1000) {
+    if ((int32_t)(now-s->heartbeat)>=(int32_t)KB_POLL_MS) {
         s->heartbeat=now;
-        if (s->enabled || s->conn || s->scanning || s->drops!=s->reported_drops) kb_status(s,0,KB_OK);
+        if (s->conn || s->scanning || s->drops!=s->reported_drops) kb_status(s,0,KB_OK);
     }
 }
 static int kb_valid_control(const uint8_t *p, uint32_t n) {

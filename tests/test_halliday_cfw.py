@@ -2,6 +2,7 @@ import ftplib
 import hashlib
 import json
 from pathlib import Path
+import re
 import struct
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from glassly_flasher.devices import halliday_cfw as cfw
 from glassly_flasher.devices import halliday_ftp as ftp
 from glassly_flasher.devices import halliday_hook as hook
 from glassly_flasher.devices.base import FlashError
+from glassly_flasher.devices.halliday_link import require_build
 
 KEY = "1:00000000-0000-0000-0000-00000000000a"
 NEWER = "1:00000000-0000-0000-0000-00000000000b"
@@ -27,10 +29,14 @@ def romfs_entry(name, kind, following, spec, data=b""):
     return struct.pack(">IIII", following | kind, spec, len(data), 0) + padded + data + b"\0" * (-len(data) % 16)
 
 
-def synthetic_ap(rcs):
-    """A stock-sized AP image whose ROMFS at the build 2279 offset holds /init.d/rcS."""
-    image = bytearray(hook.BOOT_MAGIC + b"\xa5" * (hook.STOCK_AP_SIZE - 4))
-    root = hook.ROMFS_OFFSET
+AP_SIZE = 6126500
+ROMFS_2279 = 0x2803F8
+
+
+def synthetic_ap(rcs, root=ROMFS_2279):
+    """A build 2279 sized AP image whose ROMFS at root holds /init.d/rcS, with a stray ROMFS magic in front of it."""
+    image = bytearray(hook.BOOT_MAGIC + b"\xa5" * (AP_SIZE - 4))
+    image[0x1000:0x1010] = b"-rom1fs-\0\0\0\0\0\0\0\0"
     volume = b"-rom1fs-" + struct.pack(">II", 4096, 0) + b"NSHInitVol\0\0\0\0\0\0"
     directory = 32
     script = directory + 32
@@ -45,6 +51,14 @@ def synthetic_ap(rcs):
                                     b"location in the Halliday app.")):
         image[offset - 1:offset + len(text) + 1] = b"\0" + text + b"\0"
     return bytes(image) + b"\xff" * 4096
+
+
+def accept(test, ap):
+    """Make the synthetic stock image the one build the hook accepts."""
+    build = hook.Build(2279, "1.2.0.202610232100", AP_SIZE, hashlib.sha256(ap[:AP_SIZE]).hexdigest())
+    patcher = mock.patch.object(hook, "BUILDS", (build,))
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 class FakeFileSystem:
@@ -98,10 +112,7 @@ class BondKeyTests(unittest.TestCase):
 class HookImageTests(unittest.TestCase):
     def setUp(self):
         self.ap = synthetic_ap(hook.STOCK_RCS)
-        digest = hashlib.sha256(self.ap[:hook.STOCK_AP_SIZE]).hexdigest()
-        patcher = mock.patch.object(hook, "STOCK_AP_SHA256", digest)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        accept(self, self.ap)
 
     def test_hooked_script_keeps_the_stock_length_and_loads_the_module_after_bluetooth(self):
         script = hook.hooked_rcs()
@@ -133,13 +144,41 @@ class HookImageTests(unittest.TestCase):
         with self.assertRaises(FlashError):
             hook.cfw_image(b"\0" + self.ap[1:])
 
+    def test_startup_volume_is_found_wherever_the_build_keeps_it(self):
+        moved = synthetic_ap(hook.STOCK_RCS, root=0x290000)
+        accept(self, moved)
+        image = hook.cfw_image(moved)
+        self.assertEqual(hook.changed_sectors(moved, image), [0x17A000, 0x17E000, 0x180000, 0x184000, 0x290000])
+        self.assertTrue(hook.hooked(image))
+
+    def test_two_volumes_holding_the_startup_script_are_refused(self):
+        start, size = hook.find_file(self.ap, "init.d/rcS")
+        twice = bytearray(self.ap)
+        twice[0x300000:0x300000 + 0x200] = self.ap[ROMFS_2279:ROMFS_2279 + 0x200]
+        with self.assertRaises(FlashError):
+            hook.find_file(bytes(twice), "init.d/rcS")
+
+    def test_a_string_the_build_does_not_hold_once_is_left_alone(self):
+        ap = bytearray(self.ap)
+        ap[0x184D24:0x184D34] = b"Halliday Gl4sses"
+        ap[0x200000:0x200000 + 29] = b"\0Halliday AI is listening...\0"
+        accept(self, bytes(ap))
+        image = hook.cfw_image(bytes(ap))
+        self.assertEqual(image[0x184D24:0x184D34], b"Halliday Gl4sses")
+        self.assertEqual(image[0x17B292:0x17B292 + 27], b"Halliday AI is listening...")
+        self.assertEqual(image[0x17B0CC:0x17B0CC + 37], b"Awaiting the Glassly AI's response...")
+        self.assertIsNone(hook.about_label(image))
+
+    def test_glasses_on_a_build_outside_the_table_are_refused(self):
+        require_build({"build_no": 2279, "firmware": "1.2.0.202610232100"})
+        with self.assertRaises(FlashError):
+            require_build({"build_no": 2280, "firmware": "1.2.1.202612010000"})
+
 
 class HookWriteTests(unittest.TestCase):
     def setUp(self):
         self.ap = synthetic_ap(hook.STOCK_RCS)
-        patcher = mock.patch.object(hook, "STOCK_AP_SHA256", hashlib.sha256(self.ap[:hook.STOCK_AP_SIZE]).hexdigest())
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        accept(self, self.ap)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.backup = Path(temporary.name)
@@ -174,6 +213,16 @@ class HookWriteTests(unittest.TestCase):
             b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.load &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
             b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
             b"sleep 1\ndone\n"))
+
+    def test_module_checks_every_firmware_address_it_uses(self):
+        module = cfw.MODULE_FILE.parent
+        source = (module / "glassly.c").read_text()
+        used = {int(a, 16) for a in re.findall(r"FN\(.*, (0x[0-9a-f]+)\)", source)}
+        used |= {int(a, 16) for a in re.findall(r"\(\(const char \*\)(0x[0-9a-f]+)u\)", source)}
+        used.add(int(re.search(r"#define HEAD_STATE_LITERAL (0x[0-9a-f]+)u", source)[1], 16))
+        marked = {int(a, 16) for a in re.findall(r"\{(0x[0-9a-f]+)u, \d+,", (module / "firmware_marks.h").read_text())}
+        self.assertEqual(len(used), 23)
+        self.assertEqual(marked, used)
 
     def test_install_stores_the_module_and_the_script_that_loads_it_after_a_delay(self):
         device = FakeFileSystem(self.ap)

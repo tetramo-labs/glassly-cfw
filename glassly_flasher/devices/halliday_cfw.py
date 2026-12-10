@@ -178,8 +178,7 @@ def run(name, interface, work):
 
 def _ap_state(ap):
     try:
-        hook.stock_image(ap)
-        return "stock-2279"
+        return f"stock-{hook.stock_build(ap).number}"
     except FlashError:
         pass
     try:
@@ -227,8 +226,9 @@ def load_backup(path, serial):
     manifest = json.loads((path / "manifest.json").read_text())
     if not manifest.get("complete") or manifest["device"].get("sn") != serial:
         raise FlashError(f"{path} is not a complete backup of these glasses. Run `--cli halliday-g2 backup` first.")
-    if manifest.get("ap") != "stock-2279":
-        raise FlashError(f"{path} does not hold the stock build 2279 AP. Take a backup of unhooked stock glasses.")
+    if manifest.get("ap") not in {f"stock-{build.number}" for build in hook.BUILDS}:
+        raise FlashError(f"{path} does not hold a stock AP of a supported build. Take a backup of unhooked stock "
+                         "glasses.")
     ap = (path / "ap.bin").read_bytes()
     if hashlib.sha256(ap).hexdigest() != manifest["partitions"]["ap"]["sha256"]:
         raise FlashError(f"{path / 'ap.bin'} no longer matches its manifest. Take a new backup.")

@@ -135,7 +135,7 @@ On the development pair (2026-12-04) the backup took 75 seconds and every partit
 
 ## Glassly startup hook
 
-The AP image carries its `/etc` as a ROMFS at AP offset `0x2803f8`, and `/etc/init.d/rcS` (324 bytes) sits wholly inside the 8 KiB sector at AP offset `0x282000`. `rc.sysinit` mounts `/data` (littlefs on `/dev/data`) before `rcS` runs. The hook rewrites that one sector: `rcS` keeps its length and its stock behaviour, minus three log-only `echo` lines, and after `bluetoothd` and the ADB branch it adds:
+The AP image carries its `/etc` as a ROMFS at AP offset `0x2803f8`, and `/etc/init.d/rcS` (324 bytes) sits wholly inside the 8 KiB sector at AP offset `0x282000`. `hook` finds the volume by its `-rom1fs-` magic and refuses an image where no volume, or more than one, holds `init.d/rcS`; build 2279 has one other copy of the magic, in code at `0x198d5b`, which does not parse as such a volume. `rc.sysinit` mounts `/data` (littlefs on `/dev/data`) before `rcS` runs. The hook rewrites that one sector: `rcS` keeps its length and its stock behaviour, minus three log-only `echo` lines, and after `bluetoothd` and the ADB branch it adds:
 
 ```sh
 uname -a > /data/glassly.boot
@@ -147,7 +147,7 @@ fi
 
 The marker proves the hooked script ran on the current boot. Until `/data/glassly.o` exists the `insmod` fails harmlessly. Once a module is installed, creating `/data/glassly.off` over filesystem FTP disables it, as long as the glasses still boot to Bluetooth.
 
-`hook` also changes six strings in the UI string table. The table packs strings back to back, so each replacement keeps the stock byte length. They fall in four more 8 KiB sectors, at AP offsets `0x17a000`, `0x17e000`, `0x180000` and `0x184000`.
+`hook` also changes six strings in the UI string table. The table packs strings back to back, so each replacement keeps the stock byte length. Each is found by searching for its whole NUL-terminated entry, and a string the image does not hold exactly once is left unchanged. In build 2279 they fall in four more 8 KiB sectors, at AP offsets `0x17a000`, `0x17e000`, `0x180000` and `0x184000`.
 
 | AP offset | Stock | Glassly |
 |---|---|---|
@@ -158,7 +158,7 @@ The marker proves the hooked script ran on the current boot. Until `/data/glassl
 | `0x17efc8` | `Halliday Al is listening...` | `Glassly is listening now...` |
 | `0x1818ae` | `…location in the Halliday app.` (home screen weather card) | `…location in your Glassly app.` |
 
-The `hook` and `unhook` commands write only with `GLASSLY_FLASHER_DEVELOPER=1`, and only from a complete backup of the same glasses whose AP is installed stock build 2279. `hook` needs at least 50% battery. It reads `/dev/ap` twice and refuses unless every sector equals either the backup or the Glassly image, so glasses that already hold one of the two sectors get only the other. It deletes the old marker, then writes each 8 KiB sector with `REST` and `STOR` at a non-zero offset, so the server never truncates the partition. After each sector it reads the whole partition back twice. If the readback differs from the expected image, it writes that sector's previous contents back and verifies that. `unhook` writes the backup's sectors back if the AP holds only stock and Glassly sectors.
+The `hook` and `unhook` commands write only with `GLASSLY_FLASHER_DEVELOPER=1`, and only from a complete backup of the same glasses whose AP is the installed stock image of a build listed in `halliday_hook.BUILDS`; the Bluetooth session refuses glasses on any other build. The list holds only 2279. A build is added only after the hook and a module traced for it have booted on developer glasses. `hook` needs at least 50% battery. It reads `/dev/ap` twice and refuses unless every sector equals either the backup or the Glassly image, so glasses that already hold one of the two sectors get only the other. It deletes the old marker, then writes each 8 KiB sector with `REST` and `STOR` at a non-zero offset, so the server never truncates the partition. After each sector it reads the whole partition back twice. If the readback differs from the expected image, it writes that sector's previous contents back and verifies that. `unhook` writes the backup's sectors back if the AP holds only stock and Glassly sectors.
 
 ```sh
 GLASSLY_FLASHER_DEVELOPER=1 .venv/bin/python -m glassly_flasher --cli halliday-g2 hook Halliday-G2-XXXX --backup BACKUP_FOLDER

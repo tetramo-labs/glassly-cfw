@@ -7,10 +7,8 @@ import random
 import time
 
 from .base import FlashError
+from . import halliday_hook as hook
 from . import halliday_protocol as protocol
-
-BUILD = 2279
-FIRMWARE = "1.2.0.202610232100"
 
 
 def _string(record, key, limit):
@@ -144,6 +142,7 @@ class Link:
 
 
 def require_build(info):
-    if info.get("build_no") != BUILD or info.get("firmware") != FIRMWARE:
-        raise FlashError(f"These glasses run build {info.get('build_no')} ({info.get('firmware')}). Only build "
-                         f"{BUILD} ({FIRMWARE}) is supported; install that update in the Halliday app first.")
+    if not any(info.get("build_no") == build.number and info.get("firmware") == build.firmware for build in hook.BUILDS):
+        known = ", ".join(f"{build.number} ({build.firmware})" for build in hook.BUILDS)
+        raise FlashError(f"These glasses run build {info.get('build_no')} ({info.get('firmware')}). Supported builds: "
+                         f"{known}; install one of those in the Halliday app first.")

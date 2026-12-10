@@ -1,10 +1,12 @@
 /* Halliday G2 build 2279 loadable module: shows frames dropped at /data2/upload/g.fr on the
  * framebuffer the way pngplayer does. Every address is a 2279 PLT stub or function; Thumb code,
  * so each is called with bit 0 set. The module is never unloaded.
+ * Changing an address here means running fingerprints.py again, or the module refuses to start.
  */
 #include <stdint.h>
 #include <stddef.h>
 #include "frame_decode.h"
+#include "firmware_marks.h"
 
 #define FN(type, address) ((type)((uintptr_t)(address) | 1u))
 #define os_open FN(int (*)(const char *, int, ...), 0x106d19a8)
@@ -37,6 +39,8 @@
 /* posture_evaluate (0x10646a1c) keeps its state here: 0 uncalibrated, 1 neutral, 2 head up,
  * 3 head down. It only moves while the head_up_wake setting is on. */
 #define HEAD_STATE ((const volatile uint8_t *)0x1823a1bcu)
+/* A word of posture_evaluate's literal pool that holds the HEAD_STATE address. */
+#define HEAD_STATE_LITERAL 0x10646c7cu
 
 /* Wake method 2 repeats the call in notification_wake_service (0x106452e4):
  * publish(bus -1, "screen/wake", trigger 4, battery percent, async 0). The "screen/wake"
@@ -269,5 +273,18 @@ static int worker(int argc, char **argv) {
     }
 }
 
-static void glassly_init(void) { os_task_create("glassly", 100, 12288, worker, NULL); }
+/* Loaded into another build, the addresses above point at unrelated code, so the module starts only
+ * when the firmware holds the bytes firmware_marks.h recorded at each of them, and calls nothing otherwise. */
+static int firmware_matches(void) {
+    for (unsigned i = 0; i < sizeof firmware_marks / sizeof firmware_marks[0]; i++) {
+        const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)firmware_marks[i].address;
+        for (unsigned k = 0; k < firmware_marks[i].length; k++)
+            if (p[k] != firmware_marks[i].bytes[k]) return 0;
+    }
+    return 1;
+}
+
+static void glassly_init(void) {
+    if (firmware_matches()) os_task_create("glassly", 100, 12288, worker, NULL);
+}
 __attribute__((section(".init_array"), used)) static void (*const init_entry)(void) = glassly_init;

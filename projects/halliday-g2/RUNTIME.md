@@ -96,6 +96,13 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 - The wake notification needs an id the glasses have not seen since startup; a repeated id does not wake them.
 - With the lock held and the panel asleep, a stock notification (5/29) wakes the glasses without drawing its popup, and the next upload is accepted. That is the way to show a frame after the panel slept.
 - Upload start is refused with 0x17 whenever the power state is not WORKING or FORCE_WORKING (`pm_is_working`, 0x106834f4).
+- Mac link, 2026-12-10, revision 1 module:
+  - The upload start acknowledgement is `10 00`: the segment size is big-endian, 4096. Sent in 16-byte segments (the same bytes read little-endian) a 4 KB frame took 17 to 21 s.
+  - With `wear_detect` 1 and the glasses off the head, the notification is acknowledged, no `wake_up_trigger` telemetry follows and upload starts stay refused (0x17) for at least 7 s. With `{"wear":1}` or `wear_detect` 0 the same notification wakes the glasses (`wake_up_trigger: notification`) and the next start is accepted.
+  - Frames uploaded while the microphone scene (7/0 0x10, 7/2 on) streamed were all shown (`pan` 0), and the audio packets kept arriving.
+- Module revision 2 (`"glassly":"2"`), built and host-tested, not yet loaded on glasses:
+  - Flag 16 (rectangle): after the 16-byte header come the base sequence (u32) and x, y, w, h (u16 each), then run-length pairs for the w by h pixels. The module repaints only that area of the frame it holds. It answers `pan` -105 and draws nothing unless the base is the sequence of the last frame it drew, that frame is still held and the lock is still its own; the phone then sends the whole frame.
+  - The task wakes every 50 ms. It looks for a frame file on every wake while a frame is held, and every 250 ms otherwise.
 - Seen by eye on 2026-12-08: a module frame showed in both lenses, with all 16 gray levels and the corner squares 10 px in visible. The outer 3 px or so were cut off at the bottom in both eyes and on the left in the left eye, with `disp_y` at 45.
 
 The stock firmware never sends a head event over Bluetooth; its posture service (`posture_evaluate`, 0x10646a1c) publishes `screen/wake` and `screen/sleep` on the internal bus, so head up and down need the module too.

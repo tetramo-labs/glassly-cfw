@@ -54,10 +54,13 @@
 enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
 enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
 enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
-/* A held frame keeps the panel on by repeating its wake calls; the panel sleeps a few seconds after one. */
-/* A hold ends by itself HOLD_LIFE polls (60 s) after the last frame or keep, so glasses whose phone went away do not stay lit. */
-enum { PAN_TRIES = 15, HOLD_POLLS = 8, HELLO_POLLS = 40, HOLD_LIFE = 240 };
-enum { ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
+/* The task wakes every TICK_MS. It looks for a frame file on every tick while a frame is held, so the
+ * next one shows quickly, and every IDLE_POLL_MS otherwise. */
+/* A held frame keeps the panel on by repeating its wake calls every WAKE_MS; the panel sleeps a few seconds after one. */
+/* A hold ends by itself HOLD_MS after the last frame or keep, so glasses whose phone went away do not stay lit. */
+enum { TICK_MS = 50, IDLE_POLL_MS = 250, WAKE_MS = 2000, HELLO_MS = 10000, HOLD_MS = 60000, PAN_TRIES = 15 };
+/* ERR_BASE: a GLF_RECT file whose base is not the frame on screen; the phone sends the whole frame instead. */
+enum { ERR_BASE = -105, ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102, ERR_FB = -101, ERR_OPEN = -100 };
 
 /* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
 struct video { uint8_t fmt, pad; uint16_t width, height; uint8_t planes, overlays; };
@@ -68,8 +71,9 @@ _Static_assert(sizeof(struct plane) == 28, "plane info layout");
 
 struct ctx {
     uint8_t *buf;
-    uint32_t last_seq;
-    int have_last, fb, tries, error, hold, ticks, quiet, left;
+    uint32_t last_seq, shown_seq;
+    /* shown: the page still holds frame shown_seq, drawn by this module and held since. */
+    int have_last, shown, fb, tries, error, hold, wake_in, quiet, left, poll_in;
     uint8_t head;
     unsigned wake;
     struct plane plane;
@@ -153,9 +157,13 @@ static int take_lock(void) {
     return w == (int)n && own_lock(t, n) ? 0 : -1;
 }
 
-static void release_lock(void) {
+static int holds_lock(void) {
     char t[16]; unsigned n = pid_text(t);
-    if (own_lock(t, n)) os_unlink(lock_path);
+    return own_lock(t, n);
+}
+
+static void release_lock(void) {
+    if (holds_lock()) os_unlink(lock_path);
 }
 
 /* The wake byte is a mask so the phone can try the calls separately or together. */
@@ -189,9 +197,10 @@ static int open_fb(struct ctx *c) {
     return 0;
 }
 
-static int draw(struct ctx *c, const uint8_t *rle, unsigned n) {
+static int draw(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
     if (c->fb < 0) { int e = open_fb(c); if (e) return e; }
-    if (glf_blit(&c->page, rle, n) < 0) return ERR_BLIT;
+    int blit = h->flags & GLF_RECT ? glf_blit_rect(&c->page, h->x, h->y, h->w, h->h, rle, n) : glf_blit(&c->page, rle, n);
+    if (blit < 0) return ERR_BLIT;
     c->plane.xoffset = 0; c->plane.yoffset = 0;
     for (c->tries = 1; ; c->tries++) {
         int rc = os_ioctl(c->fb, PAN, &c->plane);
@@ -205,7 +214,7 @@ static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
     char head[12], a[12], b[12];
     void *o = os_json_object();
     if (!o) return;
-    os_json_string(o, "glassly", "1");
+    os_json_string(o, "glassly", "2");
     head[put_int(head, c->head)] = 0;
     os_json_string(o, "head", head);
     if (frame) {
@@ -220,15 +229,24 @@ static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
 
 /* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
 static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
-    if (h->flags & GLF_KEEP) { c->left = HOLD_LIFE; tell(c, 1, h->seq, 0); return; }
+    if (h->flags & GLF_KEEP) { c->left = HOLD_MS; tell(c, 1, h->seq, 0); return; }
+    /* A rectangle is only right on top of the frame it was cut from, still held and still under this module's lock;
+     * refused, it changes nothing, so the frame on screen stays held. */
+    if ((h->flags & GLF_RECT)
+        && !(c->hold && c->shown && h->base == c->shown_seq && ((h->flags & GLF_NOLOCK) || holds_lock()))) {
+        put_status(h->seq, ERR_BASE, 0, 0, 0); tell(c, 1, h->seq, ERR_BASE); return;
+    }
     c->hold = (h->flags & (GLF_HOLD | GLF_RELEASE)) == GLF_HOLD;
-    c->left = HOLD_LIFE;
+    c->left = HOLD_MS;
     c->wake = h->wake;
+    c->shown = 0;
     if (h->flags & GLF_RELEASE) { release_lock(); put_status(h->seq, 0, 0, 0, 0); tell(c, 1, h->seq, 0); return; }
     if (!(h->flags & GLF_NOLOCK) && take_lock() < 0) { put_status(h->seq, ERR_LOCK, 0, 0, 0); tell(c, 1, h->seq, ERR_LOCK); return; }
     int wake = apply_wake(h->wake);
+    c->wake_in = WAKE_MS;
     c->tries = 0; c->error = 0;
-    int pan = draw(c, rle, n);
+    int pan = draw(c, h, rle, n);
+    if (pan >= 0 && c->hold) { c->shown = 1; c->shown_seq = h->seq; }
     put_status(h->seq, pan, wake, c->tries, c->error);
     tell(c, 1, h->seq, pan);
 }
@@ -242,8 +260,13 @@ static void poll_frame(struct ctx *c) {
     got += read_full(fd, c->buf + got, h.total - got);
     os_close(fd);
     if (got < h.total) return;
-    show(c, &h, c->buf + GLF_HDR, h.total - GLF_HDR);
+    unsigned data = GLF_HDR;
     c->last_seq = h.seq; c->have_last = 1;
+    if (h.flags & GLF_RECT) {
+        data += GLF_RECT_HDR;
+        if (glf_parse_rect(c->buf, got, &h) < 0) { put_status(h.seq, ERR_BLIT, 0, 0, 0); tell(c, 1, h.seq, ERR_BLIT); return; }
+    }
+    show(c, &h, c->buf + data, h.total - data);
 }
 
 /* A frame left from before a restart must not come back on screen by itself. */
@@ -263,13 +286,13 @@ static int worker(int argc, char **argv) {
     c.fb = -1;
     put_file("up\n", 3);
     skip_stale(&c);
-    for (;; os_usleep(250000)) {
+    for (;; os_usleep(TICK_MS * 1000)) {
         if (!c.buf && !(c.buf = os_malloc(GLF_CAP))) continue;
-        poll_frame(&c);
-        if (c.hold && --c.left <= 0) c.hold = 0;
-        if (c.hold && ++c.ticks >= HOLD_POLLS) { c.ticks = 0; apply_wake(c.wake); }
+        if (c.hold || (c.poll_in -= TICK_MS) <= 0) { c.poll_in = IDLE_POLL_MS; poll_frame(&c); }
+        if (c.hold && (c.left -= TICK_MS) <= 0) { c.hold = 0; c.shown = 0; }
+        if (c.hold && (c.wake_in -= TICK_MS) <= 0) { c.wake_in = WAKE_MS; apply_wake(c.wake); }
         uint8_t head = *HEAD_STATE;
-        if (head != c.head || ++c.quiet >= HELLO_POLLS) { c.head = head; tell(&c, 0, 0, 0); }
+        if (head != c.head || (c.quiet += TICK_MS) >= HELLO_MS) { c.head = head; tell(&c, 0, 0, 0); }
     }
 }
 

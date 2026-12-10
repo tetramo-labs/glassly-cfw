@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import struct
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -214,6 +215,30 @@ class HookWriteTests(unittest.TestCase):
             b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
             b"sleep 1\ndone\n"))
 
+    def test_module_carries_only_the_relocation_kind_the_loader_has_applied(self):
+        data = cfw.MODULE_FILE.read_bytes()
+        shoff, = struct.unpack_from("<I", data, 32)
+        shentsize, shnum = struct.unpack_from("<HH", data, 46)
+        kinds = set()
+        for i in range(shnum):
+            _, kind, _, _, offset, size, _, _, _, entsize = struct.unpack_from("<10I", data, shoff + i * shentsize)
+            if kind == 9:
+                kinds |= {struct.unpack_from("<I", data, at + 4)[0] & 0xFF for at in range(offset, offset + size, entsize)}
+        self.assertEqual(kinds, {2})
+
+    def test_a_call_between_two_functions_of_the_module_is_applied_and_leaves_the_table(self):
+        sys.path.insert(0, str(cfw.MODULE_FILE.parent))
+        try:
+            import resolve_calls
+        finally:
+            sys.path.pop(0)
+        # BL with the -4 the assembler leaves for a call that is still to be relocated.
+        self.assertEqual(resolve_calls.branch_offset(0xF7FF, 0xFFFE), -4)
+        # 0x1000 bytes forward: imm10 is 1 and J1, J2 are set (I1 = I2 = 0), as the ARMv7-M manual encodes BL.
+        self.assertEqual(resolve_calls.with_offset(0xF7FF, 0xFFFE, 0x1000), (0xF001, 0xF800))
+        self.assertEqual(resolve_calls.branch_offset(0xF001, 0xF800), 0x1000)
+        self.assertEqual(resolve_calls.with_offset(0xF000, 0xF800, -8), (0xF7FF, 0xFFFC))
+
     def test_module_checks_every_firmware_address_it_uses(self):
         module = cfw.MODULE_FILE.parent
         source = (module / "glassly.c").read_text()
@@ -221,7 +246,7 @@ class HookWriteTests(unittest.TestCase):
         used |= {int(a, 16) for a in re.findall(r"\(\(const char \*\)(0x[0-9a-f]+)u\)", source)}
         used.add(int(re.search(r"#define HEAD_STATE_LITERAL (0x[0-9a-f]+)u", source)[1], 16))
         marked = {int(a, 16) for a in re.findall(r"\{(0x[0-9a-f]+)u, \d+,", (module / "firmware_marks.h").read_text())}
-        self.assertEqual(len(used), 23)
+        self.assertEqual(len(used), 26)
         self.assertEqual(marked, used)
 
     def test_install_stores_the_module_and_the_script_that_loads_it_after_a_delay(self):

@@ -96,6 +96,6 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 - The wake notification needs an id the glasses have not seen since startup; a repeated id does not wake them.
 - With the lock held and the panel asleep, a stock notification (5/29) wakes the glasses without drawing its popup, and the next upload is accepted. That is the way to show a frame after the panel slept.
 - Upload start is refused with 0x17 whenever the power state is not WORKING or FORCE_WORKING (`pm_is_working`, 0x106834f4).
-- Not yet confirmed by eye: all display evidence is /dev/fb0 readback and the pan result.
+- Seen by eye on 2026-12-08: a module frame showed in both lenses, with all 16 gray levels and the corner squares 10 px in visible. The outer 3 px or so were cut off at the bottom in both eyes and on the left in the left eye, with `disp_y` at 45.
 
 The stock firmware never sends a head event over Bluetooth; its posture service (`posture_evaluate`, 0x10646a1c) publishes `screen/wake` and `screen/sleep` on the internal bus, so head up and down need the module too.

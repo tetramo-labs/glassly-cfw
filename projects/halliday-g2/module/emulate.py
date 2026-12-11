@@ -6,6 +6,11 @@ answered here: the last check before the object goes onto glasses.
 AP_IMAGE is the ap.bin fingerprints.py takes. Needs the unicorn package. The object is loaded the way the glasses'
 loader does it (allocated sections, R_ARM_ABS32 only), its start function creates the task, and the task is fed a
 frame file and scene files; the page it draws and the status JSON it sends are compared with what they must hold.
+
+The files in app_scene/ were written by the Glassly app's iOS driver code (HallidayG2Scene and MemoMindOneRenderer,
+2026-12-10) for four frames in a row: a label, a rounded rectangle outline at x 20, a filled circle of level 9
+centred on (330, 250) and a line; the rectangle gliding to x 400 under host frame number 6; another label; a
+blank frame. They show that the module runs what the phone really sends, text images and transitions included.
 """
 import re
 import struct
@@ -310,6 +315,21 @@ def main():
     del glasses.files[LOCK]
     glasses.run(None, 40)
     check(not glasses.blocks, "a lost lock gives the scene's memory back")
+
+    app = sorted((HERE / "app_scene").glob("*.gls"))
+    status = glasses.drop(app[0].read_bytes())
+    check(status[0]["done"] == "3" and status[0]["rc"] == "0" and status[0]["pan"] == "0", f"the app's first frame runs: reset, text image, show: {status}")
+    check(glasses.green(330, 250) == 153 and glasses.green(120, 100) == 255 and glasses.green(120, 140) == 0, "the app's circle and rectangle outline are drawn")
+    check(any(glasses.green(x, 36) for x in range(22, 140)), "the app's label is drawn from its image")
+    glasses.files[FRAME] = bytearray(app[1].read_bytes())
+    del glasses.sent[:]
+    glasses.run(None, 80)
+    check(any(m[3].get("settled") == "6" for m in glasses.sent), f"the app's glide ends with the host frame number: {[m[3] for m in glasses.sent]}")
+    check(glasses.green(500, 100) == 255 and glasses.green(120, 100) == 0, "the rectangle ends at x 400")
+    status = glasses.drop(app[2].read_bytes())
+    check(status[0]["done"] == "2" and status[0]["rc"] == "0", f"the app's new label runs: {status}")
+    status = glasses.drop(app[3].read_bytes())
+    check(status[0]["done"] == "1" and status[0]["rc"] == "0" and glasses.green(330, 250) == 0 and glasses.green(500, 100) == 0, f"the app's hide blanks the page: {status}")
     print("OK")
 
 

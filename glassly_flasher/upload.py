@@ -13,7 +13,7 @@ import urllib.request
 
 from . import __version__
 
-CORE_URL = os.environ.get('GLASSLY_CORE_URL', 'https://core.glassly.ai').rstrip('/')
+CORE_URL = os.environ.get('GLASSLY_CORE_URL', 'https://core.glasslyos.com').rstrip('/')
 TOOL = 'cfw_flasher'
 MAX_JSON_BYTES = 256 * 1024
 MAX_TRACE_BYTES = 1 << 20

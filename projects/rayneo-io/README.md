@@ -7,7 +7,10 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/17`** (host-tested and built; v17 has not been flashed. v16 head detection works on hardware).
+**Revision: `GLASSLYCFW-IO/18`** (host-tested and built; v18 has not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+
+Revision 18 applies the stock dashboard height and depth while a Glassly page
+holds the display. See [v18](docs/V18.md).
 
 Revision 17 adds a probe for the stock head detector: a synthetic head event
 sent through the sensor hub, and the stock neck monitor state in DIAG. See

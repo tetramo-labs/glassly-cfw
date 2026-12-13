@@ -245,6 +245,12 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
          * compose flag set it runs dual_update_partial(pair, 220-row window at
          * the pan y offset) and the frame-done wait. */
         volatile uint8_t *lcdc = (volatile uint8_t *)LCDC_STATE;
+        int8_t yoffset = (int8_t)fw_fb_pan_yoffset();
+        if ((int8_t)lcdc[0] != yoffset) {
+            fw_lcdc_clear_display();
+            lcdc[0] = (uint8_t)yoffset;
+        }
+        fw_lcdc_update_depth_col_offset(0);
         lcdc[LCDC_KIND] = 3;
         lcdc[LCDC_COMPOSED] = 1;
         fw_lcdc_update_self();

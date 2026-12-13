@@ -130,6 +130,9 @@ FW_SYMBOLS = [
     ("fb_right_parallax", "rayneo_fb_get_right_parallax", None),
     ("fb_depth_mode", "rayneo_fb_get_depth_mode", None),
     ("fb_disp_mode", "rayneo_fb_get_disp_mode", None),
+    ("fb_pan_yoffset", "rayneo_fb_get_pan_yoffset", None),
+    ("lcdc_clear_display", "rayneo_lcdc_clear_display", None),
+    ("lcdc_update_depth_col_offset", "rayneo_lcdc_update_depth_col_offset", None),
     ("logger_log", "logger_log", None),
     # heap report in DIAG (ident.c): the libc wrapper that passes the user heap global
     # to mm_mallinfo (0x105D92AD, the kernel entry that needs the heap pointer)

@@ -178,6 +178,9 @@ static inline int fw_fb_left_parallax(void) { return FW(int (*)(void), FWA_fb_le
 static inline int fw_fb_right_parallax(void) { return FW(int (*)(void), FWA_fb_right_parallax)(); }
 static inline int fw_fb_depth_mode(void) { return FW(int (*)(void), FWA_fb_depth_mode)(); }
 static inline int fw_fb_disp_mode(void) { return FW(int (*)(void), FWA_fb_disp_mode)(); }
+static inline int fw_fb_pan_yoffset(void) { return FW(int (*)(void), FWA_fb_pan_yoffset)(); }
+static inline void fw_lcdc_clear_display(void) { FW(void (*)(void), FWA_lcdc_clear_display)(); }
+static inline void fw_lcdc_update_depth_col_offset(int force) { FW(void (*)(int), FWA_lcdc_update_depth_col_offset)(force); }
 
 /* zlib (RFC1950 inflate). z_stream is the standard 0x38-byte 32-bit layout. */
 typedef struct {
@@ -219,9 +222,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 17u
-#define REV_TEXT  "17"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/17"
+#define REV_MAJOR 18u
+#define REV_TEXT  "18"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/18"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */

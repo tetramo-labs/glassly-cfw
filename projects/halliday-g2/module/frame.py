@@ -5,9 +5,10 @@ import sys
 W, H = 640, 480
 
 
-def encode(pixels: bytes, sequence: int, wake: int = 0, flags: int = 0) -> bytes:
-    if len(pixels) != W * H:
-        raise ValueError(f"expected {W * H} pixels, got {len(pixels)}")
+RECT = 16
+
+
+def _runs(pixels: bytes) -> bytes:
     rle = bytearray()
     i = 0
     while i < len(pixels):
@@ -17,8 +18,26 @@ def encode(pixels: bytes, sequence: int, wake: int = 0, flags: int = 0) -> bytes
             n += 1
         rle += bytes((n, v))
         i += n
-    total = 16 + len(rle)
-    return b"GLF1" + struct.pack("<IIBBH", sequence, total, wake, flags, 0) + bytes(rle)
+    return bytes(rle)
+
+
+def encode(pixels: bytes, sequence: int, wake: int = 0, flags: int = 0) -> bytes:
+    if len(pixels) != W * H:
+        raise ValueError(f"expected {W * H} pixels, got {len(pixels)}")
+    rle = _runs(pixels)
+    return b"GLF1" + struct.pack("<IIBBH", sequence, 16 + len(rle), wake, flags, 0) + rle
+
+
+def encode_rect(pixels: bytes, sequence: int, base: int, x: int, y: int, w: int, h: int,
+                wake: int = 0, flags: int = 4) -> bytes:
+    """The w by h pixels at x, y of a frame that otherwise equals the held frame whose sequence is base."""
+    if w < 1 or h < 1 or x < 0 or y < 0 or x + w > W or y + h > H:
+        raise ValueError(f"rectangle {x},{y} {w}x{h} leaves the {W}x{H} frame")
+    if len(pixels) != w * h:
+        raise ValueError(f"expected {w * h} pixels, got {len(pixels)}")
+    rle = _runs(pixels)
+    return (b"GLF1" + struct.pack("<IIBBH", sequence, 28 + len(rle), wake, flags | RECT, 0)
+            + struct.pack("<IHHHH", base, x, y, w, h) + rle)
 
 
 def keep(sequence: int) -> bytes:

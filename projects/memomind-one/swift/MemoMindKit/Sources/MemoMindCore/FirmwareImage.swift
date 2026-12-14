@@ -238,6 +238,10 @@ private struct FirmwareRelease {
                         sha256: "17a69ad20d7e364f0185eb0d6ec61e34dd08ed2c057a76648d67c8c554b3d0a8", byteCount: 2_242_788, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "841c961e21bfc0b11c33c70101889ebe7e4bb614e5b88cd203b6cd972f1cd009",
                         streams: streamPins(.bleFrames24)),
+        FirmwareRelease(name: "panels-001",
+                        sha256: "ed480f8e99db2a08d7418533729ae21758a6de503eeecfda07143267effe7637", byteCount: 2_244_385, modified: true,
+                        profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "2adb15c19cce284393098a999bcbf50fef0eba32db456c97e48a75d0cdff6ae4",
+                        streams: streamPins(.panels30)),
         // The input observer reports the wear sensor's state under class mask 4 (GLASSLYCFW/29).
         FirmwareRelease(name: "wear-state-001",
                         sha256: "743a8fc0230e6281944e3264285511903f57704dfd3c927ab20d5a140c95f2f4", byteCount: 2_244_115, modified: true,
@@ -379,12 +383,16 @@ private struct FirmwareRelease {
                         streams: streamPins(.minimalOwnerFlash)),
     ]
 
-    private enum StreamVariant { case wearState29, headLower28, latency27, bleLink26, bleLink25, bleFrames24, stereo23, stereo22, bleProbe21, bleProbe20, bleProbe19, bleProbe18, bleProbe17, bleProbe16, rawPresent15, activeAls14, textScale13, partialRender12, firstRunOwner11, sensorDrain10, sensorBuffer9, sensorCapture8, microphoneOwner7, recordMemory6, commandFlags5, recordTransport4, notificationsSettings3, notificationsSettings, stock, reader, canary, raster, rectCopy, bundle, text, diagnostic, dashboardRAM, resetUndoTrim, minimalOwnerFlash, wakeControl, wakeBackground }
+    private enum StreamVariant { case panels30, wearState29, headLower28, latency27, bleLink26, bleLink25, bleFrames24, stereo23, stereo22, bleProbe21, bleProbe20, bleProbe19, bleProbe18, bleProbe17, bleProbe16, rawPresent15, activeAls14, textScale13, partialRender12, firstRunOwner11, sensorDrain10, sensorBuffer9, sensorCapture8, microphoneOwner7, recordMemory6, commandFlags5, recordTransport4, notificationsSettings3, notificationsSettings, stock, reader, canary, raster, rectCopy, bundle, text, diagnostic, dashboardRAM, resetUndoTrim, minimalOwnerFlash, wakeControl, wakeBackground }
 
     private static func streamPins(_ variant: StreamVariant) -> [FirmwareStreamPin] {
         let metadata: Int, appPacked: Int, appRaw: UInt32
         let metadataHash: String, appHash: String
         switch variant {
+        case .panels30:
+            metadata = 171; appPacked = 973_283; appRaw = 1_858_336
+            metadataHash = "9cb8a37d2e5deffe2e31d893aeb92df2799305cb8bb195c93993fa1264d89079"
+            appHash = "40f91ca0892f1d7ddadf23a21dcdd1f47ee2afeff40e5c39c6c2da1835f05c84"
         case .wearState29:
             metadata = 171; appPacked = 973_013; appRaw = 1_858_080
             metadataHash = "e9601a7ae49b4916d5a63d1f86e875ac87df684ff23c754f808c544249687127"

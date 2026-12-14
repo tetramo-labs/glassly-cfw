@@ -219,6 +219,8 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
             raise ValueError("Raw presents require the scene session and flash scene")
         # Per-eye panels: eye-tagged objects render and present once per eye.
         flags += ["-DMM_RAW_PRESENT=1", "-DMM_SCENE_STEREO_EYES=1"]
+        if cfw_revision >= 30:
+            flags += ["-DMM_PANEL_CONTROL=1"]
     if wake_control:
         flags += ["-DMM_WAKE_CONTROL=1"]
     if minimal_launcher:

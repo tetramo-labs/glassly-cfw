@@ -103,6 +103,9 @@ static int valid_message(const uint8_t *data, size_t length) {
 #ifdef MM_COMMAND_BUNDLES
     if ((data[0]&127u)==8) return length>=2;
 #endif
+#ifdef MM_PANEL_CONTROL
+    if (data[0]==MM_PANEL_MODE) return length==2 && data[1]>=1 && data[1]<=3;
+#endif
 #ifdef MM_TEXT_COMMANDS
     if ((data[0]&127u)==15) return length>=7 && length==7u+data[6];
 #endif
@@ -284,6 +287,9 @@ static __attribute__((noinline)) void box_join(uint16_t *a,const uint16_t *b) {
 static __attribute__((noinline)) int raw_submit(const mm_raster *raster,const uint16_t *box,uint8_t panels) {
     uint32_t l=box[0],t=box[1],r=box[2],b=box[3];
     if(r<=l)return 1;
+#ifdef MM_PANEL_CONTROL
+    if(!(panels&*PANEL_ENABLE))return 1;
+#endif
     uint8_t mask=0;
     if(!(P.slice_lock(t,b-1u,0,&mask)&0xffu) || !mask)return 0;
     uint32_t x0=l>>1,bytes=(r-l)>>1;
@@ -353,6 +359,17 @@ static int raw_present(owner *o,const mm_raster *raster,const mm_scene_dirty *di
     eye[0][0]=eye[0][2]=eye[1][0]=eye[1][2]=0;
     return 1;
 }
+#ifdef MM_PANEL_CONTROL
+static int panel_control(owner *o,uint8_t eyes) {
+    uint8_t want=(uint8_t)((eyes&1u ? 0x20u:0)|(eyes&2u ? 0x10u:0)),before=*PANEL_ENABLE&0x30u;
+    uint8_t now=glassly_panels_native(want),added=(uint8_t)(now&~before);
+    if(o){
+        if(added&0x20u)box_join(o->eye_box[0],whole_panel);
+        if(added&0x10u)box_join(o->eye_box[1],whole_panel);
+    }
+    return now==want;
+}
+#endif
 #endif
 static void scene_present(void *user,const mm_raster *raster,const mm_scene_dirty *dirty) {
     owner *o=user;
@@ -713,6 +730,10 @@ void glassly_graphics_display(void *envelope) {
         if (data[0]==11) {
             if (o) P.image_delete(o->image);
             result=cleared;
+#endif
+#ifdef MM_PANEL_CONTROL
+        } else if (data[0]==MM_PANEL_MODE) {
+            result=panel_control(o,data[1]) ? ok:busy;
 #endif
         } else if (!parent || !P.launcher_active()) {
             if (o) P.image_delete(o->image);

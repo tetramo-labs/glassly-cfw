@@ -119,6 +119,19 @@ const mm_graphics_platform mm_graphics_native={
 #endif
 };
 
+#ifdef MM_PANEL_CONTROL
+uint8_t glassly_panels_native(uint8_t panels) {
+    volatile uint8_t *enable=(volatile uint8_t *)0x02010318u;
+    if(!FN(0x0425ec64u,int (*)(void))())return (uint8_t)(*enable&0x30u);
+    uint8_t added=(uint8_t)(panels&~*enable&0x30u);
+    FN(0x042ae172u,void (*)(uint32_t))((uint32_t)panels>>4);
+    if(added && !(*enable&2u))
+        FN(0x042acfeau,void (*)(float,uint32_t,uint32_t))(FN(0x042adfd6u,float (*)(void))(),(uint32_t)added>>4,1);
+    FN(0x0425ea86u,void (*)(void))();
+    return (uint8_t)(*enable&0x30u);
+}
+#endif
+
 #ifdef MM_DIAGNOSTIC_COMMANDS
 #include "diagnostics.h"
 void glassly_diagnostics_hidden(void *image,int hidden) {

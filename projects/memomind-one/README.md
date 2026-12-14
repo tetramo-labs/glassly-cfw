@@ -1,5 +1,34 @@
 # MemoMind One firmware investigation
 
+Revision 30 (`panels-001`) lets a phone turn one eye's panel off and back on,
+for wearers who show content on one eye only. Graphics mode 42 carries one byte
+of eyes (bit 0 left, bit 1 right; 1, 2 or 3, anything else is invalid) and
+works whether or not the launcher owns the display or a scene exists. It takes
+the stock display lock (`0425ec64`/`0425ea86`) and calls the JBD013 driver's
+panel-enable setter (`042ae172`), which sends display-off to a panel it drops
+and display-on to one it adds; nothing is persisted, so a reboot shows both
+eyes again. A panel turned back on while the display is awake gets the cached
+brightness (`042adfd6` into `042acfea`), since brightness writes skip a panel
+that is off, and is sent its whole box on the next present. A SHOW for an eye
+whose panel is off now reaches no panel (before, with one enable bit clear, it
+went to the other eye's panel); a both-eye frame reaches the panels that are on.
+The stock wake and brightness paths already send only to enabled panels, so the
+light sensor, auto-brightness and wear standby keep working on the eye that is
+on. The stock firmware has its own persisted eye setting (key `0x5008`, service
+1 command `0x2b`), but its message may not reach the handler while the Glassly
+launcher is current, and it writes flash on every change. The reply is the
+graphics `ok`, or `stock-ui-active` when the stock lock is refused. Built only
+for revision 30 and later (`-DMM_PANEL_CONTROL`), so earlier revisions rebuild
+byte for byte; revision 29's runtime and relabelled image were reproduced
+exactly from these sources. Runtime 85,120 B (13,184 B free); the image,
+relabelled 2.0.3.127 as revisions 28 and 29 were, is 2,244,385 B
+(`ed480f8e…`). Emulator test `tests/rv32/panel_control_runtime_emulator_test.py`
+(6 cases) and the raw-present tests pass on the revision 30 runtime; the full
+offline regression has not been run. Analysis in
+`analysis/ghidra/panels-20261214/`, records in `analysis/panels-20261214/`.
+Built 2026-12-14 and not flashed: untested on hardware, including which panel
+is the left eye.
+
 Revision 29 (`wear-state-001`) lets a phone follow whether the glasses are
 worn. The stock wear-sensor handler (`04225a7c`) stores each reading in the byte
 at 0x02011a70 (1 worn, 0 not worn) before it consults the wear-detection

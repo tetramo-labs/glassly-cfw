@@ -28,6 +28,10 @@ void glassly_graphics_detach(void *);
 #ifdef MM_RAW_PRESENT
 #define MM_RAW_STRIDE 320u
 #endif
+#ifdef MM_PANEL_CONTROL
+#define MM_PANEL_MODE 42u
+uint8_t glassly_panels_native(uint8_t panels);
+#endif
 #define MM_GRAPHICS_METADATA_MARGIN 65536u
 
 typedef void (*mm_callback)(void *);

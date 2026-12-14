@@ -103,6 +103,9 @@ void cfw_anim_tick(customCfwContext *c) { (void)c; }
 void cfw_scene_render(customCfwContext *c, cfw_lens *L) { (void)c; L->canvas_valid = 1; }
 void cfw_head_angle(customCfwContext *c, uint8_t angle) { (void)c; (void)angle; }
 void cfw_display_probe(customCfwContext *c, uint8_t mode) { (void)c; (void)mode; }
+static uint8_t eyes_masks[8];
+static int eyes_calls;
+void cfw_disp_eyes(customCfwContext *c, uint8_t mask) { (void)c; eyes_masks[eyes_calls++ & 7] = mask; }
 void cfw_input_poll(customCfwContext *c) {
     if (!pushed_gesture) return;
     pushed_gesture = 0;
@@ -221,7 +224,22 @@ int main(void) {
     for (int i = 0; i < (int)UPLINK_QUEUE - 1; i++) assert(sent[before + i][2] == i);
     cfw_uplink_flush(&ctx);
     assert(sent[sends - 1][2] == 99);
-    puts("session: link loss, dozing link, takeover gating, PAGE_OPEN renewal, tick flush and full ring passed");
+    puts("EYES reaches the display with its mask and needs the argument");
+    uint8_t eyes_ctrl[2] = {CTRL_EYES, EYES_RIGHT};
+    cfw_packet(&ctx, PKT_CONTROL, 0, eyes_ctrl, 1);
+    assert(eyes_calls == 0);
+    cfw_packet(&ctx, PKT_CONTROL, 0, eyes_ctrl, 2);
+    assert(eyes_calls == 1 && eyes_masks[0] == EYES_RIGHT);
+
+    puts("link loss lights both eyes again");
+    ctx.eyes = EYES_RIGHT;
+    link_up = 1;
+    query_and_open();
+    link_up = 0;
+    cfw_page_tick(&ctx);
+    assert(!ctx.page_open && ctx.eyes == EYES_BOTH);
+    link_up = 1;
+    puts("session: link loss, dozing link, takeover gating, PAGE_OPEN renewal, tick flush, full ring and EYES passed");
     for (unsigned e = 0; e < 2; e++) { free(ctx.lens[e].canvas); free(ctx.lens[e].base); }
     return 0;
 }

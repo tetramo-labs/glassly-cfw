@@ -162,21 +162,44 @@ static int disp_dual_pattern(customCfwContext *ctx) {
  * are zeroed only when disp_clear is set, so it must be set whenever anything
  * else may have written the eye buffers: the page's open (the stock composed
  * until then) and wake, and the probe's patterns. */
-static void disp_compose_scene(customCfwContext *ctx) {
-    uint8_t *eye[2] = {(uint8_t *)G4_LEFT, (uint8_t *)G4_RIGHT};
+static uint8_t disp_lit_eyes(const customCfwContext *ctx) {
+    uint8_t lit = (uint8_t)(ctx->eyes & EYES_BOTH);
+    return lit ? lit : (uint8_t)EYES_BOTH;
+}
+
+static void disp_compose_eyes(customCfwContext *ctx, uint8_t *const eye[2]) {
+    uint8_t lit = disp_lit_eyes(ctx);
     if (ctx->disp_clear) {
         ctx->disp_clear = 0;
         cfw_zero(eye[0], G4_SIZE);
         cfw_zero(eye[1], G4_SIZE);
+        ctx->eyes_blank = EYES_BOTH;
     }
     for (unsigned e = 0; e < 2; e++) {
-        const uint8_t *src = ctx->lens[e].canvas ? ctx->lens[e].canvas : ctx->lens[e ^ 1].canvas;
+        uint8_t bit = (uint8_t)(1u << e);
         uint8_t *buf = eye[e];
-        if (!src) { cfw_zero(buf, G4_SIZE); continue; }
+        const uint8_t *src = ctx->lens[e].canvas ? ctx->lens[e].canvas : ctx->lens[e ^ 1].canvas;
+        if (!(lit & bit) || !src) {
+            if (!(ctx->eyes_blank & bit)) cfw_zero(buf, G4_SIZE);
+            ctx->eyes_blank |= bit;
+            continue;
+        }
+        ctx->eyes_blank &= (uint8_t)~bit;
         for (uint32_t y = 0; y < CFW_H; y++) cfw_pack_l8_row(buf + y * G4_STRIDE + G4_MARGIN, src + y * CFW_W);
     }
+}
+
+static void disp_compose_scene(customCfwContext *ctx) {
+    uint8_t *const eye[2] = {(uint8_t *)G4_LEFT, (uint8_t *)G4_RIGHT};
+    disp_compose_eyes(ctx, eye);
     fw_lcdc_cache_sync((void *)G4_LEFT, G4_SIZE);
     fw_lcdc_cache_sync((void *)G4_RIGHT, G4_SIZE);
+}
+
+void cfw_disp_eyes(customCfwContext *ctx, uint8_t mask) {
+    mask = (uint8_t)(mask & EYES_BOTH);
+    ctx->eyes = mask ? mask : (uint8_t)EYES_BOTH;
+    cfw_page_present(ctx);
 }
 
 /* UI thread: park (1) or resume (0) the stock LVGL flush. */
@@ -342,5 +365,7 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     *p++ = ctx->page_open; *p++ = ctx->disp_own; *p++ = ctx->disp_dirty; *p++ = ctx->disp_pan_pending;
     *p++ = ctx->wake_takeover; *p++ = ctx->screen_cb_registered;
     *p++ = (uint8_t)(fw_display_is_screen_on() != 0);
+    *p++ = disp_lit_eyes(ctx);
+    *p++ = ctx->eyes_blank;
     cfw_uplink_push(ctx, b, (uint8_t)(p - b));
 }

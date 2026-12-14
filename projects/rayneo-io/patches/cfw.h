@@ -222,9 +222,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 18u
-#define REV_TEXT  "18"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/18"
+#define REV_MAJOR 19u
+#define REV_TEXT  "19"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/19"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */
@@ -259,6 +259,10 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CTRL_COMPASS    6u      /* [0x10][stream][6][arg]: compass.c (bits 0-1 mode, 4-5 forward axis, 6 negate, 7 mirror) */
 #define CTRL_HEAD_ANGLE 7u      /* [0x10][stream][7][degrees 0..90]: arm the head detector (imu.c) and configure the stock one */
 #define CTRL_IMU        8u
+#define CTRL_EYES       9u
+#define EYES_LEFT       0x01u
+#define EYES_RIGHT      0x02u
+#define EYES_BOTH       0x03u
 /* display probe modes */
 #define DISP_REPORT       0u
 #define DISP_FB_PATTERN   1u
@@ -588,6 +592,8 @@ typedef struct {
     volatile uint8_t disp_pattern; /* compose the probe's diagnostic images instead of the scenes */
     volatile uint8_t disp_pan_pending; /* a present request is queued at the display thread */
     volatile uint8_t disp_hold;             /* presents deferred (a bundle in progress): the canvas stays dirty */
+    volatile uint8_t eyes;
+    volatile uint8_t eyes_blank;
     uint32_t disp_pan_tick;
     uint8_t page_open;
     uint8_t screen_cb_registered; /* page.c: the display manager's screen-state callback is ours too */
@@ -834,6 +840,7 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode);
 void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth);
 void cfw_disp_pass(int on);
 void cfw_page_present(customCfwContext *ctx);
+void cfw_disp_eyes(customCfwContext *ctx, uint8_t mask);
 
 /* ---- message_processor message (verified against enqueue_message) ---------- */
 #define TIO_MSG_ID 0x54494d47u     /* 'TIMG' */

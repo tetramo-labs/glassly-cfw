@@ -7,7 +7,11 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/18`** (host-tested and built; v18 has not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+**Revision: `GLASSLYCFW-IO/19`** (host-tested and built; v18 and v19 have not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+
+Revision 19 adds an EYES control that turns one eye's picture off while the
+other keeps showing the page, for the app's Mono Display settings. Untested on
+hardware. See [v19](docs/V19.md).
 
 Revision 18 applies the stock dashboard height and depth while a Glassly page
 holds the display. See [v18](docs/V18.md).
@@ -150,6 +154,7 @@ no verified recovery path.
 bash tools/host/run_cache_tests.sh           # uploads, transactions, animation, flat-eye reuse
 bash tools/host/run_memory_tests.sh          # aligned memory ops + LCDC pixel packing
 bash tools/host/run_session_tests.sh         # link loss, wake takeover, PAGE_OPEN renewal, uplink ring
+bash tools/host/run_eye_tests.sh             # EYES: one eye black, the other composed, side swaps
 ./venv/bin/python patches/apply_patches.py --verify   # patch replay round-trip
 cd tools/suite && swift run rayneo-io-suite   # on the glasses: link, cfw, page, scene (after every flash)
 ```

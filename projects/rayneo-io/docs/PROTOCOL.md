@@ -10,7 +10,7 @@ iO and for the Even Realities G2 CFW. Panel is 540×180, single display, 1-bit
 ```
 AA55 frame  (phone BLE transport)  -> payload after the business byte
   packets          [opt u8][stream u8][chunk]  (3.1)   opt: 0x01 LENS, 0x80 RESET, 0x40 END, 0x10 CONTROL
-    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 7 HEAD_ANGLE(arg = degrees) 8 IMU(arg: 1 start, 0 stop; revision 16) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on]; revision 5 tooling)
+    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 7 HEAD_ANGLE(arg = degrees) 8 IMU(arg: 1 start, 0 stop; revision 16) 9 EYES(arg: bit 0 left lit, bit 1 right lit, 0 = both; revision 19) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on][lit eyes][black eyes] (the last two since revision 19); revision 5 tooling)
     record stream  [flags][len u16 LE][crc u16 LE][body]   (3.3 L1)
       flags: bits 0-1 lens targets (0x01 left, 0x02 right, 0x03 both; revision 5 keeps a scene per lens, before only 0x01), 0x04 COMPRESSED (zlib SYNC_FLUSH, body ends 00 00 FF FF), 0x08 RESET_CONTEXT
       crc = CRC-16/CCITT-FALSE(poly 0x1021, init 0xFFFF) of the DECODED message
@@ -103,7 +103,7 @@ DIAG  [15][source u8][entry u32][ctx u32][uiModule u8][regRc i8][sendRc i8][time
        [probe u8][neckPendingSuspend u8][neckStarted u8][neckResumed u8][neckInitialized u8][neckHandlers u8][neckThresholdPending u8][neckBound u8][smState u8][neckThreshold f32] (revision 17; appended at byte 64)
 IMU   [1f][count u8][period ms u8][tick u32 LE][count x (ax ay az i16 milli-g, gx gy gz i16 deci-degrees/s)]   (revision 16, oldest first, count <= 8)
 ANCS  [17][seq u8][total u16 LE][offset u16 LE][json chunk]   (iOS notification relay, ancs.c)
-DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8]   (display probe, disp.c; tooling only, the phone ignores it)
+DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8][fbPower u8][pageOpen u8][own u8][dirty u8][panPending u8][takeover u8][screenCb u8][screenOn u8][litEyes u8][blackEyes u8]   (the eye bytes since revision 19; display probe, disp.c; tooling only, the phone ignores it)
 ```
 
 * `stream` = the **low byte of the RESET frame's 16-bit AA55 messageNumber**,
@@ -220,6 +220,20 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   DIAG `sensors` is that set (1 compass, 2 head, 4 IMU), `sensorRc` the last
   start result, `headPitch` the current pitch and `cfwHeadEvents` the
   detector's transitions.
+* EYES control `[10][stream][09][mask]` (revision 19, no IDENT bit: the
+  phone gates on the revision): bit 0 lights the left eye, bit 1 the right,
+  0 or 3 both. The display hook composes an unlit eye as an all-black
+  buffer whatever its lens scene holds, zeroing it once when it goes dark,
+  and composes it from its own lens canvas again once lit. Lens scenes,
+  the cache and the acks are untouched, so the phone may keep sending both
+  lenses. The mask survives page close and open and is reset to both when
+  the phone link goes down. The argument is required; a truncated control is
+  ignored. Nothing is replied; DISPLAY_PROBE reports the lit and black eyes.
+  The panel itself stays powered: its power rails and reset lines are
+  sequenced for both eyes together (`iv_panel_screen_on/_off`), and only the
+  factory test path resets one panel. The panel is driven by pixel current
+  (per-eye current and luminance registers), so a black eye should draw next
+  to nothing, but it is dark rather than powered off; not measured.
 * Neck monitor probe (revision 17): HEAD_ANGLE also calls the stock
   `neck_monitor_rpmsg_debug_head_up` and `_down`, which make the sensor hub
   send a head-up and a head-down back through the path a real one takes.

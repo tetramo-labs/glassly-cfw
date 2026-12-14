@@ -11,7 +11,7 @@ enum {
     KEY_IDENTITY = 0x01, KEY_ECHO = 0x02, KEY_CHECKSUM = 0x03, KEY_STATUS = 0x04, KEY_DRAW_TEST = 0x10,
     KEY_SCENE = 0x20, KEY_ACQUIRE = 0x21, KEY_RELEASE = 0x22, KEY_BRIGHTNESS = 0x23,
     KEY_SETTLED = 0x24, KEY_CANVAS = 0x25, KEY_INPUT = 0x26, KEY_ANCS_CONTROL = 0x27, KEY_ANCS_RECORD = 0x28, KEY_INPUT_CONTROL = 0x29,
-    KEY_IMU_CONTROL = 0x2A, KEY_IMU = 0x2B, KEY_LIGHT_CONTROL = 0x2C, KEY_LIGHT = 0x2D,
+    KEY_IMU_CONTROL = 0x2A, KEY_IMU = 0x2B, KEY_LIGHT_CONTROL = 0x2C, KEY_LIGHT = 0x2D, KEY_EYE_PANEL = 0x2E,
 };
 enum {
     STATUS_OK = 0, STATUS_INVALID = 1, STATUS_NO_MEMORY = 2, STATUS_NOT_OWNED = 3,
@@ -49,6 +49,7 @@ typedef struct nimo_session {
     uint8_t eye;              /* 1 left, 2 right: the panel this arm drives */
     uint8_t settled_count;
     uint16_t settled[NIMO_SETTLED_QUEUE];
+    uint8_t deferred;
 } nimo_session;
 
 typedef struct {
@@ -84,6 +85,7 @@ void nimo_ui_release(void *unused);
 void nimo_ui_brightness(void *level);
 void nimo_ui_draw_test(void *pattern);
 void nimo_ui_canvas(void *unused);
+void nimo_ui_eye_panel(void *off);
 
 /* CRC-32 as zlib computes it. */
 uint32_t nimo_crc32(const uint8_t *data, uint32_t len);

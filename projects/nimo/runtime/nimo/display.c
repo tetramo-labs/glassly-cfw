@@ -47,6 +47,33 @@ static void keep_lit(void)
     NIMO_BLANK = 0;
 }
 
+static int panel_off(void)
+{
+    return (NIMO_RAM->eye_off & (NIMO_IS_LEFT ? 1u : 2u)) != 0;
+}
+
+#define BLANK_ROWS 20u
+
+__attribute__((noinline)) static void blank_panel(void)
+{
+    uint32_t bytes = BLANK_ROWS * NIMO_PANEL_STRIDE;
+    uint8_t *rows = nimo_heap_free() >= bytes + NIMO_JOB_HEADROOM ? nimo_malloc(bytes) : 0;
+    if (rows == 0) {
+        NIMO_RAM->alloc_failures++;
+        return;
+    }
+    zero(rows, bytes);
+    void *mutex = nimo_display_mutex();
+    for (uint32_t top = 0; top < NIMO_PANEL_H; top += BLANK_ROWS) {
+        uint32_t n = NIMO_PANEL_H - top < BLANK_ROWS ? NIMO_PANEL_H - top : BLANK_ROWS;
+        if (mutex != 0) nimo_os_lock(mutex);
+        int rc = nimo_panel_flush((const uint8_t *)((uintptr_t)rows - top * NIMO_PANEL_STRIDE), 0, top, NIMO_PANEL_W, n);
+        if (mutex != 0) nimo_os_unlock(mutex);
+        if (rc != 0) break;
+    }
+    nimo_free(rows);
+}
+
 static int frame_blank(const uint8_t *fb)
 {
     const uint32_t *w = (const uint32_t *)(const void *)fb;
@@ -75,6 +102,12 @@ static int lease_live(uint32_t until, uint32_t now)
 static int flush_rows(const uint8_t *fb, uint32_t top, uint32_t bottom)
 {
     nimo_ram *ram = NIMO_RAM;
+    if (panel_off()) {
+        if (!ram->dark) blank_panel();
+        ram->dark = 1;
+        keep_lit();
+        return 1;
+    }
     track_dark(fb);
     nimo_crumb_stage(ram->lane, NIMO_STAGE_PRESENT);
     void *mutex = nimo_display_mutex();
@@ -136,9 +169,11 @@ static void present(void *user, const mm_raster *raster, const mm_scene_dirty *d
     uint8_t lens = s->scene.lens;
     if (lens != 0 && lens != s->eye) {
         join_rows(&s->pend_top, &s->pend_bottom, top, bottom);
+        s->deferred = 1;
         NIMO_RAM->presents_deferred++;
         return;
     }
+    s->deferred = 0;
     join_rows(&s->pend_top, &s->pend_bottom, top, bottom);
     top = s->pend_top;
     bottom = s->pend_bottom;
@@ -329,7 +364,7 @@ static void pump(void *timer)
     nimo_crumb_start(NIMO_LANE_PUMP, NIMO_STAGE_TICK, tick, 0, 0, 0);
     keep_lit();
     check_pin(s);
-    if (s->pend_bottom > s->pend_top && NIMO_DISPLAY_ON) {
+    if (s->pend_bottom > s->pend_top && !s->deferred && NIMO_DISPLAY_ON) {
         uint32_t top = s->pend_top, bottom = s->pend_bottom;
         s->pend_top = s->pend_bottom = 0;
         if (flush_rows(s->shadow, top, bottom) != 0) join_rows(&s->pend_top, &s->pend_bottom, top, bottom);
@@ -538,6 +573,24 @@ void nimo_ui_canvas(void *arg)
         for (uint32_t i = 0; i < 4; i++) out[1 + i] = (uint8_t)(crc >> (8u * i));
     }
     reply(KEY_CANVAS, out, sizeof out);
+}
+
+void nimo_ui_eye_panel(void *arg)
+{
+    uint32_t off = NIMO_JOB_ARG(arg);
+    job_start(KEY_EYE_PANEL, NIMO_JOB_SEQ(arg), 0, 1);
+    nimo_ram *ram = NIMO_RAM;
+    int was_off = panel_off();
+    ram->eye_off = (uint8_t)off;
+    nimo_session *s = ram->session;
+    if (ram->owned && s != 0 && s->magic == NIMO_SESSION_MAGIC && was_off != panel_off()) {
+        s->deferred = 0;
+        s->pend_top = 0;
+        s->pend_bottom = NIMO_PANEL_H;
+        if (flush_rows(s->shadow, 0, NIMO_PANEL_H) == 0) s->pend_top = s->pend_bottom = 0;
+    }
+    uint8_t out[4] = { STATUS_OK, (uint8_t)off, NIMO_IS_LEFT ? 1u : 2u, NIMO_DISPLAY_ON };
+    reply(KEY_EYE_PANEL, out, sizeof out);
 }
 
 /* Touch messages while owned: [status][message id][stock length][first bytes

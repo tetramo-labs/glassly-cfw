@@ -126,7 +126,7 @@ typedef struct {
     volatile uint8_t light_posted; /* 0x244 1 while a light job is queued */
     uint8_t light_forced;         /* 0x245 1 once the lease powered a sensor the stock had off */
     uint8_t expiry_posted;
-    uint8_t reserved6;
+    uint8_t eye_off;
     uint32_t display_lease_until;
     uint16_t darks;
     uint16_t wakes;

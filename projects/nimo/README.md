@@ -21,6 +21,9 @@ GLASSLYCFW/12 adds built-in text in the stock font
 ([release record](docs/release-cfw12.md)); also offline only.
 GLASSLYCFW/13 adds ambient light readings from the left arm's sensor
 ([release record](docs/release-cfw13.md)); offline only as well.
+GLASSLYCFW/15 turns one eye's panel off on request for the Mono Display
+settings ([release record](docs/release-cfw15.md)); offline only, untested on
+hardware.
 
 ## Established (2026-11-08)
 

@@ -1040,6 +1040,40 @@ def test_dark_and_lease(build):
     check(any(rep[1] == 0x22 for rep in m.replies), "release reported to the phone")
 
 
+@test("v15: one eye's panel off blanks it and keeps every frame from it, back on wakes and redraws it")
+def test_eye_panel(build):
+    for left in (True, False):
+        m = Machine(build, left)
+        mine, other = (1, 2) if left else (2, 1)
+        dark = m.ram_block[0] + 0x7F
+        check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+        check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame")
+        flushes = len(m.flushes)
+        reply = m.command(0x2E, bytes([other]))[2]
+        check(reply == bytes([0, other, mine, 1]) and len(m.flushes) == flushes, f"other eye off: {reply.hex()}")
+        check(m.command(0x2E, b"\x00")[2] == bytes([0, 0, mine, 1]) and len(m.flushes) == flushes, "both on")
+        reply = m.command(0x2E, bytes([mine]))[2]
+        check(reply == bytes([0, mine, mine, 1]), f"this eye off: {reply.hex()}")
+        blanks = m.flushes[flushes:]
+        check(len(blanks) == 14 and all(f[:2] == (i * 20, 20) and not any(f[3]) for i, f in enumerate(blanks)),
+              "the panel is blanked in 20-row flushes")
+        check(m.u8(dark) == 1, "the off panel counts as dark")
+        m.uc.mem_write(LIT, b"\x01")
+        m.tick()
+        check(m.u8(LIT) == 0, "lit flag left clear for the stock auto-off")
+        flushes = len(m.flushes)
+        check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame while off")
+        m.hold(1)
+        check(len(m.flushes) == flushes and m.u8(LIT) == 0, "nothing reaches the off panel")
+        m.uc.mem_write(DISPLAY_ON, b"\x00")
+        check(m.command(0x2E, b"\x00")[2] == bytes([0, 0, mine, 1]), "back on")
+        check(m.wakes == 1 and m.u8(dark) == 0, "content woke the display")
+        check(len(m.flushes) == flushes + 1 and m.flushes[-1][:2] == (0, 280) and any(m.flushes[-1][3]),
+              "the whole canvas reached the panel again")
+        check(m.command(0x2E, b"\x03")[2] == b"\x01", "an eye past 2 is refused")
+        check(m.command(0x22)[2] == b"\0" and not m.allocations, "release")
+
+
 @test("hardware steps through the first mode-36 frame with the glasses' heap (the GLASSLYCFW/5 reset)")
 def test_steps_to_geometry(build):
     m = Machine(build, heap_free=HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
@@ -1212,7 +1246,7 @@ def main():
         print(json.dumps(got, indent=2))
         return
     tests = [test_plain, test_router_gate, test_flush_gate, test_kick_gate, test_input_gate, test_ancs_gates, test_v11_input_peer, test_v12_head_imu, test_v13_light, test_text, test_left, test_right,
-             test_dark_and_lease, test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
+             test_dark_and_lease, test_eye_panel, test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

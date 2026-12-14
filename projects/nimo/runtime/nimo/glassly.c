@@ -120,7 +120,7 @@ static uint32_t identity(uint8_t *out)
     n = append(out, n, "\",\"canvas\":{\"width\":540,\"height\":280,\"stride\":270,\"format\":\"gray4\"},"
                        "\"eyes\":[\"left\",\"right\"],\"scene\":{\"modes\":[3,6,8,9,15,19,20,36,37,38,39,40,41],"
                        "\"store\":65536,\"objects\":128,\"assets\":128,\"show_eye_bits\":true,"
-                       "\"eye_objects\":true,\"text\":true},"
+                       "\"eye_objects\":true,\"text\":true,\"eye_panel\":true},"
                        "\"max_message\":");
     n = append_u32(out, n, NIMO_MAX_PAYLOAD);
     n = append(out, n, ",\"owned\":");
@@ -309,6 +309,15 @@ int glassly_command(uint32_t cmd, uint32_t key, const uint8_t *payload, uint32_t
         break;
     case KEY_LIGHT_CONTROL:
         n = glassly_light_control(payload, len, reply);
+        break;
+    case KEY_EYE_PANEL:
+        if (len != 1 || payload[0] > 2u) {
+            reply[n++] = STATUS_INVALID;
+            break;
+        }
+        status = post(nimo_ui_eye_panel, payload[0], seq);
+        if (status == STATUS_OK) goto posted;
+        reply[n++] = (uint8_t)status;
         break;
     case KEY_BRIGHTNESS:
         if (len != 1 || (payload[0] > 32u && payload[0] != 255u)) {

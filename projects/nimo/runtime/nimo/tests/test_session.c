@@ -276,6 +276,9 @@ static void test_show_eye(int left)
     unsigned flushes = host.flush_count, deferred = NIMO_RAM->presents_deferred;
     show(two, 1, other);
     assert(host.flush_count == flushes && NIMO_RAM->presents_deferred == deferred + 1);
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(host.flush_count == flushes);
     assert(pixel(host.panel, 12, 6) == 9 && pixel(host.panel, 12, 52) == 0);
     show(one, 1, mine);
     expect_rows(flushes, 5, 60);
@@ -1210,6 +1213,96 @@ static void test_v14_dark_and_lease(void)
     printf("v14: dark canvas lets the stock auto-off run, the gate keeps it dark, content wakes the display, the lease is renewed and expires\n");
 }
 
+static int panel_black(void)
+{
+    for (unsigned i = 0; i < NIMO_FRAME_BYTES; i++)
+        if (host.panel[i] != 0) return 0;
+    return 1;
+}
+
+static host_reply *eye_panel(uint8_t off)
+{
+    host_reply *r = command(KEY_EYE_PANEL, &off, 1);
+    assert(r->key == KEY_EYE_PANEL && r->len == 4 && r->data[0] == STATUS_OK && r->data[1] == off);
+    assert(r->data[2] == (NIMO_IS_LEFT ? 1 : 2) && NIMO_RAM->eye_off == off);
+    return r;
+}
+
+static void test_v15_eye_panel(int left)
+{
+    host_reset(left);
+    request_id = 0;
+    acquire();
+    reset_scene();
+    put_rect(1, 10, 5, 20, 5, 9);
+    uint32_t one[1] = { 1 }, both[2] = { 1, 2 };
+    show(one, 1, 0);
+    assert(panel_matches_shadow() && NIMO_RAM->dark == 0);
+    uint8_t mine = left ? 1 : 2, other = left ? 2 : 1;
+
+    unsigned flushes = host.flush_count;
+    eye_panel(other);
+    assert(host.flush_count == flushes && panel_matches_shadow());
+    put_rect(2, 10, 50, 20, 10, 12);
+    show(both, 2, 0);
+    assert(host.flush_count > flushes && panel_matches_shadow() && pixel(host.panel, 12, 52) == 12);
+
+    flushes = host.flush_count;
+    unsigned errors = NIMO_RAM->flush_errors, allocations = host.allocations;
+    eye_panel(mine);
+    assert(host.flush_count == flushes + NIMO_PANEL_H / 20u);
+    for (unsigned i = 0; i < NIMO_PANEL_H / 20u; i++) expect_flush(flushes + i, i * 20u, 20u);
+    assert(panel_black() && NIMO_RAM->dark == 1 && host.allocations == allocations && host.lock_depth == 0);
+    nimo_host_lit = 1;
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(nimo_host_lit == 0);
+
+    flushes = host.flush_count;
+    put_rect(3, 200, 100, 4, 4, 3);
+    uint32_t three[3] = { 1, 2, 3 };
+    show(three, 3, 0);
+    uint8_t lens = left ? 0x10 : 0x20;
+    show(both, 2, lens);
+    host.now += NIMO_PUMP_MS;
+    host_timer_tick();
+    assert(host.flush_count == flushes && panel_black() && NIMO_RAM->flush_errors == errors && nimo_host_lit == 0);
+
+    nimo_host_display_on = 0;
+    eye_panel(0);
+    assert(host.wakes == 1 && nimo_host_display_on == 1 && NIMO_RAM->dark == 0 && nimo_host_lit == 1);
+    expect_flush(flushes, 0, NIMO_PANEL_H);
+    assert(panel_matches_shadow() && pixel(host.panel, 12, 52) == 12 && pixel(host.panel, 201, 101) == 0);
+
+    host_reply *r = command(KEY_EYE_PANEL, (const uint8_t *)"\x03", 1);
+    assert(r->len == 1 && r->data[0] == STATUS_INVALID && NIMO_RAM->eye_off == 0);
+    r = command(KEY_EYE_PANEL, 0, 0);
+    assert(r->len == 1 && r->data[0] == STATUS_INVALID);
+
+    eye_panel(mine);
+    assert(panel_black());
+    release();
+    assert(NIMO_RAM->eye_off == mine && NIMO_RAM->dark == 0);
+    memset(host.panel, 0x55, sizeof host.panel);
+    flushes = host.flush_count;
+    r = command(KEY_ACQUIRE, 0, 0);
+    assert(r->len == 4 && r->data[0] == STATUS_OK && r->data[1] == 1 && NIMO_RAM->owned && session());
+    assert(host.flush_count == flushes + NIMO_PANEL_H / 20u && panel_black() && NIMO_RAM->dark == 1);
+    assert(NIMO_RAM->flush_errors == errors);
+    release();
+
+    eye_panel(other);
+    acquire();
+    reset_scene();
+    put_rect(1, 10, 5, 20, 5, 9);
+    show(one, 1, 0);
+    assert(panel_matches_shadow() && pixel(host.panel, 12, 6) == 9);
+    eye_panel(0);
+    release();
+    printf("v15 (%s arm): eye panel off blanks and holds this panel, content waits, back on wakes and redraws, other-eye SHOW not flushed by the pump\n",
+           left ? "left" : "right");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--scenes")) {
@@ -1238,6 +1331,8 @@ int main(int argc, char **argv)
     test_v13_light();
     test_builtin_text();
     test_v14_dark_and_lease();
+    test_v15_eye_panel(1);
+    test_v15_eye_panel(0);
     printf("PASS: NIMO session host tests\n");
     return 0;
 }

@@ -117,7 +117,7 @@ reply once the work is done; a busy refusal is answered at once.
 
 | Key | Request | Reply |
 |---|---|---|
-| 0x01 | — | identity JSON: `version`, `revision`, `platform`, `base`, `arm` (master/slave), `eye` (left/right), `canvas` `{width 540, height 280, stride 270, format gray4}`, `eyes`, `scene` `{modes, store 65536, objects 128, assets 128, show_eye_bits, eye_objects, text}` (`text` true and mode 15 listed from revision 12), `max_message` 12284, `owned` |
+| 0x01 | — | identity JSON: `version`, `revision`, `platform`, `base`, `arm` (master/slave), `eye` (left/right), `canvas` `{width 540, height 280, stride 270, format gray4}`, `eyes`, `scene` `{modes, store 65536, objects 128, assets 128, show_eye_bits, eye_objects, text, eye_panel}` (`text` true and mode 15 listed from revision 12, `eye_panel` from revision 15), `max_message` 12284, `owned` |
 | 0x02 | bytes (≤ 499) | the same bytes |
 | 0x03 | bytes (≤ 12,284) | `[0][len u32 LE][crc32 u32 LE]` of the payload (zlib CRC-32), to verify multi-packet transfers |
 | 0x04 | — | status JSON: `owned`, `session`, `boot` and `last_crash` (breadcrumbs, below), `heap_free`, `heap_largest`, `display_on`, `panel_brightness` (stock level), `brightness` (last 0x23 level, 255 none), counters `gate_skips` (stock panel writes and frame kicks held off), `repins`, `inputs` (touch messages the input gate handed over), `presents`, `deferred`, `flush_errors`, `scenes`, `rejected`, `settled`, `busy`, `alloc_failures`, `pump_ticks`, `commands`; at most 551 bytes with the status byte (reply buffer 560; `present_rows` left the JSON in revision 8 to make room) |
@@ -136,6 +136,7 @@ reply once the work is done; a busy refusal is answered at once.
 | 0x2B | — (notification) | while the IMU lease is live, every accelerometer FIFO drain: `[0][batch u16][overruns][count][ms tick u32][count × (x, y, z int16 LE)]`, oldest first, 8196 counts per g, about 26 samples a second, right arm only |
 | 0x2C | `[1][interval ms u16 LE]` \| `[0]` | light lease (GLASSLYCFW/13): 1 arms or renews 90 s with a reading every `interval` (held to 200..5000 ms), 0 drops it. `[0][leased][1 when the answering arm has the sensor][interval u16][readings u16][failures u16]` |
 | 0x2D | — (notification) | while the light lease is live, every reading: `[0][sample u16][flags][lux u16][ms tick u32][panel level]`. Flags: 1 the lease powered the sensor (the stock had it off), 2 the stock auto-brightness has it on. Sampled on the left arm, sent by the master |
+| 0x2E | `[eye off: 0 none, 1 left, 2 right]` | *UI* eye panel (GLASSLYCFW/15): `[status][eye off][this arm 1 left / 2 right][display on]`. Both arms keep the setting until the next 0x2E or a reboot, across releases. The arm whose eye is off blanks its panel and sends it nothing more while owned; when it comes back on it sends its whole canvas (waking the display for content). Revision 15 and later |
 | other | — | status 5 |
 
 Scene modes (the MemoMind 0x7d channel's raw messages, minus diagnostics and
@@ -669,3 +670,38 @@ RAM additions: `dark` 0x7f (was reserved), `expiry_posted` 0x246,
 `display_lease_until` 0x248, `darks` 0x24c (times the canvas went black),
 `wakes` 0x24e (stock wakes called), total 0x250. One new stock call
 (`0x04269de2`); no new hook.
+
+## Revision 15: one eye's panel off
+
+For wearers who cannot fuse the two images, the phone can show content on one
+eye only. Key 0x2E `[eye off]` (0 none, 1 left, 2 right) is posted to the UI
+task on both arms and stored in the RAM block (`eye_off`, 0x247, was
+reserved; zero after every boot means both on). The identity advertises it as
+`scene.eye_panel`.
+
+On the arm whose eye is off, every flush (`flush_rows`: presents, the pump's
+pending rows, the acquire's whole canvas, repins and the test pattern) is held
+before the panel is touched: the rows stay pending, and the arm counts as
+`dark`, so the pump, the present and the flush gate leave the lit flag clear and
+the stock auto-off switches that display off after its few black ticks, as
+revision 14 does for a black canvas. The first held flush while the arm is not
+yet dark blanks the panel: 14 flushes of 20 rows from a 5,400-byte zeroed heap
+buffer, under the display mutex like every other flush, so a later stock wake
+(head-up) shows black. Without the heap to spare (32 KB headroom) the blank is
+skipped and counted in `alloc_failures`; the auto-off still runs. When the eye
+comes back on the job sends the whole canvas through the normal flush, which
+calls `DISP_WAKE` first when the display is off and there is content.
+
+The other arm, touch, head events, the IMU and light leases, notifications and
+the brightness keep running unchanged: only this arm's runtime flushes are held.
+Stock frames after a release are not gated, so the phone keeps the lease while
+one eye is off.
+
+Revision 15 also fixes the per-eye SHOW of revision 14. Revision 14's pump
+flushes every pending row on the next tick, including rows a SHOW for the other
+eye left pending, so the other eye's content reached this panel 10 ms later.
+The session now marks rows deferred for the other eye (`deferred`), and the
+pump leaves them for the next present for this eye.
+
+RAM additions: `eye_off` 0x247; the session gains `deferred`. No new stock call
+and no new hook.

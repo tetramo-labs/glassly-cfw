@@ -15,7 +15,7 @@
 /* Command, panel and input handlers are built for size; the per-frame
  * paths (composition, rasterizers, text, push, tweens) stay at -Os. */
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 57u
+#define CFW_PROTOCOL 58u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -629,6 +629,7 @@ CFW_COLD static void cfw_info(void)
 }
 
 static void cfw_panel_up(uint8_t *panel, int now);
+static void cfw_panel_hold(int hold);
 
 /* [mode]: 1 resumes the panel through the stock system-resume path, 0 suspends
  * it; 2 calls the panel context's own on callback (bypassing the stock
@@ -661,6 +662,8 @@ CFW_COLD static void cfw_panel_cmd(const uint8_t *p, uint32_t n)
     } else if (p[0] == 7) {
         FW_JBD_PANEL_RESUME(state + FW_PANEL_OFFSET);
         *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) = 1;
+    } else if (p[0] == 8 || p[0] == 9) {
+        cfw_panel_hold(p[0] == 8);
     } else {
         cfw_reply(CFW_PANEL, CFW_BAD_COMMAND, 0, 0);
         return;
@@ -2774,6 +2777,7 @@ typedef struct {
     uint8_t  off_ticks;     /* consecutive 200 ms passes that said taken off */
     uint8_t  idle_ticks;    /* consecutive 200 ms passes with a blank canvas or no phone */
     uint8_t  blanked;       /* the panel is off for that, not for the wearer */
+    uint8_t  held;
 } cfw_input;
 #define CFW_PUSH_TICKS 6u       /* pushes again 600 ms and 1.2 s after power-up */
 /* Taken off needs 20 s of unbroken passes before the panel goes off: the
@@ -2923,6 +2927,7 @@ CFW_COLD static void cfw_panel_up(uint8_t *panel, int now)
 CFW_COLD static void cfw_auto_panel(cfw_input *in, int on)
 {
     uint8_t *panel = cfw_panel();
+    on = on && !in->held;
     int powered = *(int *)(panel + FW_PANEL_POWERED) != 0;
     if (on && !powered) {
         /* Resume callback first (what the stock silent-mode exit uses); it
@@ -3087,6 +3092,10 @@ CFW_COLD static void cfw_panel_for_mode(cfw_input *in, uint32_t mode, int tick)
         in->off_ticks = 0;
         return;
     }
+    if (in->held) {
+        cfw_auto_panel(in, 0);
+        return;
+    }
     int off = mode == 4;
     if (mode == 2 || mode == 3) {
         /* Stock says worn, but its dead band is wide (fw_abi.h): classify
@@ -3113,6 +3122,16 @@ CFW_COLD static void cfw_panel_for_mode(cfw_input *in, uint32_t mode, int tick)
     } else if (tick && ++in->off_ticks >= CFW_OFF_TICKS) {
         in->off_ticks = CFW_OFF_TICKS;
         in->blanked = 0;
+        cfw_auto_panel(in, 0);
+    }
+}
+
+CFW_COLD static void cfw_panel_hold(int hold)
+{
+    cfw_input *in = cfw_input_state();
+    in->held = (uint8_t)hold;
+    in->blanked = 1;
+    if (hold) {
         cfw_auto_panel(in, 0);
     }
 }

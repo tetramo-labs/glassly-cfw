@@ -1372,3 +1372,23 @@ left. Offline only at the time of writing.
   nothing, so it could not tell apps the temples were usable. Bit 1 still
   decides whether the stock handler sees the gesture.
 - Blob 24,668 bytes, 188 left. Offline verified only; not flashed on glasses.
+
+### G1CFW/58: one temple dark for mono display (2026-12-14)
+
+- **Panel hold.** PANEL modes 8 and 9 hold one temple's panel off and
+  release it, for users who cannot fuse two images: Glassly shows the scene
+  on one eye only, optionally alternating every few minutes. A held panel
+  stays off through the wear switch, the `worn` event and the checker passes.
+  INPUT_CONTROL bit 4, which silent mode uses, would also stop forcing the
+  wear-detection setting on and let the stock system suspend through (mode 0
+  with it set rebooted a temple once), which is not acceptable for hours on
+  one side; the hold keeps both as they are, so touch, wear and microphone on
+  the dark temple are unchanged.
+- The input state gains one byte in its former padding; the layout of the
+  other fields is unchanged.
+- Compiled locally with Apple clang 21 the blob grows by 84 bytes, which
+  leaves about 104 in the dashboard carve. The profile is not regenerated
+  (no stock ZIP or development key on the machine that made the change), so
+  `test_port163` fails its two profile pins until `gen_profile.py --protocol
+  58` is run. Host test only; not built into an image and not flashed on
+  glasses.

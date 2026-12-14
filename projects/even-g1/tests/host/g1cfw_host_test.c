@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/57", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/58", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     /* Short and unknown commands are answered, never dispatched. */
     const uint8_t only_sid[] = { 0xF0 };
@@ -585,7 +585,7 @@ int main(int argc, char **argv)
     CHECK(send_packet(panel_force_on, sizeof panel_force_on) == 0 && last_reply[2] == CFW_OK && last_reply[3] == 0 && last_reply[4] == 1 && panel_cb_calls == 2);
     CHECK(margin_rows == 960);
     CHECK(send_packet(flush, sizeof flush) == 0 && last_reply[2] == CFW_OK);
-    uint8_t panel_bad[] = { 0xF0, 0x05, 0x09 };
+    uint8_t panel_bad[] = { 0xF0, 0x05, 0x0A };
     CHECK(send_packet(panel_bad, sizeof panel_bad) == 0 && last_reply[2] == CFW_BAD_COMMAND);
     CHECK(send_packet(panel_bad, 2) == 0 && last_reply[2] == CFW_BAD_LENGTH);
 
@@ -1615,6 +1615,35 @@ int main(int argc, char **argv)
     cfw_stock_event(0x0b, 0, 0);            /* case closed: off at once */
     CHECK(panel_cb_calls == 13 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 0);
     cfw_work_mode(3);
+    CHECK(panel_cb_calls == 14 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 1);
+
+    uint8_t panel_hold[] = { 0xF0, 0x05, 0x08 };
+    uint8_t panel_release[] = { 0xF0, 0x05, 0x09 };
+    host_wear_word = 66;
+    CHECK(send_packet(panel_hold, sizeof panel_hold) == 0 && last_reply[2] == CFW_OK && last_reply_len == 5 && last_reply[4] == 0);
+    CHECK(panel_cb_calls == 15 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 0);
+    cfw_stock_event(6, 0, 0);
+    cfw_work_mode(3);
+    state[FW_STATE_WORK_MODE] = 3;
+    state[FW_STATE_WEAR_DETECT] = 0;
+    cfw_work_mode_tick();
+    CHECK(panel_cb_calls == 15 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 0);
+    CHECK(state[FW_STATE_WEAR_DETECT] == 1 && cfw_suspend_gate(state) == 1);
+    *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) = 1;
+    host_wear_word = 55;
+    cfw_work_mode_tick();
+    CHECK(panel_cb_calls == 16 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 0);
+    CHECK(send_packet(panel_release, sizeof panel_release) == 0 && last_reply[2] == CFW_OK && last_reply[4] == 0);
+    CHECK(panel_cb_calls == 16);
+    cfw_work_mode_tick();
+    CHECK(panel_cb_calls == 17 && *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 1);
+    CHECK(send_packet(panel_hold, sizeof panel_hold) == 0 && last_reply[4] == 0);
+    CHECK(send_packet(in_manual, sizeof in_manual) == 0 && last_reply[2] == CFW_OK);
+    CHECK(send_packet(panel_force_on, sizeof panel_force_on) == 0 && last_reply[4] == 1);
+    cfw_work_mode_tick();
+    CHECK(*(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 1);
+    CHECK(send_packet(in_release, sizeof in_release) == 0 && last_reply[2] == CFW_OK);
+    CHECK(send_packet(panel_release, sizeof panel_release) == 0 && last_reply[4] == 1);
     host_wear_word = 0;
     host_frame[7] = 0;
     *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) = 1;

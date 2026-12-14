@@ -110,7 +110,18 @@ power down) and 5 its `resume` callback (`panel_resume`: panel init plus
 brightness; it refuses when bit 8 of the halfword at panel+0x4fc is clear),
 `mode` 6 and 7 call the driver's suspend and resume directly (SPI deep
 power down; `panel_init` plus brightness, rail untouched) and clear or set
-the powered flag, for experiments. Reply body:
+the powered flag, for experiments. `mode` 8 (G1CFW/58) switches the panel
+off (suspend callback, off callback when that leaves it powered) and holds
+it off: the wear switch, the `worn` event and the 200 ms checker passes keep
+a held panel off, even when something else powered it. Unlike INPUT_CONTROL
+bit 4 the CFW keeps the wear-detection setting on and the stock suspend
+refused, so touch, wear and microphone go on as before on that temple. `mode`
+9 releases the hold; the next checker pass brings the panel back for a worn
+temple (also in the wear dead band), and with bit 5 a blank canvas stays dark
+until content arrives. The hold is per temple, lives in RAM until reboot, and
+is set aside while bit 4 is set; modes 1 to 7 still act directly. Glassly
+uses 8 and 9 for mono display: one temple dark, the other showing the scene.
+Before /58 both are `bad-command`. Reply body:
 `[power_state][powered]`, where `power_state` is the stock byte (0 running,
 1 suspended, 2 suspending, 3 resuming) and `powered` is the panel context
 flag that FLUSH checks. While the glasses are docked the stock firmware

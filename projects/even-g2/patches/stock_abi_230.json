@@ -103,6 +103,12 @@
    "0x20073e64": 1,
    "0x200769b4": 1
   },
+  "lens_panel.c": {
+   "0x0047acf1": 1,
+   "0x0047aef5": 1,
+   "0x0047af21": 1,
+   "0x0047ef05": 1
+  },
   "malloc.h": {
    "0x0045855f": 1,
    "0x004585a3": 1,
@@ -580,6 +586,11 @@
     },
     {
      "file": "stabilize.c",
+     "address": "0x0047ef05",
+     "count": 1
+    },
+    {
+     "file": "lens_panel.c",
      "address": "0x0047ef05",
      "count": 1
     }
@@ -3928,6 +3939,45 @@
     }
    ],
    "review": "Revision 57, located in 2.3.0.24 only. Gyro enable byte the row loader stores at 4b6c98 from row byte 0 bit 1; DRV_IMUSetSensorParameters tests it at 4b7038"
+  },
+  {
+   "old": "0x0047acf0",
+   "new": "0x0047acf0",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "lens_panel.c",
+     "address": "0x0047acf1",
+     "count": 1
+    }
+   ],
+   "review": "Revision 63, located in 2.3.0.24 only. Async_GraphicsDev_Init_Force (displaydrv_manager.c): returns 0 when the manager state at 0x20077818 is already 1 or the display thread is not running (0x44518e), otherwise posts display manager messages 0 (uled power up), 1 (uled init, timer start, state 1) and 3 (refresh) with the force word set, 1000 ms queue timeout; the wear handler calls it at 4ade72 and 4adf04"
+  },
+  {
+   "old": "0x0047af20",
+   "new": "0x0047af20",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "lens_panel.c",
+     "address": "0x0047af21",
+     "count": 1
+    }
+   ],
+   "review": "Revision 63, located in 2.3.0.24 only. Async_GraphicsDev_Deinit_Force (displaydrv_manager.c): returns 0 when the manager state at 0x20077818 is 0, otherwise posts messages 2 (uled_clearScreen) and 5 (timer stop, uled_driver_power_down, state 0) with the force word set, 1000 ms queue timeout; the wear handler calls it at 4adef0"
+  },
+  {
+   "old": "0x0047aef4",
+   "new": "0x0047aef4",
+   "method": "manual review",
+   "uses": [
+    {
+     "file": "lens_panel.c",
+     "address": "0x0047aef5",
+     "count": 1
+    }
+   ],
+   "review": "Revision 63, located in 2.3.0.24 only. Display manager state getter: ldr r0, =0x20077818; ldr r0, [r0]; bx lr. Disp_Mgr_ThreadHandler (47a744) sets the word to 1 after message 1 and to 0 after message 5, and refreshes (message 3) only while it is 1; the copy and the display gate give before that check run either way"
   }
  ],
  "guards": [
@@ -4770,6 +4820,41 @@
    "address": "0x004b780c",
    "bytes": "18550020",
    "label": "stabilizer: gyro enable flag literal 0x20005518"
+  },
+  {
+   "address": "0x0047acf0",
+   "bytes": "18b58bb0dff8940300680028",
+   "label": "lens panel: Init_Force prologue and manager state check"
+  },
+  {
+   "address": "0x0047ade6",
+   "bytes": "01200a9000200290a04c4ff47a73002202a9e068c8f74dfa",
+   "label": "lens panel: Init_Force posts message 0 with the force word"
+  },
+  {
+   "address": "0x0047af20",
+   "bytes": "18b58bb05948006800281ed1",
+   "label": "lens panel: Deinit_Force prologue and manager state check"
+  },
+  {
+   "address": "0x0047afb0",
+   "bytes": "01200a9002200290",
+   "label": "lens panel: Deinit_Force posts message 2 with the force word"
+  },
+  {
+   "address": "0x0047b00c",
+   "bytes": "052002904ff47a73002202a9e068c8f7",
+   "label": "lens panel: Deinit_Force posts message 5"
+  },
+  {
+   "address": "0x0047aef4",
+   "bytes": "654800687047",
+   "label": "lens panel: display manager state getter"
+  },
+  {
+   "address": "0x0047b08c",
+   "bytes": "18780720",
+   "label": "lens panel: display manager state literal 0x20077818"
   }
  ],
  "patch_sites": [
@@ -5223,5 +5308,10 @@
   "evidence": "docs/stabilization.md",
   "scope": "One reviewed 4-byte bl hook in the gyro branch of DRV_IMUDataParserCallback; dormant until a field-134 CONFIGURE under a framebuffer lease; changes two RAM work mode rows while running and restores them; no boot or capacity changes",
   "date": "2026-12-02"
+ },
+ "lens_panel_review": {
+  "evidence": "README.md (revision 63)",
+  "scope": "No patch site. Calls the stock display manager's forced deinit and init, the pair the wear handler uses, only after a field-136 SET; the display copy hook paints nothing on a dark lens; a 90 s lease and a lapse turn the panel back on; no boot or capacity changes",
+  "date": "2026-12-14"
  }
 }

@@ -538,6 +538,55 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### One lens panel off (revision 63)
+
+Revision 63 (`GLASSLYCFW/63`) can turn one lens's panel off while that lens
+keeps running everything else: BLE, touch, the IMU and the stabilizer, the
+microphones, wear detection, the frame bridge, the keyboard bridge and the
+ANCS relay. The Glassly App uses it for its Mono Display settings, which show
+content on one eye only for wearers who cannot fuse two images, and can swap
+the eye every few minutes.
+
+ * Settings field 136 (`['L','P',1,op,...]`), sent on sid 0x09 to both
+   lenses. Op 1 SET is followed by one mask byte: bit 0 turns the left panel
+   off, bit 1 the right. Each lens reads only its own bit. A mask with both
+   bits is ignored, so one panel always stays on. Op 2 QUERY.
+ * A mask that turns a lens off holds a 90 s lease, renewed by every SET. A
+   SET without that lens's bit, or a lapse, turns it back on, so a phone that
+   goes away cannot leave a panel off. Mode 11 cleanup and the framebuffer
+   lease do not end it: stock screens such as the dashboard also stay on one
+   eye.
+ * Field 137 answers SET and QUERY: `['L','P',1,flags,lens,mask,panel,downs,ups]`
+   with flags bit 0 off, bit 1 lease live, bit 2 this code powered the panel
+   down, bit 3 the panel buffer has been cleared, bit 4 check timer armed;
+   lens 1 right, 2 left; panel is the stock display manager's state (1 on);
+   downs and ups count the power-downs and power-ups this code asked for. As
+   with field 135 only the right lens's notify reaches the phone.
+ * While a lens is off, `display_copy_hook` copies nothing to its panel: it
+   consumes a pending CFW frame (the scene still renders into the shadow), skips
+   the stock compositor copy, and clears the panel buffer once. The lens then
+   calls the stock display manager's `Async_GraphicsDev_Deinit_Force`
+   (0x47af20), the call the stock wear handler makes when the glasses come off
+   the head: it clears the panel and powers the JBD4010 down, and the display
+   manager drops refreshes until it is powered up again. A one-second timer on
+   the RTOS timer task checks the lease and, when stock code has powered the
+   panel back up (wear, a stock app start), powers it down again, at most every
+   two seconds. Turning the lens back on calls `Async_GraphicsDev_Init_Force`
+   (0x47acf0) when this code powered the panel down and it is still down, and
+   the next present copies and refreshes the whole panel.
+ * The right lens measures the gyro for both lenses. While the right panel is
+   off its stabilizer no longer counts an empty panel as idle, so it keeps
+   sending offsets to the left lens. Off the head it still hands the IMU back.
+
+No patch site changes; the two stock functions and the manager state getter
+(0x47aef4) are new reviewed dependencies in `patches/stock_abi_230.json`.
+Host tests: `patches/host/lens_panel_host_test.c` (control parsing, the dark
+copy, power-down and power-up, the re-assert after a stock power-up, lease
+lapse, the full-panel present afterwards) and
+`test_dark_right_lens_keeps_driving_the_left` in the stabilizer suite. The
+image is 2 KB under the MRAM ceiling. What the power-down saves has not been
+measured, and revision 63 has not been tested on hardware.
+
 ### Keyboard bridge timer rests when nothing is queued (revision 62)
 
 From revision 39 the right lens ran the keyboard bridge's timer every 20 ms for

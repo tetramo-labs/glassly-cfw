@@ -96,6 +96,8 @@ void volume_gate_apply_control(const uint8_t *data, uint32_t len);
 unsigned volume_gate_append_status(unsigned char *buf, unsigned len, unsigned capacity);
 #define STABILIZER_CONTROL_FIELD 134u
 void stabilizer_apply_control(const uint8_t *data, uint32_t len);
+#define LENS_PANEL_CONTROL_FIELD 136u
+void lens_panel_apply_control(const uint8_t *data, uint32_t len);
 typedef void (*display_start_fn)(unsigned app_id, void *arg, unsigned arg_len, void *cb);
 
 #define FW_SEND 0x0047ef05 /* FUN_0047d808 | thumb bit */
@@ -424,6 +426,8 @@ static void faceclaw_scan_settings_control(const uint8_t *buf, uint32_t len) {
                 volume_gate_apply_control(p, item_len);
             else if (field == STABILIZER_CONTROL_FIELD)
                 stabilizer_apply_control(p, item_len);
+            else if (field == LENS_PANEL_CONTROL_FIELD)
+                lens_panel_apply_control(p, item_len);
             p += item_len;
         } else if (wire == 5) {
             if ((uint32_t)(end - p) < 4) return;
@@ -659,7 +663,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/62";
+        static const char caps[] = "GLASSLYCFW/63";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

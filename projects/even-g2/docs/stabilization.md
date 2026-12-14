@@ -108,6 +108,11 @@ learned bias and waits 8 samples instead of 64 when the filter has run before.
 Only a full-frame present can find the panel empty, so content cleared by a
 partial update keeps the IMU on, as before.
 
+From revision 63 the right lens's panel can be turned off (settings field 136,
+see the README). While it is off, an empty panel on the right lens does not
+count as idle, because the left lens may be showing content that needs the
+offsets. Off the head still does.
+
 The right lens does the measuring. A one-shot timer on the RTOS timer task
 runs every frame period, and from revision 58 also 1 ms after each batch of
 gyro samples, so an offset no longer waits up to a frame period for the next

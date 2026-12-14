@@ -71,6 +71,16 @@ typedef struct {
     uint8_t  notify_buf[72];
 } cfw_stabilizer;
 
+typedef struct {
+    uint32_t timer;
+    uint32_t lease_deadline;
+    uint32_t down_tick;
+    volatile uint8_t dark;
+    volatile uint8_t full;
+    uint8_t  mask, blank, powered_down, ticking, downs, ups;
+    uint8_t  notify_buf[16];
+} cfw_lens_panel;
+
 /* One aligned word publishes a consistent size/CRC pair across the BLE and
  * display tasks. The firmware target is little-endian. */
 typedef union {
@@ -348,6 +358,7 @@ typedef struct {
     uint8_t  dwt_owned;                     /* we enabled the cycle counter */
     uint8_t  dwt_prior;                     /* bit 0 CYCCNTENA, bit 1 TRCENA before we did */
     cfw_stabilizer stab;
+    cfw_lens_panel lens;
 } customCfwContext;
 
 

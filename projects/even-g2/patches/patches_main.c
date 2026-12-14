@@ -38,6 +38,7 @@
 #include "ble_link.c"
 #include "settings_ext.c"
 #include "stabilize.c"
+#include "lens_panel.c"
 #include "keyboard.c"
 #include "mic_control.c"
 #include "volume_gate.c"

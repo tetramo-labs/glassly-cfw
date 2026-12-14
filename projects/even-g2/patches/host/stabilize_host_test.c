@@ -870,6 +870,30 @@ static void test_blank_panel_and_off_head_hand_the_imu_back(void) {
     assert(g_timer_starts == starts);
 }
 
+static void test_dark_right_lens_keeps_driving_the_left(void) {
+    fresh();
+    cfw_stabilizer *st = &g_ctx.stab;
+    configure(STAB_FLAG_ENABLED, 28 * 16, 0, 2);
+    g_ctx.lens.dark = 1;
+    present_rows(0, PANEL_H);
+    assert(idle_status() == 0);
+    stab_tick(&g_ctx);
+    assert(st->imu_on && g_compass_starts == 1);
+    feed(0, 0, 0, STAB_WARMUP_SAMPLES, 10);
+    feed(DPS(20), 0, 0, 10, 10);
+    int sends = g_bridge_sends;
+    stab_tick(&g_ctx);
+    assert(g_bridge_sends == sends + 1 && st->want_dx == 56);
+
+    g_ctx.lens.dark = 0;
+    stab_tick(&g_ctx);
+    assert(!st->imu_on && idle_status() == 1);
+
+    g_side = 2;
+    g_ctx.lens.dark = 1;
+    assert(idle_status() == 1);
+}
+
 int main(void) {
     test_core_integrates_degrees_to_pixels();
     test_core_travel_limit_and_recenter();
@@ -891,6 +915,7 @@ int main(void) {
     test_lease_loss_and_cleanup_stop_everything();
     test_left_lens_follows_the_bridge();
     test_blank_panel_and_off_head_hand_the_imu_back();
+    test_dark_right_lens_keeps_driving_the_left();
     printf("PASS: stabilizer filter, shifted copy, dirty rows, IMU ownership, lease loss, the lens bridge and idle hand-back\n");
     return 0;
 }

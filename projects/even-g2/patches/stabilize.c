@@ -49,8 +49,9 @@ static int stab_lease_live(const customCfwContext *ctx) {
 
 static uint8_t stab_idle(const customCfwContext *ctx) {
     uint8_t why = 0u;
-    if (ctx->stab.ext_top >= ctx->stab.ext_bot) why |= STAB_IDLE_BLANK;
-    if (FW_SIDE() == 1u && STAB_FW_WEAR_STATUS() == STAB_WEAR_OFF) why |= STAB_IDLE_OFF_HEAD;
+    uint32_t side = FW_SIDE();
+    if (ctx->stab.ext_top >= ctx->stab.ext_bot && !(side == 1u && ctx->lens.dark)) why |= STAB_IDLE_BLANK;
+    if (side == 1u && STAB_FW_WEAR_STATUS() == STAB_WEAR_OFF) why |= STAB_IDLE_OFF_HEAD;
     return why;
 }
 

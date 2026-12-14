@@ -7,6 +7,7 @@
 #include "shapes.h"
 #include "scene.h"
 #include "stabilize.h"
+#include "lens_panel.h"
 
 static int image_worker(const uint8_t *src, uint32_t srclen, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len);
 
@@ -832,6 +833,7 @@ static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectli
 __attribute__((noinline)) static void cfw_present_rows(customCfwContext *ctx, const uint8_t *buf,
                                                        uint16_t ftop, uint16_t fbot, cfw_rectlist *rl) {
     cfw_stab_job(ctx, &ftop, &fbot);
+    cfw_lens_rows(ctx, &ftop, &fbot);
     /* The debug overlay (cfw_draw_flags) paints the top ~12 rows every frame; when it is on,
      * always include them so it is not left stale by a tight dirty rect. */
     if (!ctx->diag_hide && ftop > 50u) ftop = 0u;
@@ -977,6 +979,10 @@ static void copy_panel_rows(uint8_t *fb, const uint8_t *shadow, uint32_t top, ui
  * presentation restore the transparent stock pass-through. */
 void display_copy_hook(void) {
     customCfwContext *ctx = peekCustomCfwContext();
+    if (ctx != 0 && ctx->lens.dark) {
+        cfw_lens_dark_copy(ctx);
+        return;
+    }
     if (ctx == 0 || !ctx->direct_pending || ctx->direct_shadow == 0) {
         /* The display task owns the gate here, so a cache lost with the lease
          * can be released without racing a handler or an animation frame. */

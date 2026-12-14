@@ -60,7 +60,7 @@ Besfd-registered shell commands (usage strings only; registration table not loca
 - A NuttShell script stops at the first failing command unless it starts with `set +e`. The loop and every command script start with it.
 - Shell tasks get a 2 KB stack, about 95% used by `sh` itself. `ls -l /data2` and a bare `fb2` each took the glasses down; they had to be powered on by hand.
 - `reboot` from the shell and BLE 1/13 both restart healthy glasses in under a minute. After a crash like the two above the glasses stay off.
-- `halliday-g2 watchdog <name> on` stores /data/glassly.watch: the glasses restart after 5 to 10 minutes without a shell command. Seen restarting and coming back unattended.
+- `halliday-g2 watchdog <name> on` stores /data/glassly.watch: the glasses restart after 5 to 10 minutes without a shell command. Seen restarting and coming back unattended. Since 2026-12-14 only that command makes the startup script start it: `watchdog on` stores a /data/glassly.sh that runs it at boot, `watchdog off` and `hook` store the one that does not, and the phone app never stores either watchdog file.
 - `pngplayer start <png>` draws a 640x480 RGB PNG at (24,90) in the 688x660 framebuffer and pauses the stock UI itself. Ordinary zlib compression decodes (a full frame of flat shapes is about 2.5 KB).
 - Only the first `pngplayer start` after a boot holds: after `pngplayer stop` the framebuffer is black and every later start renders, then exits with result=fail.
 - `fb2 display on`, `fb2 lvgloff` and `fb2 lvglon` return 1 and change nothing visible in the framebuffer.

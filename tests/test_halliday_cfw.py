@@ -211,9 +211,10 @@ class HookWriteTests(unittest.TestCase):
         cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(device.files["/data/glassly.dev"], b"1\n")
         self.assertEqual(device.files["/data/glassly.sh"], (
-            b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.load &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
+            b"set +e\nsh /data/glassly.load &\nwhile [ -f /data/glassly.dev ]\ndo\nif [ -f /tmp/glassly.cmd ]\nthen\n"
             b"mv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
             b"sleep 1\ndone\n"))
+        self.assertNotIn("/data/glassly.watch", device.files)
 
     def test_module_carries_only_the_relocation_kind_the_loader_has_applied(self):
         data = cfw.MODULE_FILE.read_bytes()
@@ -463,11 +464,17 @@ class FileSystemTests(unittest.TestCase):
             b"rm /tmp/glassly.keep\nelse\nif [ -f /data/glassly.watch ]\nthen\nreboot\nfi\nfi\ndone\n"))
         self.assertEqual(files["/tmp/glassly.keep"], b"1\n")
         self.assertEqual(ran, [b"set +e\nsh /data/glassly.watch &\necho done > /tmp/glassly.done\n"])
+        self.assertEqual(files["/data/glassly.sh"], (
+            b"set +e\nsh /data/glassly.watch &\nsh /data/glassly.load &\nwhile [ -f /data/glassly.dev ]\ndo\n"
+            b"if [ -f /tmp/glassly.cmd ]\nthen\nmv /tmp/glassly.cmd /tmp/glassly.run\nsh /tmp/glassly.run &\nfi\n"
+            b"sleep 1\ndone\n"))
 
-    def test_watchdog_off_removes_the_script(self):
+    def test_watchdog_off_removes_the_script_and_stores_the_startup_script_that_never_starts_it(self):
         device = FakeFileSystem(b"")
         self.assertEqual(cfw.watchdog(False)(device, {}), {"watchdog": False})
         self.assertEqual(device.deleted, ["/data/glassly.watch"])
+        self.assertEqual(device.files["/data/glassly.sh"], cfw.AGENT)
+        self.assertNotIn(b"glassly.watch", cfw.AGENT)
 
     def test_shell_reports_glasses_that_never_run_the_script(self):
         filesystem = ftp.FileSystem("secret", factory=lambda: FakeFtp({}))

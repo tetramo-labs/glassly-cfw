@@ -30,8 +30,10 @@ MIN_BATTERY = 50
 # script stops at the first failing command unless it starts with `set +e`, and each command script runs as a
 # background task so one that hangs leaves the loop running.
 DEVELOPMENT = "/data/glassly.dev"
-# A testing aid: while this script exists the glasses restart themselves every WATCH_SECONDS in which no command
-# arrived, so a session that lost them gets them back without anyone pressing the power button.
+# A testing aid, on only after the `watchdog on` command: while this script exists the glasses restart themselves
+# every WATCH_SECONDS in which no command arrived, so a session that lost them gets them back without anyone pressing
+# the power button. The startup script that `hook` and the phone app store never starts it; `watchdog on` stores
+# WATCH_AGENT in its place and `watchdog off` puts AGENT back.
 WATCHDOG, KEEPALIVE, WATCH_SECONDS = "/data/glassly.watch", "/tmp/glassly.keep", 300
 WATCH = (f"set +e\nwhile [ -f {WATCHDOG} ]\ndo\nsleep {WATCH_SECONDS}\nif [ -f {KEEPALIVE} ]\nthen\nrm {KEEPALIVE}\n"
          f"else\nif [ -f {WATCHDOG} ]\nthen\nreboot\nfi\nfi\ndone\n").encode()
@@ -42,8 +44,10 @@ MODULE, LOADER, LOAD_DELAY = "/data/glassly.o", "/data/glassly.load", 45
 MODULE_FILE = Path(__file__).resolve().parents[2] / "projects" / "halliday-g2" / "module" / "glassly.o"
 LOAD = f"set +e\nsleep {LOAD_DELAY}\ninsmod {MODULE} glassly\n".encode()
 COMMAND, RUNNING, OUTPUT, FINISHED = "/tmp/glassly.cmd", "/tmp/glassly.run", "/tmp/glassly.out", "/tmp/glassly.done"
-AGENT = (f"set +e\nsh {WATCHDOG} &\nsh {LOADER} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
-         f"fi\nsleep 1\ndone\n").encode()
+_LOOP = (f"sh {LOADER} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
+         f"fi\nsleep 1\ndone\n")
+AGENT = f"set +e\n{_LOOP}".encode()
+WATCH_AGENT = f"set +e\nsh {WATCHDOG} &\n{_LOOP}".encode()
 
 
 def folder():
@@ -351,12 +355,15 @@ def run_shell(filesystem, script, timeout=30):
 
 
 def watchdog(enabled):
-    """Turn the idle restart on or off. Turning it on also starts it, so no restart is needed."""
+    """Turn the idle restart on or off. Turning it on also starts it, so no restart is needed. Only the startup
+    script stored here starts it again after a restart, so glasses that were never given this command never run it."""
     def work(filesystem, info):
         if not enabled:
+            filesystem.write_file(hook.SCRIPT, AGENT)
             filesystem.delete(WATCHDOG)
             return {"watchdog": False}
         filesystem.write_file(WATCHDOG, WATCH)
+        filesystem.write_file(hook.SCRIPT, WATCH_AGENT)
         run_shell(filesystem, f"sh {WATCHDOG} &")
         return {"watchdog": True, "restarts_after_idle_seconds": WATCH_SECONDS}
     return work

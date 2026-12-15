@@ -140,7 +140,8 @@ class CommandTests(unittest.TestCase):
             result = halliday.bond_key_from_account("owner@example.com", MAC, "correct horse battery", client(fake))
             path = Path(folder) / "bond-keys.json"
             self.assertEqual(json.loads(path.read_text()), {"1042|MAC:C0:FF:EE:00:06:AE": KEY})
-            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
             self.assertEqual(result, {"saved": str(path), "devices": 1, "source": "bindlist",
                                       "glasses": "C0:FF:EE:00:06:AE", "matches_previous_key": True})
             self.assertEqual(cfw.bond_key(), KEY)

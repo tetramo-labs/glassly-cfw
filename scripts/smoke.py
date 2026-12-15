@@ -20,7 +20,7 @@ def executable():
 
 def main():
     failed = False
-    for key in DEVICES:
+    for key in (key for key, device in DEVICES.items() if sys.platform in device.platforms):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             output, events, cancel = folder / 'out', folder / 'events.jsonl', folder / 'cancel'

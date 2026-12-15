@@ -9,6 +9,17 @@ from .base import FlashError
 SUBNET = ipaddress.IPv4Network("192.168.4.0/24")
 
 
+def interface():
+    """The Mac's Wi-Fi device, such as en0 or en1."""
+    result = subprocess.run(["/usr/sbin/networksetup", "-listallhardwareports"], text=True, capture_output=True,
+                            timeout=10)
+    lines = result.stdout.splitlines()
+    for index, line in enumerate(lines[:-1]):
+        if line.strip() in ("Hardware Port: Wi-Fi", "Hardware Port: AirPort") and lines[index + 1].startswith("Device: "):
+            return lines[index + 1].split(": ", 1)[1].strip()
+    raise FlashError("This Mac has no Wi-Fi interface. The glasses are reached over their own Wi-Fi network.")
+
+
 def address(interface):
     result = subprocess.run(["/usr/sbin/ipconfig", "getifaddr", interface], text=True, capture_output=True, timeout=5)
     if result.returncode:

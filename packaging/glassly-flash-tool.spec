@@ -17,7 +17,7 @@ binaries = ([(str(ROOT / 'native/libjl_usb.dylib'), 'native'),
 hidden = ['hidraw' if sys.platform.startswith('linux') else 'hid']
 # Device modules are imported by name at run time, so PyInstaller cannot see them; take them from the registry.
 from glassly_flasher.devices import DEVICES  # noqa: E402
-hidden += [device.module for device in DEVICES.values()]
+hidden += [device.module for device in DEVICES.values() if sys.platform in device.platforms]
 hidden += ['jltech', 'jltech.cipher', 'jltech.crc', 'jltech.chipkeybin']
 # win32port loads WinDLL at import, so each OS only gets its own scsiio backend.
 if sys.platform == 'win32':
@@ -37,7 +37,10 @@ if sys.platform == 'darwin':
                  version=__version__, info_plist={'CFBundleShortVersionString': __version__,
                                                   'NSHighResolutionCapable': True,
                                                   'NSBluetoothAlwaysUsageDescription': 'Glassly Flash Tool connects to your '
-                                                  'MemoMind One glasses over Bluetooth to install the Glassly firmware.',
+                                                  'glasses over Bluetooth to install the Glassly firmware.',
+                                                  'NSLocalNetworkUsageDescription': 'Glassly Flash Tool reaches Halliday G2 '
+                                                  'glasses over their own Wi-Fi network to back them up and install the '
+                                                  'Glassly firmware.',
                                                   'LSMinimumSystemVersion': '12.0'})
 else:
     exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=NAME.replace(' ', '-'), console=False, icon=icon,

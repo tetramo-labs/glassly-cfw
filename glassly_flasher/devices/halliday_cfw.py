@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
+import struct
 import subprocess
 import sys
 import tarfile
@@ -42,6 +44,8 @@ WATCH = (f"set +e\nwhile [ -f {WATCHDOG} ]\ndo\nsleep {WATCH_SECONDS}\nif [ -f {
 # a startup shell task can keep a marker, because writing /data from one takes the glasses down too.
 MODULE, LOADER, LOAD_DELAY = "/data/glassly.o", "/data/glassly.load", 45
 MODULE_FILE = Path(__file__).resolve().parents[2] / "projects" / "halliday-g2" / "module" / "glassly.o"
+MODULE_REVISION = "3"
+BUNDLED_MODULE = f"halliday/glassly-halliday-g2-module-{MODULE_REVISION}.o"
 LOAD = f"set +e\nsleep {LOAD_DELAY}\ninsmod {MODULE} glassly\n".encode()
 COMMAND, RUNNING, OUTPUT, FINISHED = "/tmp/glassly.cmd", "/tmp/glassly.run", "/tmp/glassly.out", "/tmp/glassly.done"
 _LOOP = (f"sh {LOADER} &\nwhile [ -f {DEVELOPMENT} ]\ndo\nif [ -f {COMMAND} ]\nthen\nmv {COMMAND} {RUNNING}\nsh {RUNNING} &\n"
@@ -239,10 +243,31 @@ def load_backup(path, serial):
     return ap
 
 
+def module_bytes():
+    return paths.firmware(BUNDLED_MODULE)
+
+
+def stock_backup(serial):
+    """The newest complete backup of these glasses that holds a stock AP of a supported build."""
+    stock = {f"stock-{build.number}" for build in hook.BUILDS}
+    found = []
+    for manifest in folder().glob("*/manifest.json"):
+        try:
+            record = json.loads(manifest.read_text())
+        except (OSError, ValueError):
+            continue
+        if record.get("complete") and record.get("ap") in stock and record.get("device", {}).get("sn") == serial:
+            found.append((record.get("created_utc", ""), manifest.parent))
+    if not found:
+        raise FlashError(f"No backup of these glasses (serial {serial}) holds their stock startup partition, so there "
+                         f"is no way back to write from. Back up glasses that run the official firmware first.")
+    return max(found)[1]
+
+
 def developer_only():
     if os.environ.get(DEVELOPER) != "1":
-        raise FlashError("Writing the Halliday G2 startup hook is limited to developer glasses until it has been "
-                         "verified on hardware.")
+        raise FlashError("This command also turns on the developer command loop and is limited to developer glasses. "
+                         "Use Install in the Glassly Flash Tool app instead.")
 
 
 def _write_sector(filesystem, ap, sector, data, expected):
@@ -283,7 +308,7 @@ def _move(filesystem, current, target):
     return written
 
 
-def install_hook(backup_path):
+def install_hook(backup_path, development=True):
     def work(filesystem, info):
         saved = load_backup(backup_path, info["sn"])
         if not isinstance(info.get("battery"), int) or info["battery"] < MIN_BATTERY:
@@ -292,8 +317,10 @@ def install_hook(backup_path):
         current = filesystem.read_twice("/dev/ap", len(saved))
         if _mixed(current, saved, target):
             raise FlashError("The AP partition changed since that backup. Take a new backup; nothing was written.")
-        for path, data in ((hook.SCRIPT, AGENT), (LOADER, LOAD), (MODULE, MODULE_FILE.read_bytes()),
-                           (DEVELOPMENT, b"1\n")):
+        files = [(hook.SCRIPT, AGENT), (LOADER, LOAD), (MODULE, module_bytes())]
+        if development:
+            files.append((DEVELOPMENT, b"1\n"))
+        for path, data in files:
             filesystem.write_file(path, data)
         if current == target:
             return {"hooked": True, "sectors": []}
@@ -375,7 +402,6 @@ SCREEN_WIDTH, SCREEN_HEIGHT = 688, 660
 def screenshot(path):
     """Save the frame in /dev/fb0, the last one the glasses drew, as a PNG."""
     def work(filesystem, info):
-        import struct
         import zlib
         frame = filesystem.read("/dev/fb0", 4 << 20)[:SCREEN_WIDTH * SCREEN_HEIGHT * 3]
         if len(frame) != SCREEN_WIDTH * SCREEN_HEIGHT * 3:
@@ -389,4 +415,116 @@ def screenshot(path):
         Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows))
                                + chunk(b"IEND", b""))
         return {"saved": str(path), "lit_pixels": sum(1 for index in range(0, len(frame), 3) if frame[index + 1])}
+    return work
+
+
+STATUS, FRAME_FILE = "/tmp/glassly.mod", "/data2/upload/g.fr"
+CANVAS_X, CANVAS_Y = 24, 90
+TEST_BOX = (220, 190, 200, 100)
+EMPTY_BOX = (220, 330, 200, 100)
+
+
+def scene_file(messages, sequence, wake=6, flags=4):
+    """A revision 3 scene file (projects/halliday-g2/module/scene.py): the frame header with magic GLS1, then each
+    scene message after its u16 length."""
+    body = b"".join(struct.pack("<H", len(m)) + m for m in messages)
+    return b"GLS1" + struct.pack("<IIBBBB", sequence, 16 + len(body), wake, flags, len(messages), 0) + body
+
+
+def test_scene(epoch):
+    """RESET, then SHOW one filled rectangle of full level over TEST_BOX."""
+    rectangle = struct.pack("<BBBB8h", 3, 1, 15, 0, *TEST_BOX, 0, 0, 0, 0)
+    show = (struct.pack("<BHHBBB", 38, epoch, 2, 1, 0, 1) + struct.pack("<BII", 1, 1, 1) + rectangle
+            + struct.pack("<HII", 1, 1, 1))
+    return [struct.pack("<BHHB", 41, epoch, 1, 0), show]
+
+
+def _lit(frame, box):
+    """Pixels of a canvas box that the module drew at full level, on the brighter of the framebuffer's two pages."""
+    x, y, w, h = box
+    page = SCREEN_WIDTH * SCREEN_HEIGHT * 3
+    best = 0
+    for start in range(0, len(frame) - page + 1, page):
+        count = 0
+        for row in range(y, y + h):
+            at = start + ((CANVAS_Y + row) * SCREEN_WIDTH + CANVAS_X + x) * 3 + 1
+            count += sum(1 for value in frame[at:at + w * 3:3] if value >= 0xF0)
+        best = max(best, count)
+    return best
+
+
+def _status(filesystem):
+    present = filesystem.names("/tmp")
+    if STATUS.rsplit("/", 1)[1] not in present:
+        return None
+    return filesystem.read(STATUS, 4096).decode("utf-8", "replace").strip()
+
+
+def _drop(filesystem, data, sequence, timeout=10):
+    """Hand the module a frame or scene file and wait for its status line for that sequence."""
+    filesystem.write_file(FRAME_FILE, data)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        line = _status(filesystem) or ""
+        fields = dict(part.split("=", 1) for part in line.split() if "=" in part)
+        if fields.get("seq") == str(sequence):
+            return fields
+        time.sleep(0.3)
+    return None
+
+
+def self_test(sequence=None):
+    """Check every part of the installed CFW and have the running module draw on the panel."""
+    def work(filesystem, info):
+        checks = []
+
+        def record(name, passed, detail):
+            checks.append({"check": name, "passed": bool(passed), "detail": detail})
+            print(f"{'PASS' if passed else 'FAIL'}  {name}: {detail}", file=sys.stderr)
+            return passed
+
+        record("Glasses build", True, f"build {info.get('build_no')} ({info.get('firmware')}), "
+                                      f"battery {info.get('battery')}%")
+        sizes = filesystem.devices()
+        ap = filesystem.read("/dev/ap", sizes["ap"])
+        state = _ap_state(ap)
+        record("Startup hook", state == "hooked" and hook.current(ap),
+               "current Glassly hook" if state == "hooked" and hook.current(ap) else
+               f"startup partition is {state}{' with an older hook' if state == 'hooked' else ''}")
+        label = hook.about_label(ap)
+        record("Glassly strings", label == "Glassly G2 (CFW)", f"About screen reads {label!r}")
+        data = filesystem.names("/data")
+        record("Boot marker", "glassly.boot" in data,
+               "the hook ran on this boot" if "glassly.boot" in data else "no marker; restart the glasses")
+        record("Module enabled", "glassly.off" not in data,
+               "not switched off" if "glassly.off" not in data else "/data/glassly.off switches the module off")
+        expected = module_bytes()
+        installed = filesystem.read(MODULE, len(expected) + 1) if "glassly.o" in data else b""
+        record("Module file", installed == expected,
+               f"revision {MODULE_REVISION}" if installed == expected else
+               "missing" if not installed else f"a different object ({ftp.sha256(installed)[:12]})")
+        scripts_ok = ("glassly.sh" in data and "glassly.load" in data and filesystem.read(hook.SCRIPT, 4096) in (AGENT, WATCH_AGENT)
+                      and filesystem.read(LOADER, 4096) == LOAD)
+        record("Startup scripts", scripts_ok, "startup and loader scripts match" if scripts_ok else
+               "missing or different; install again")
+        status = _status(filesystem)
+        running = record("Module running", status is not None,
+                         f"status {status!r}" if status is not None else
+                         f"no status file; the module loads {LOAD_DELAY} s after the glasses start")
+        if running:
+            first = sequence if sequence is not None else random.randrange(1 << 20, 1 << 30)
+            answer = _drop(filesystem, scene_file(test_scene(first & 0xFFFF), first), first)
+            drew = answer is not None and answer.get("pan") == "0"
+            record("Scene runs", drew, f"answered {answer}" if answer else "the module did not answer within 10 s")
+            if drew:
+                frame = filesystem.read("/dev/fb0", 4 << 20)
+                lit, stray = _lit(frame, TEST_BOX), _lit(frame, EMPTY_BOX)
+                area = TEST_BOX[2] * TEST_BOX[3]
+                record("Panel shows the scene", lit >= area * 9 // 10 and stray < area // 10,
+                       f"{lit} of {area} pixels lit in the test box, {stray} next to it")
+            released = _drop(filesystem, scene_file([], first + 1, wake=0, flags=1), first + 1)
+            record("Display handed back", released is not None,
+                   "the stock interface has the display again" if released else "no answer to the release")
+        failed = [c["check"] for c in checks if not c["passed"]]
+        return {"passed": not failed, "checks": checks, "failed": failed}
     return work

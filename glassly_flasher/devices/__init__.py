@@ -78,4 +78,27 @@ DEVICES = {d.key: d for d in [
         elevate=frozenset(),
         tested='',
     ),
+    Device(
+        key='halliday',
+        name='Halliday G2',
+        supported='Halliday G2 glasses on official firmware build 2279 (1.2.0). Runs from macOS only. Installs the '
+                  'Glassly startup hook and Glassly module revision 3.',
+        update_mode='Charge the glasses to at least 50%. If they are paired with the Halliday app, unpair them there '
+                    '(or choose Unpair & Factory Reset on the glasses) so they show their pairing screen; glasses '
+                    'already used with the Glassly App need nothing. Close the Halliday and Glassly apps on your phone. '
+                    'Keep the glasses close to this Mac. The tool joins the glasses\' own Wi-Fi for a few minutes, '
+                    'so allow Local Network access if macOS asks.',
+        after_install='Restart the glasses (hold the power button, then switch them on). About a minute after they '
+                      'start, the Glassly module is running: add Halliday G2 in the Glassly App, or run the CFW test '
+                      'suite here.',
+        after_restore='Restart the glasses. They start with the official startup files again.',
+        after_backup='Nothing was written. Every partition was read twice and saved in the backup folder.',
+        after_test='Every check passed: the hook, the module and the panel all work.',
+        module='glassly_flasher.devices.halliday_app',
+        elevate=frozenset(),
+        modes=('install', 'restore', 'backup', 'test'),
+        platforms=frozenset({'darwin'}),
+        tested='Glassly module revision 3 has been installed on the developer\'s glasses. Installing from this app '
+               'uses the same steps as the developer tools.',
+    ),
 ]}

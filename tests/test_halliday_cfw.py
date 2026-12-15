@@ -206,6 +206,15 @@ class HookWriteTests(unittest.TestCase):
         self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000"])
         self.assertEqual(bytes(device.ap[0x184D24:0x184D34]), b"Glassly G2 (CFW)")
 
+    def test_app_install_leaves_the_command_loop_off(self):
+        device = FakeFileSystem(self.ap)
+        cfw.install_hook(self.backup, development=False)(device, self.info)
+        self.assertNotIn("/data/glassly.dev", device.files)
+        self.assertEqual(device.files["/data/glassly.o"], cfw.module_bytes())
+
+    def test_bundled_module_is_the_project_build(self):
+        self.assertEqual(cfw.module_bytes(), cfw.MODULE_FILE.read_bytes())
+
     def test_install_puts_the_command_loop_and_its_switch_on_the_data_volume(self):
         device = FakeFileSystem(self.ap)
         cfw.install_hook(self.backup)(device, self.info)
@@ -321,6 +330,116 @@ class HookWriteTests(unittest.TestCase):
             cfw.developer_only()
         with mock.patch.dict("os.environ", {"GLASSLY_FLASHER_DEVELOPER": "1"}):
             cfw.developer_only()
+
+
+class StockBackupTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        patcher = mock.patch.object(cfw, "folder", return_value=self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def saved(self, name, serial, ap, complete=True, created="20261201T000000Z"):
+        (self.root / name).mkdir()
+        (self.root / name / "manifest.json").write_text(json.dumps(
+            {"complete": complete, "ap": ap, "device": {"sn": serial}, "created_utc": created}))
+        return self.root / name
+
+    def test_newest_complete_stock_backup_of_the_same_glasses_is_chosen(self):
+        self.saved("old", "SN1", "stock-2279", created="20261201T000000Z")
+        newest = self.saved("new", "SN1", "stock-2279", created="20261205T000000Z")
+        self.saved("hooked", "SN1", "hooked", created="20261210T000000Z")
+        self.saved("partial", "SN1", "stock-2279", complete=False, created="20261211T000000Z")
+        self.saved("other", "SN2", "stock-2279", created="20261212T000000Z")
+        self.assertEqual(cfw.stock_backup("SN1"), newest)
+
+    def test_glasses_without_a_stock_backup_are_refused(self):
+        self.saved("hooked", "SN1", "hooked")
+        with self.assertRaisesRegex(FlashError, "no way back"):
+            cfw.stock_backup("SN1")
+
+
+class FakeGlasses:
+    """A hooked pair whose module answers frame files the way revision 3 does."""
+
+    def __init__(self, ap, running=True, draws=True, module=None):
+        self.ap = ap
+        self.draws = draws
+        self.files = {"/data/glassly.boot": b"NuttX 2279\n", "/data/glassly.sh": cfw.AGENT,
+                      "/data/glassly.load": cfw.LOAD, "/data/glassly.o": module or cfw.module_bytes()}
+        if running:
+            self.files[cfw.STATUS] = b"up\n"
+        self.fb = bytearray(cfw.SCREEN_WIDTH * cfw.SCREEN_HEIGHT * 3 * 2)
+
+    def devices(self):
+        return {"ap": len(self.ap)}
+
+    def names(self, directory):
+        return {path.rsplit("/", 1)[1] for path in self.files if path.rsplit("/", 1)[0] == directory}
+
+    def read(self, path, limit):
+        data = self.ap if path == "/dev/ap" else bytes(self.fb) if path == "/dev/fb0" else self.files[path]
+        return data[:limit]
+
+    def write_file(self, path, data):
+        self.files[path] = bytes(data)
+        if path != cfw.FRAME_FILE or cfw.STATUS not in self.files:
+            return
+        sequence, _total, _wake, flags = struct.unpack_from("<IIBB", data, 4)
+        if self.draws and not flags & 1:
+            x, y, w, h = cfw.TEST_BOX
+            page = cfw.SCREEN_WIDTH * cfw.SCREEN_HEIGHT * 3
+            for row in range(y, y + h):
+                at = page + ((cfw.CANVAS_Y + row) * cfw.SCREEN_WIDTH + cfw.CANVAS_X + x) * 3 + 1
+                self.fb[at:at + w * 3:3] = b"\xff" * w
+        self.files[cfw.STATUS] = f"seq={sequence} pan=0 wake=6 tries=1 errno=0\n".encode()
+
+
+class SelfTestTests(unittest.TestCase):
+    def setUp(self):
+        stock = synthetic_ap(hook.STOCK_RCS)
+        accept(self, stock)
+        self.ap = hook.cfw_image(stock)
+        self.info = {"sn": "SN1", "battery": 80, "build_no": 2279, "firmware": "1.2.0.202610232100"}
+        quiet = mock.patch("sys.stderr")
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
+    def failed(self, glasses):
+        return cfw.self_test(sequence=0x123456)(glasses, self.info)["failed"]
+
+    def test_a_working_install_passes_every_check(self):
+        glasses = FakeGlasses(self.ap)
+        result = cfw.self_test(sequence=0x123456)(glasses, self.info)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(len(result["checks"]), 11)
+        self.assertEqual(glasses.files[cfw.STATUS], b"seq=1193047 pan=0 wake=6 tries=1 errno=0\n")
+
+    def test_a_module_that_is_not_running_skips_the_drawing(self):
+        self.assertEqual(self.failed(FakeGlasses(self.ap, running=False)), ["Module running"])
+
+    def test_a_module_that_does_not_draw_fails_the_panel_check(self):
+        self.assertEqual(self.failed(FakeGlasses(self.ap, draws=False)), ["Panel shows the scene"])
+
+    def test_another_module_revision_fails(self):
+        self.assertEqual(self.failed(FakeGlasses(self.ap, module=b"\x7fELF old")), ["Module file"])
+
+    def test_stock_glasses_fail_the_hook_checks(self):
+        stock = synthetic_ap(hook.STOCK_RCS)
+        self.assertEqual(self.failed(FakeGlasses(stock))[:2], ["Startup hook", "Glassly strings"])
+
+    def test_the_test_scene_is_what_the_module_tools_write(self):
+        sys.path.insert(0, str(cfw.MODULE_FILE.parent))
+        try:
+            import scene
+        finally:
+            sys.path.pop(0)
+        box = (1, 1, scene.record(scene.RECT_FILL, 15, 0, *cfw.TEST_BOX))
+        expected = scene.scene_file([scene.reset(0x4E35, 1), scene.show(0x4E35, 2, [box])], 9)
+        self.assertEqual(cfw.scene_file(cfw.test_scene(0x4E35), 9), expected)
+        self.assertEqual(cfw.scene_file([], 10, wake=0, flags=1), scene.scene_file([], 10, wake=0, flags=scene.RELEASE))
 
 
 class FakeUpload:

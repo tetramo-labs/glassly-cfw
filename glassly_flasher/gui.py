@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
 from . import __version__, elevate, paths, upload
-from .devices import DEVICES
+from .devices import DEVICES as ALL_DEVICES
 from .devices.base import FlashError
 
 MODES = {
@@ -20,6 +20,7 @@ MODES = {
     'restore-backup': "Put back this controller's own backup (you choose its flash-pass1.bin)",
 }
 WRAP = 560
+DEVICES = {key: device for key, device in ALL_DEVICES.items() if sys.platform in device.platforms}
 
 
 class App:
@@ -28,6 +29,7 @@ class App:
         self.process = None
         self.temp = None
         self.output = None
+        self.session_mode = None
         root.title('Glassly Flash Tool')
         root.minsize(640, 720)
         root.protocol('WM_DELETE_WINDOW', self.close)
@@ -45,10 +47,10 @@ class App:
         frame = ttk.Frame(root, padding=16)
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Glassly Flash Tool', font=bold).pack(anchor='w')
-        ttk.Label(frame, text=f'Version {__version__}. Installs Glassly button firmware on supported game controllers '
-                              'so they work with the Glassly App.', wraplength=WRAP).pack(anchor='w', pady=(2, 10))
+        ttk.Label(frame, text=f'Version {__version__}. Installs the Glassly firmware on supported controllers and '
+                              'smart glasses so they work with the Glassly App.', wraplength=WRAP).pack(anchor='w', pady=(2, 10))
 
-        box = ttk.LabelFrame(frame, text='1. Controller', padding=10)
+        box = ttk.LabelFrame(frame, text='1. Device', padding=10)
         box.pack(fill='x')
         for key, device in DEVICES.items():
             ttk.Radiobutton(box, text=device.name, value=key, variable=self.device,
@@ -74,7 +76,7 @@ class App:
         ttk.Entry(self.pairing_row, textvariable=self.pairing_code, width=10).pack(side='left', padx=(6, 0))
 
         self.risk = ttk.Checkbutton(frame, variable=self.accept, command=self.refresh, text=(
-            'I understand this firmware is experimental and a failed flash could leave the controller unusable.'))
+            'I understand this firmware is experimental and a failed flash could leave the device unusable.'))
         self.risk.pack(anchor='w', pady=(12, 0))
 
         buttons = ttk.Frame(frame)
@@ -83,6 +85,8 @@ class App:
         self.start_button.pack(side='left')
         self.cancel_button = ttk.Button(buttons, text='Cancel', command=self.cancel, state='disabled')
         self.cancel_button.pack(side='left', padx=(8, 0))
+        self.test_button = ttk.Button(buttons, text='Run CFW test suite', command=lambda: self.start('test'))
+        self.test_button.pack(side='left', padx=(8, 0))
         self.folder_button = ttk.Button(buttons, text='Open backup folder', command=self.open_folder, state='disabled')
         self.folder_button.pack(side='right')
         self.upload_button = ttk.Button(buttons, text='Upload logs', command=self.upload_logs, state='disabled')
@@ -128,6 +132,8 @@ class App:
         self.risk.configure(state='normal' if writes and not self.running() else 'disabled')
         ready = not self.running() and (self.accept.get() or not writes)
         self.start_button.configure(state='normal' if ready and not self.uploading else 'disabled')
+        testable = 'test' in device.modes and not self.running() and not self.uploading
+        self.test_button.configure(state='normal' if testable else 'disabled')
         self.upload_button.configure(state='normal' if self.output is not None and not self.running() and not self.uploading
                                      else 'disabled')
 
@@ -137,8 +143,9 @@ class App:
         self.log.see('end')
         self.log.configure(state='disabled')
 
-    def start(self):
-        device, mode = self.selected(), self.mode.get()
+    def start(self, mode=None):
+        device, mode = self.selected(), mode or self.mode.get()
+        self.session_mode = mode
         self.output = paths.backups_dir() / f"{device.key}-{mode}-{time.strftime('%Y%m%d-%H%M%S')}"
         self.output.mkdir(parents=True)
         self.temp = Path(tempfile.mkdtemp(prefix='glassly-flasher-'))
@@ -230,16 +237,18 @@ class App:
             self.bar.configure(mode='determinate', value=0)
         elif outcome['ok']:
             self.bar.configure(mode='determinate', value=1000)
-            mode = self.mode.get()
+            mode = self.session_mode
             self.status.set({'install': 'Glassly firmware installed', 'restore': 'Official firmware restored',
-                             'backup': 'Backup complete', 'restore-backup': 'Backup restored'}[mode])
+                             'backup': 'Backup complete', 'restore-backup': 'Backup restored',
+                             'test': 'CFW test suite passed'}[mode])
             self.result.set({'install': device.after_install, 'restore': device.after_restore,
-                             'backup': device.after_backup,
+                             'backup': device.after_backup, 'test': device.after_test,
                              'restore-backup': 'Unplug the controller and switch it off and on. It is back on the '
                                                'application from the backup.'}[mode])
         else:
             self.bar.configure(mode='determinate', value=0)
-            self.status.set('Cancelled' if outcome.get('cancelled') else 'Stopped')
+            self.status.set('Cancelled' if outcome.get('cancelled') else
+                            'CFW test suite failed' if self.session_mode == 'test' else 'Stopped')
             self.result.set(outcome['message'])
         self.cancel_button.configure(state='disabled')
         self.refresh()
@@ -267,7 +276,7 @@ class App:
                                       'including the names and addresses of devices this computer saw. No firmware '
                                       'backup is sent.'):
             return
-        device, mode, output, transcript = self.selected(), self.mode.get(), self.output, list(self.transcript)
+        device, mode, output, transcript = self.selected(), self.session_mode, self.output, list(self.transcript)
         self.uploading = True
         self.status.set('Uploading logs')
         self.refresh()
@@ -303,8 +312,8 @@ class App:
     def close(self):
         if self.running():
             messagebox.showwarning('Glassly Flash Tool', 'The flasher is still working. Closing it now could leave the '
-                                   'controller unusable. Wait for it to finish, or press Cancel while it is waiting '
-                                   'for the controller.')
+                                   'device unusable. Wait for it to finish, or press Cancel while it is waiting '
+                                   'for the device.')
             return
         self.root.destroy()
 

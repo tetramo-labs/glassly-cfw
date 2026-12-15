@@ -43,9 +43,16 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in output.iterdir()), ['operation.log'])
 
     def test_registry_is_complete(self):
-        self.assertEqual(set(DEVICES), {'zero2', 'micro', 'gamebrick', 'ananke', 'memomind'})
+        self.assertEqual(set(DEVICES), {'zero2', 'micro', 'gamebrick', 'ananke', 'memomind', 'halliday'})
         for device in DEVICES.values():
             self.assertTrue({'install', 'restore'} <= set(device.modes))
+            self.assertTrue(device.platforms <= {'darwin', 'linux', 'win32'} and device.platforms)
+            if 'test' in device.modes:
+                self.assertTrue(device.after_test)
+
+    def test_halliday_runs_the_test_suite_from_macos_only(self):
+        self.assertIn('test', DEVICES['halliday'].modes)
+        self.assertEqual(DEVICES['halliday'].platforms, {'darwin'})
 
 
 if __name__ == '__main__':

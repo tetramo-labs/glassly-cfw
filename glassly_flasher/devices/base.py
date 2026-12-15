@@ -43,6 +43,8 @@ class Device:
     modes: tuple = ('install', 'restore', 'backup')
     after_backup: str = 'Nothing was written. Unplug the controller and switch it off and on.'
     asks_pairing_code: bool = False
+    platforms: frozenset = frozenset({'darwin', 'linux', 'win32'})
+    after_test: str = ''
 
     def run(self, mode, output, reporter, **extra):
         extra = {key: value for key, value in extra.items() if value is not None}

@@ -1,0 +1,9 @@
+{
+  "files": {
+    "glassly-halliday-g2-module-3.o": {
+      "size": 51176,
+      "sha256": "bd8209187173123e793235af1acf244d035d47099c169eb2d51841c100dd5e4a",
+      "source": "tetramo-labs/glassly-cfw@89836b58 projects/halliday-g2/module/glassly.o (module revision 3, built by build.sh for Halliday G2 build 2279): host-tested, run in emulate.py against the stock 2279 AP, and installed on the development pair on 2026-12-14 (projects/halliday-g2/RUNTIME.md)"
+    }
+  }
+}

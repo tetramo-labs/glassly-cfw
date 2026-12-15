@@ -377,6 +377,13 @@ typedef struct {
 
 #define FW_MS_TICK  (*(volatile uint32_t *)0x20077e4cU)  /* firmware 1 ms OS tick (SysTick chain) */
 
+#define CFW_DISPLAY_LEASE_MS 90000u
+
+static inline int cfw_display_lease_live(uint32_t deadline, uint32_t now) {
+    uint32_t remaining = deadline - now;
+    return deadline != 0u && remaining != 0u && remaining <= CFW_DISPLAY_LEASE_MS;
+}
+
 static customCfwContext *peekCustomCfwContext(void);
 static customCfwContext *getCustomCfwContext(void);
 int cfw_fb_lease_active(void);

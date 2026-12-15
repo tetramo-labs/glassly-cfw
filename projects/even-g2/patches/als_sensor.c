@@ -221,8 +221,7 @@ static void als_passive_stop(customCfwContext *ctx, uint8_t reason) {
  * lease-expiry side effects belong to cfw_fb_lease_active on the EvenHub task. */
 static int als_lease_lapsed(customCfwContext *ctx) {
     if ((ctx->als_flags & ALS_START_FLAG_LEASE) == 0) return 0;
-    if (ctx->direct_lease_deadline == 0) return 1;
-    return (int32_t)(ctx->direct_lease_deadline - FW_MS_TICK) <= 0;
+    return !cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK);
 }
 
 /* Hub-task handler for message 8 while passive mode is active. Replaces the

@@ -57,7 +57,7 @@
 volatile uint8_t *compass_preserve_accuracy(volatile uint8_t *accuracy) {
     customCfwContext *ctx = peekCustomCfwContext();
     uint32_t deadline = ctx ? __atomic_load_n(&ctx->direct_lease_deadline, __ATOMIC_RELAXED) : 0;
-    if (!deadline || (int32_t)(deadline - FW_MS_TICK) <= 0 || *accuracy > 3)
+    if (!cfw_display_lease_live(deadline, FW_MS_TICK) || *accuracy > 3)
         *accuracy = 0;
     return accuracy;
 }

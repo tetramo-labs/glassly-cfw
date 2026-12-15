@@ -15,7 +15,6 @@ typedef int (*lens_send_fn)(int type, int sid, unsigned char *buf, unsigned len)
 #define LENS_CONTROL_VERSION 1u
 #define LENS_OP_SET          1u
 #define LENS_OP_QUERY        2u
-#define LENS_LEASE_MS        90000u
 #define LENS_CHECK_MS        1000u
 #define LENS_REASSERT_MS     2000u
 #define LENS_STATUS_LEN      9u
@@ -29,7 +28,7 @@ static uint8_t lens_bit(void) {
 
 static int lens_lease_live(const cfw_lens_panel *lp) {
     uint32_t deadline = lp->lease_deadline;
-    return deadline != 0u && (int32_t)(deadline - FW_MS_TICK) > 0;
+    return cfw_display_lease_live(deadline, FW_MS_TICK);
 }
 
 LENS_COLD static void lens_arm(customCfwContext *ctx) {
@@ -66,7 +65,7 @@ LENS_COLD static void lens_light(customCfwContext *ctx) {
 
 LENS_COLD static void lens_darken(customCfwContext *ctx) {
     cfw_lens_panel *lp = &ctx->lens;
-    lp->lease_deadline = FW_MS_TICK + LENS_LEASE_MS;
+    lp->lease_deadline = FW_MS_TICK + CFW_DISPLAY_LEASE_MS;
     if (!lp->dark) {
         lp->blank = 0u;
         lp->full = 0u;

@@ -123,7 +123,6 @@ typedef unsigned (*wear_status_fn)(void);
 #define FACECLAW_EVENT_LONG    3u
 #define FACECLAW_EVENT_RELEASE 4u
 #define FACECLAW_EVENT_WAKE_HEADUP 5u
-#define FACECLAW_LEASE_MS      90000u
 #define FACECLAW_FALLBACK_MS   400u
 #define FACECLAW_CLAIMED_MS    5000u
 
@@ -134,12 +133,10 @@ static customCfwContext *faceclaw_context_if_valid(void) {
     return ctx->magic == CFW_CTX_MAGIC ? ctx : 0;
 }
 
-/* Signed subtraction makes the comparison safe across the 32-bit millisecond
- * tick wrap, provided every deadline is less than 2^31 ms away (ours are). */
 __attribute__((used, noinline)) int cfw_wake_lease_active(void) {
     customCfwContext *ctx = faceclaw_context_if_valid();
     if (!ctx || ctx->wake_lease_deadline == 0) return 0;
-    if ((int32_t)(ctx->wake_lease_deadline - FW_MS_TICK) <= 0) {
+    if (!cfw_display_lease_live(ctx->wake_lease_deadline, FW_MS_TICK)) {
         ctx->wake_lease_deadline = 0;
         return 0;
     }
@@ -152,7 +149,7 @@ __attribute__((used, noinline)) int cfw_wake_lease_active(void) {
 __attribute__((used, noinline)) int cfw_fb_lease_active(void) {
     customCfwContext *ctx = faceclaw_context_if_valid();
     if (!ctx || ctx->direct_lease_deadline == 0) return 0;
-    if ((int32_t)(ctx->direct_lease_deadline - FW_MS_TICK) <= 0) {
+    if (!cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK)) {
         ctx->direct_lease_deadline = 0;
         ctx->direct_active = 0;
         cfw_cache_lose(ctx);
@@ -357,7 +354,7 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
     uint8_t op = data[3];
     uint16_t nonce = (uint16_t)data[4] | ((uint16_t)data[5] << 8);
     if (op == FACECLAW_OP_ACQUIRE) {
-        ctx->wake_lease_deadline = FW_MS_TICK + FACECLAW_LEASE_MS;
+        ctx->wake_lease_deadline = FW_MS_TICK + CFW_DISPLAY_LEASE_MS;
     } else if (op == FACECLAW_OP_RELEASE) {
         ctx->wake_lease_deadline = 0;
         faceclaw_launch_pending_dashboard(ctx);
@@ -377,12 +374,11 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
     } else if (op == FACECLAW_OP_FB_ACQUIRE) {
         /* A fresh lease must earn preservation with a newly presented direct
          * frame; a renewal keeps the current one. */
-        if (ctx->direct_lease_deadline == 0 ||
-            (int32_t)(ctx->direct_lease_deadline - FW_MS_TICK) <= 0) {
+        if (!cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK)) {
             ctx->direct_active = 0;
             cfw_cache_lose(ctx);
         }
-        ctx->direct_lease_deadline = FW_MS_TICK + FACECLAW_LEASE_MS;
+        ctx->direct_lease_deadline = FW_MS_TICK + CFW_DISPLAY_LEASE_MS;
     } else if (op == FACECLAW_OP_FB_RELEASE) {
         ctx->direct_lease_deadline = 0;
         ctx->direct_active = 0;
@@ -663,7 +659,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/63";
+        static const char caps[] = "GLASSLYCFW/64";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

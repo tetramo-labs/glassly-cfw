@@ -538,6 +538,13 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Display recovery after a clock reset (revision 64)
+
+Revision 64 (`GLASSLYCFW/64`) ignores a retained wake, framebuffer or panel
+deadline more than 90 seconds ahead of the current system tick. A warm reset
+can leave the old deadline in memory while restarting the clock. Normal tick
+wrap still preserves an active lease. This revision has only been tested offline.
+
 ### One lens panel off (revision 63)
 
 Revision 63 (`GLASSLYCFW/63`) can turn one lens's panel off while that lens

@@ -44,7 +44,7 @@ static uint32_t stab_period(const cfw_stabilizer *st) {
 
 static int stab_lease_live(const customCfwContext *ctx) {
     uint32_t deadline = __atomic_load_n(&ctx->direct_lease_deadline, __ATOMIC_RELAXED);
-    return deadline != 0u && (int32_t)(deadline - FW_MS_TICK) > 0;
+    return cfw_display_lease_live(deadline, FW_MS_TICK);
 }
 
 static uint8_t stab_idle(const customCfwContext *ctx) {

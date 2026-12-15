@@ -191,6 +191,25 @@ static void test_stock_power_up_is_taken_back(void) {
     assert(g_offs == 3 && g_state == 1 && g_ctx.lens.downs == 2);
 }
 
+static void test_display_lease_after_tick_reset_and_wrap(void) {
+    assert(!cfw_display_lease_live(0u, UINT32_MAX));
+    assert(!cfw_display_lease_live(172890000u, 120000u));
+    assert(!cfw_display_lease_live(190001u, 100000u));
+    assert(cfw_display_lease_live(190000u, 100000u));
+    assert(cfw_display_lease_live(89999u, UINT32_MAX));
+    assert(cfw_display_lease_live(89999u, 89998u));
+    assert(!cfw_display_lease_live(89999u, 89999u));
+    assert(!cfw_display_lease_live(89999u, 90000u));
+
+    fresh(1);
+    g_now = 172800000u;
+    control(1, 2);
+    assert(g_ctx.lens.dark && g_state == 0);
+    g_now = 120000u;
+    tick();
+    assert(!g_ctx.lens.dark && g_state == 1);
+}
+
 static void test_lease_lapse_lights_the_lens(void) {
     fresh(1);
     control(1, 2);
@@ -287,6 +306,7 @@ static void test_dark_copy_without_a_framebuffer(void) {
 int main(void) {
     test_right_lens_goes_dark_and_powers_down();
     test_stock_power_up_is_taken_back();
+    test_display_lease_after_tick_reset_and_wrap();
     test_lease_lapse_lights_the_lens();
     test_clear_mask_lights_and_respects_stock_sleep();
     test_each_lens_reads_its_own_bit();

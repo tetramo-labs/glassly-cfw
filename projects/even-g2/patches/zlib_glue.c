@@ -979,7 +979,7 @@ static void copy_panel_rows(uint8_t *fb, const uint8_t *shadow, uint32_t top, ui
  * presentation restore the transparent stock pass-through. */
 void display_copy_hook(void) {
     customCfwContext *ctx = peekCustomCfwContext();
-    if (ctx != 0 && ctx->lens.dark) {
+    if (ctx != 0 && ctx->lens.dark && cfw_display_lease_live(ctx->lens.lease_deadline, FW_MS_TICK)) {
         cfw_lens_dark_copy(ctx);
         return;
     }
@@ -989,7 +989,7 @@ void display_copy_hook(void) {
         if (ctx && ctx->cache_lost && !ctx->cache_preparing && ctx->magic == CFW_CTX_MAGIC) cfw_cache_reap(ctx);
         if (ctx && ctx->direct_active) {
             uint32_t deadline = ctx->direct_lease_deadline;
-            if (deadline != 0 && (int32_t)(deadline - FW_MS_TICK) > 0)
+            if (cfw_display_lease_live(deadline, FW_MS_TICK))
                 return;                                  /* preserve the physical direct frame */
             ctx->direct_active = 0;                       /* fail open to the stock compositor */
         }

@@ -79,6 +79,8 @@ typedef struct {
     volatile uint8_t full;
     uint8_t  mask, blank, powered_down, ticking, downs, ups;
     uint8_t  notify_buf[16];
+    uint32_t idle_since;
+    volatile uint8_t idle, pending_blank, sleep_disabled, linked;
 } cfw_lens_panel;
 
 /* One aligned word publishes a consistent size/CRC pair across the BLE and
@@ -359,6 +361,9 @@ typedef struct {
     uint8_t  dwt_prior;                     /* bit 0 CYCCNTENA, bit 1 TRCENA before we did */
     cfw_stabilizer stab;
     cfw_lens_panel lens;
+    uint32_t wake_input_timer;
+    volatile uint32_t wake_input_deadline;
+    volatile uint8_t wake_input_closed;
 } customCfwContext;
 
 

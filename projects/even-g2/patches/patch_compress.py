@@ -571,6 +571,10 @@ def layout(img):
         *[(g2f(site), orig, enc_bl(site, volume_gate_addr),
            f"bl mic_gate_process @ {site:#x} (volume gate before SVC_PcmAppProcessData)")
           for site, orig in VOLUME_GATE_BL_SITES.items()],
+        (g2f(0x559ce8), "fff712fc", enc_bl(0x559ce8, base + _fn(built, "wake_audio_dispatch")["offset"]),
+         "audio thread codec control and idle mic input"),
+        (g2f(0x559b90), "4cf7e7fb", enc_bl(0x559b90, base + _fn(built, "wake_voice_event")["offset"]),
+         "Even AI voice event under the wake input lease"),
         # redirect the settings responder send -> settings_send_wrapper (caps field 100)
         (g2f(SETTINGS_BL_SITE[0]), SETTINGS_BL_SITE[1], enc_bl(SETTINGS_BL_SITE[0], settings_addr),
          "bl settings_send_wrapper (append caps field 100)"),

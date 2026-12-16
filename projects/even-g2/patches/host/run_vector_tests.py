@@ -53,7 +53,7 @@ def main():
             raise RuntimeError(f"Cannot find keyboard timer function {name}")
         timers.append(match[0])
     (out / "keyboard_timer_functions.inc").write_text("\n\n".join(timers) + "\n")
-    for test in ("ancs_relay", "upstream", "keyboard", "volume_gate", "stabilize", "lens_panel", "transport"):
+    for test in ("ancs_relay", "upstream", "keyboard", "volume_gate", "stabilize", "lens_panel", "wake_input", "transport"):
         binary = out / f"{test}_host_test"
         libs = ["-lz"] if test == "transport" else []   # the host inflater stands in for the firmware's zlib
         run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,

@@ -10,6 +10,7 @@ typedef struct {
     uint32_t n;
     uint8_t direct_submitted;
     uint8_t direct_failed;
+    uint8_t sleep_blank;
     cfw_rect r[CFW_RECT_MAX];
 } cfw_rectlist;
 

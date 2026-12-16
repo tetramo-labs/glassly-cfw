@@ -41,6 +41,7 @@
 #include "lens_panel.c"
 #include "keyboard.c"
 #include "mic_control.c"
+#include "wake_input.c"
 #include "volume_gate.c"
 #include "ancs_relay.c"
 #include "als_sensor.c"

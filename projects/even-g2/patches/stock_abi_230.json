@@ -236,6 +236,12 @@
    "0x200008b8": 1,
    "0x20077834": 1,
    "0x20077a34": 1
+  },
+  "wake_input.c": {
+   "0x004a6363": 1,
+   "0x00559511": 1,
+   "0x0059c159": 1,
+   "0x0059c235": 1
   }
  },
  "dependencies": [
@@ -4904,6 +4910,41 @@
    "address": "0x005591b4",
    "bytes": "2c6c0720",
    "label": "BQ27427 status update cache literal"
+  },
+  {
+   "address": "0x00559510",
+   "bytes": "3eb5010000200c68002200e0521c082a12d2dff80439200033f8325080b2a842f4d103ebc20040680028efd0080003ebc2014968884728e0082a26d1e4f6fff8800711d52000",
+   "label": "Audio thread dispatch of three-word messages"
+  },
+  {
+   "address": "0x0059c158",
+   "bytes": "18b585b00221002204ac20009ff6beffc82204a90120fff7bffb0400002c03d1bdf81000012830d0a1f6e5fa800712d5bdf8100003900294dff8f004019040f252300090dff8e834dff82423dff824130120a1f677fda1f6cefac00703d4a1f6cafa40070ad5dff8cc14bdf81000009023000a005ff09060a0f610ff002c02d15ff0ff34ffe7200020e0a1f6b4fa80070cd5dff8a404019040f255300090dff89034b34ab3490320a1f64cfda1f6a3fac00703d4a1f69ffa400706d5dff87c140a005ff04060a0f6e9fe002006b010bd",
+   "label": "GX8002 digital microphone open with acknowledgement"
+  },
+  {
+   "address": "0x0059c234",
+   "bytes": "18b585b00221002204ac20009ff650ffc82204a90020fff751fb0400002c03d1bdf8100001282ed0a1f677fa800710d5bdf8100003900294dff82804019040f25e300090dff82034924a93490120a1f60bfda1f662fac00703d4a1f65efa40070ad5dff80814bdf81000009023000a005ff09060a0f6a4fe002c02d15ff0ff34ffe7200020e0a1f648fa80070cd5dff8e003019040f261300090dff8cc337d4a7d490320a1f6e0fca1f637fac00703d4a1f633fa400706d5dff8b8130a005ff04060a0f67dfe002006b010bd",
+   "label": "GX8002 digital microphone close with acknowledgement"
+  },
+  {
+   "address": "0x00559878",
+   "bytes": "42f06efc3220e9f654f9012042f0aafd3220e9f64ef93ff0a9fbfff7c6fc11e00020dff8e01508700020dff8b8150860fff7eafc3ff006fc3220e9f63af9002042f090fd1fbd",
+   "label": "Stock codec start opens digital mic and stop disables I2S"
+  },
+  {
+   "address": "0x005599cc",
+   "bytes": "1fb5694600220023002481e81c000021009101210191c0b202906846fff7d8fd1fbd",
+   "label": "Stock audio message 0 with byte argument"
+  },
+  {
+   "address": "0x00559b7e",
+   "bytes": "9df810000c2802d00d2805d036e0002101204cf7e7fb31e0",
+   "label": "Wake event type 12 before Even AI"
+  },
+  {
+   "address": "0x004a6362",
+   "bytes": "33b585b004002000c0b2012840f0dd80",
+   "label": "Even AI wake handler"
   }
  ],
  "patch_sites": [
@@ -5020,6 +5061,16 @@
   {
    "address": "0x0055973a",
    "old": "40f021f8",
+   "write_size": 4
+  },
+  {
+   "address": "0x00559ce8",
+   "old": "fff712fc",
+   "write_size": 4
+  },
+  {
+   "address": "0x00559b90",
+   "old": "4cf7e7fb",
    "write_size": 4
   },
   {

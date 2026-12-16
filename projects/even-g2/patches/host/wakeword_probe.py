@@ -1,0 +1,179 @@
+"""Replay G2 2.3.0.24 CONFIG and a synthetic codec interrupt offline."""
+
+import hashlib
+from pathlib import Path
+import struct
+import sys
+
+from blackwall_package import parse_bundle
+from unicorn import (
+    Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_MODE_MCLASS, UC_HOOK_CODE,
+    UC_PROT_READ, UC_PROT_EXEC,
+)
+from unicorn.arm_const import (
+    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4, UC_ARM_REG_R5,
+    UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
+)
+
+IMAGES = {
+    "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979": "stock",
+    "bc6aa1de703dfd456fd8fdd8de2cf9d917a0ab88291facaacfd3e215d5cb9ebd": "CFW 65",
+    "679f695bb756e92684de658f24a457377f242b7eb8e51ab73b944b156486c81f": "CFW 67",
+    "7fd7205f6fe7d9e66aade8ef1ff76452122a22055bae6f0d94e8172e15c8ba09": "CFW 66",
+}
+PACKETS = (bytes.fromhex("080a10086a021020"), bytes.fromhex("080a10086a0408011020"))
+RETURN = 0x100000
+SWITCH = 0x20077D6C
+POWER = 0x20078445
+LOG = 0x43D74E
+GET_EVENT = 0x59C4E0
+DISPATCH = 0x46AAEE
+CODE = (
+    (0x7CDA60, 0x7F0000), (0x5599CC, 0x5599EE), (0x559CE8, 0x559CEC),
+    (0x559510, 0x55959C), (0x4A9FDC, 0x4A9FE0),
+    (0x59C158, 0x59C228), (0x59C234, 0x59C300),
+    (0x43C0E4, 0x43C280), (0x4ED000, 0x4EDC00), (0x4EA204, 0x4EA260),
+    (0x4FA472, 0x4FA732), (0x4FC2DC, 0x4FC3B0), (0x49DD00, 0x49FD00),
+    (0x492C9C, 0x492CD6), (0x439B20, 0x439DF0), (0x4A5E1A, 0x4A5E3C),
+    (0x559A2E, 0x559BFE), (0x598FDE, 0x598FE4), (0x4A6362, 0x4A655C),
+    (0x4A5ED6, 0x4A60C6), (0x4FA24E, 0x4FA270), (0x4F916A, 0x4F9196),
+    (0x5597F0, 0x5598BE), (0x4BFF34, 0x4BFF3A),
+)
+
+
+def replay(main, switch, side, experiment):
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    cpu.mem_map(0x430000, 0x3D0000)
+    cpu.mem_write(0x438000, main)
+    cpu.mem_protect(0x430000, 0x3D0000, UC_PROT_READ | UC_PROT_EXEC)
+    cpu.mem_map(0x20000000, 0x400000)
+    cpu.mem_map(RETURN, 0x1000)
+    cpu.mem_write(0x200778B8, bytes([1]))
+    cpu.mem_write(SWITCH, bytes([1 - switch]))
+    cpu.mem_write(POWER, bytes([1, 1]))
+    cpu.mem_write(0x20001000, PACKETS[switch])
+    cpu.reg_write(UC_ARM_REG_R4, 0x20001000)
+    cpu.reg_write(UC_ARM_REG_R5, len(PACKETS[switch]))
+    calls = []
+    timers = []
+    queued = []
+    dmic = []
+    cpu.mem_write(0x20004EB0, struct.pack("<II", 0, 0x5597F1))
+    cpu.mem_write(0x20077E4C, struct.pack("<I", 1000))
+    stubs = {
+        0x465D4C: side, 0x442880: 50000, 0x442F90: 0, 0x442FF6: 0, LOG: 0,
+        0x559280: 0, 0x5990BC: 0, 0x442B2A: 0, 0x59C3DC: 0,
+        0x5574C0: 0, 0x59A480: 0, GET_EVENT: 0, 0x59A4E4: 0, 0x46F178: 1,
+        0x44AE14: 0, 0x46D4A8: 0, 0x46D378: 0, 0x46F05C: 0, 0x4FCF32: 1,
+        DISPATCH: 0, 0x45855E: 0x20010000, 0x442B64: 7, 0x442C4C: 0,
+        0x55959C: 0, 0x59B8F0: 0, 0x598FE4: 0, 0x559222: 0,
+    }
+
+    def hook(uc, address, size, data):
+        if address in (0x4FA710, 0x559CEC, 0x4A9FE0):
+            uc.emu_stop()
+            return
+        if address not in stubs:
+            if not any(start <= address < end for start, end in CODE):
+                raise ValueError(f"Unexpected instruction at {address:#x}")
+            return
+        arg = uc.reg_read(UC_ARM_REG_R0)
+        if address == 0x442B64:
+            timers.append((arg, uc.reg_read(UC_ARM_REG_R2)))
+        elif address == 0x55959C:
+            queued.append(bytes(uc.mem_read(arg, 12)))
+        elif address == 0x59B8F0:
+            dmic.append(arg)
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([1, 0]))
+        elif address in (0x598FE4, 0x5990BC):
+            uc.mem_write(POWER + 1, bytes([int(address == 0x598FE4)]))
+        elif address == 0x5574C0:
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes(1))
+        elif address == GET_EVENT:
+            uc.mem_write(arg, bytes([12, 0, 0, 0]))
+        elif address == DISPATCH:
+            assert arg == 7 and uc.reg_read(UC_ARM_REG_R2) == 11
+        if address != LOG:
+            calls.append((address, arg))
+        uc.reg_write(UC_ARM_REG_R0, stubs[address])
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    cpu.hook_add(UC_HOOK_CODE, hook)
+
+    def invoke(entry, arg=0, stop=RETURN, param=0):
+        calls.clear()
+        cpu.reg_write(UC_ARM_REG_SP, 0x2000F000)
+        cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
+        cpu.reg_write(UC_ARM_REG_R0, arg)
+        cpu.reg_write(UC_ARM_REG_R1, param)
+        cpu.emu_start(entry | 1, RETURN, count=100000)
+        assert cpu.reg_read(UC_ARM_REG_PC) == stop
+        return [address for address, value in calls]
+
+    config = invoke(0x4FA472, stop=0x4FA710)
+    assert cpu.mem_read(SWITCH, 2) == bytes([switch, 32])
+    assert config == [0x465D4C] + ([0x442880] if side == 1 else []) + [0x442F90, 0x442FF6]
+    assert cpu.mem_read(POWER, 2) == bytes([1, 1])
+    stop_calls = invoke(0x5597F0, 0x20002000)
+    assert stop_calls == [0x559280, 0x5990BC, 0x442B2A, 0x59C3DC] and calls[-1][1] == 0
+    assert cpu.mem_read(POWER, 1) == bytes([1])
+    events = invoke(0x559A2E)
+    assert events.count(GET_EVENT) == 1 and events.count(DISPATCH) == 1 - switch
+    if experiment:
+        def setting(value):
+            payload = bytes.fromhex("08011000aa060646430108") + bytes([value, 0])
+            cpu.mem_write(0x20002100, payload)
+            cpu.mem_write(0x20002200, struct.pack("<IIII", 0, 0x20002100, len(payload), 0))
+            stubs[0x49F1A4] = 1
+            invoke(0x4A9FDC, 0x20002200, 0x4A9FE0)
+            del stubs[0x49F1A4]
+
+        def dispatch(msg):
+            cpu.mem_write(0x20002300, msg)
+            return invoke(0x559CE8, 0x20002300, 0x559CEC)
+
+        stubs[0x442880] += 1000
+        setting(1)
+        assert len(queued) == 1 and len(timers) == 1
+        dispatch(queued.pop())
+        assert dmic == [0]
+        assert DISPATCH not in invoke(0x559A2E)
+        start = dispatch(struct.pack("<III", 0, 1, 1))
+        assert dmic == [0, 1] and 0x598FE4 in start
+        assert DISPATCH not in invoke(0x559A2E)
+        dispatch(struct.pack("<III", 0, 1, 0))
+        assert dmic == [0, 1, 0]
+        setting(0)
+        dispatch(queued.pop())
+        assert dmic == [0, 1, 0, 1]
+        stubs[0x442880] += 1000
+        setting(1)
+        dispatch(queued.pop())
+        cpu.mem_write(0x20077E4C, struct.pack("<I", 91000))
+        invoke(*timers[0])
+        dispatch(queued.pop())
+        assert dmic == [0, 1, 0, 1, 0, 1]
+        assert invoke(0x559A2E).count(DISPATCH) == 1 - switch
+    print(f"  side={side} switch={switch} baseline_dispatches={events.count(DISPATCH)} dmic={dmic}")
+
+
+def probe(path):
+    data = path.read_bytes()
+    profile = IMAGES.get(hashlib.sha256(data).hexdigest())
+    if not profile:
+        raise ValueError(f"Unreviewed image {path}")
+    bundle = parse_bundle(data)
+    main = next(c.payload[32:] for c in bundle if c.type_id == 0)
+    codec = next(c.payload for c in bundle if c.type_id == 4)
+    assert b"hey_even" in codec and b"hi_even" in codec
+    print(profile)
+    for switch in (0, 1):
+        for side in (1, 2):
+            replay(main, switch, side, profile == "CFW 67")
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) < 2:
+        sys.exit("Run with assertions enabled and one or more reviewed G2 bundles")
+    for filename in sys.argv[1:]:
+        probe(Path(filename))

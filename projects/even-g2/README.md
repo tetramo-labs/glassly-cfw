@@ -538,6 +538,43 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Idle power and sleep diagnostics (revision 68, experimental)
+
+After an explicit blank and a panel manager shutdown, the one-second
+device task pauses automatic light sensing on the master and requests the
+stock slow BLE profile on eligible fast links. A passive light client keeps
+its readings. Recording and explicit fast BLE override the slowdown.
+The central decides which interval to grant. On wake, the device task
+reopens automatic light sensing if still enabled and restores any fast
+link it changed. The next sensor opening starts a fresh measurement.
+
+Settings field 101 accepts `['F','C',1,9,flags,0]`. Bit 0 opts into
+suspending head-up sensing while blank. Other IMU clients retain their
+votes. Bit 1 confirms that the active eye was blanked in mono mode.
+Both bits expire after 90 seconds without renewal. Zero releases both.
+The policy also requires a live phone link and framebuffer lease.
+
+Settings field 138 contains ten little-endian 32-bit words for one temple.
+Use unsigned differences across replies on the same connection, interpreting
+the current and power differences as signed. The phone reads these counters
+about every 50 seconds. No additional sensor polls are needed.
+
+| Word | Meaning |
+| --- | --- |
+| 0 | Successful nPM or BQ cache updates with valid voltage and current |
+| 1 | Sum of mV × mA in microwatts |
+| 2–3 | Elapsed STIMER ticks in deep and normal FreeRTOS sleep calls |
+| 4 | STIMER at the snapshot |
+| 5 | Bits 0–3 indicate idle, light paused, head-up paused and slow link requested. Bits 4–5 identify nPM (1) or BQ (2). Bit 6 reports panel manager off. Bits 8–23 report the negotiated interval in 1.25 ms units and bits 24–31 report latency. |
+| 6 | Sum of signed mA readings |
+| 7 | Count of readings at or above 25 mA |
+| 8–9 | Deep and normal sleep entry counts |
+
+Divide each sleep tick difference by the elapsed STIMER difference. The
+firmware reads SLEEPDEEP after the stock HAL applies its veto. The timing
+includes HAL entry and exit work. It cannot verify electrical rail state or
+GX8002 sleep. This revision has only been tested offline.
+
 ### Disable Hey Even while idle (revision 67, experimental)
 
 The battery experiment defaults to off. The Glassly App sends settings
@@ -610,7 +647,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock, v65, v66 and v67 bundles. On v67 it also replays the experiment with simulated codec acknowledgements.
+from this directory. The probe accepts the pinned stock and v65 through v68 bundles. On v67 and v68 it also replays the experiment with simulated codec acknowledgements. On v68 it exercises the gauge hooks and sleep accounting with simulated timer and system control values.
 
 ```sh
 uv run --no-project --with unicorn python patches/host/wakeword_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin

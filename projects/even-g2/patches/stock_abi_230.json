@@ -242,6 +242,13 @@
    "0x00559511": 1,
    "0x0059c159": 1,
    "0x0059c235": 1
+  },
+  "power.c": {
+   "0x00470581": 1,
+   "0x004718af": 1,
+   "0x0049d149": 1,
+   "0x004e00ed": 1,
+   "0x200779d4": 1
   }
  },
  "dependencies": [
@@ -4945,6 +4952,41 @@
    "address": "0x004a6362",
    "bytes": "33b585b004002000c0b2012840f0dd80",
    "label": "Even AI wake handler"
+  },
+  {
+   "address": "0x00470580",
+   "bytes": "30b585b0f5f7e2fb01281dd0cdf7dff8",
+   "label": "head-up settings restore"
+  },
+  {
+   "address": "0x004ba41c",
+   "bytes": "55480068704755480068704754480068",
+   "label": "head-up hub client state"
+  },
+  {
+   "address": "0x004718ae",
+   "bytes": "80b555f0ecf9fff7d3ff002803d00020",
+   "label": "FreeRTOS idle sleep"
+  },
+  {
+   "address": "0x0049d148",
+   "bytes": "e0b5314869464df031fa684600994268",
+   "label": "STIMER counter"
+  },
+  {
+   "address": "0x004e00ec",
+   "bytes": "78b589b0002042f09afd017801292fd1",
+   "label": "device battery check"
+  },
+  {
+   "address": "0x0044d71c",
+   "bytes": "dff89008016851f004010160dff86cb8",
+   "label": "deep sleep selection"
+  },
+  {
+   "address": "0x0044d86e",
+   "bytes": "dff84007016831f004010160dff86807",
+   "label": "normal sleep selection"
   }
  ],
  "patch_sites": [
@@ -5061,6 +5103,26 @@
   {
    "address": "0x0055973a",
    "old": "40f021f8",
+   "write_size": 4
+  },
+  {
+   "address": "0x0045910e",
+   "old": "18f0cefb",
+   "write_size": 4
+  },
+  {
+   "address": "0x004dff34",
+   "old": "00f0daf8",
+   "write_size": 4
+  },
+  {
+   "address": "0x0052e288",
+   "old": "9df80c00",
+   "write_size": 4
+  },
+  {
+   "address": "0x00558ff6",
+   "old": "8e60cf60",
    "write_size": 4
   },
   {

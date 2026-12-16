@@ -39,12 +39,15 @@
 #include "settings_ext.c"
 #include "stabilize.c"
 #include "lens_panel.c"
+#pragma clang attribute push (__attribute__((minsize)), apply_to = function)
 #include "keyboard.c"
+#pragma clang attribute pop
 #include "mic_control.c"
 #include "wake_input.c"
 #include "volume_gate.c"
 #include "ancs_relay.c"
 #include "als_sensor.c"
+#include "power.c"
 #include "gesture_fwd.c"
 #include "debug.c"
 

@@ -48,6 +48,15 @@
 
 /* Sidecar for a stock IMU ring record; written/read on the sensor-hub task. */
 typedef struct {
+    uint32_t samples, microwatts, deep, normal;
+    uint32_t milliamps, high_current, deep_entries, normal_entries;
+    uint8_t gauge_type;
+    volatile uint32_t deadline;
+    volatile uint8_t options;
+    uint8_t blank, als, head, slow;
+} cfw_power;
+
+typedef struct {
     uint32_t timestamp;
     uint8_t accuracy, anomalies, source, flags;
 } cfw_compass_sample;
@@ -364,6 +373,7 @@ typedef struct {
     uint32_t wake_input_timer;
     volatile uint32_t wake_input_deadline;
     volatile uint8_t wake_input_closed;
+    cfw_power power;
 } customCfwContext;
 
 

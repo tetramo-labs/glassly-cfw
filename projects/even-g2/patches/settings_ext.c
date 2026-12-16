@@ -119,6 +119,8 @@ typedef unsigned (*wear_status_fn)(void);
 #define FACECLAW_OP_FB_RELEASE 6u
 #define FACECLAW_OP_WEAR_QUERY 7u
 #define FACECLAW_OP_WAKE_INPUT 8u
+#define FACECLAW_OP_IDLE 9u
+static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity);
 static void wake_input_control(customCfwContext *ctx, int disable);
 #define FACECLAW_EVENT_WAKE    1u
 #define FACECLAW_EVENT_TAP     2u
@@ -390,6 +392,9 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
         cfw_cache_lose(ctx);
     } else if (op == FACECLAW_OP_WAKE_INPUT && len == 6 && nonce <= 1u) {
         wake_input_control(ctx, nonce);
+    } else if (op == FACECLAW_OP_IDLE && len == 6 && nonce <= 3u) {
+        ctx->power.options = (uint8_t)nonce;
+        ctx->power.deadline = nonce ? FW_MS_TICK + CFW_DISPLAY_LEASE_MS : 0;
     } else if (op == FACECLAW_OP_WEAR_QUERY) {
         unsigned status = FW_WEAR_STATUS();
         if (status == 1u || status == 2u)
@@ -672,7 +677,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/67";
+        static const char caps[] = "GLASSLYCFW/68";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);
@@ -680,6 +685,7 @@ int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
         len = mic_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
         len = ble_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
         len = volume_gate_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
+        len = power_append_status(buf, len, 230u);
         /* Keep the settings reply inside one BLE frame. The ring report is
          * a separate notification, with the same field/body as upstream mode 17. */
         int result = ((send_fn)FW_SEND)(type, sid, buf, len);

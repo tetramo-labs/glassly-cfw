@@ -11,11 +11,12 @@ from unicorn import (
     UC_PROT_READ, UC_PROT_EXEC,
 )
 from unicorn.arm_const import (
-    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4, UC_ARM_REG_R5,
+    UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7,
     UC_ARM_REG_SP, UC_ARM_REG_LR, UC_ARM_REG_PC,
 )
 
 IMAGES = {
+    "3b4bc561c19c5e815c383c5e1ef0c79c2e0dc6e348d243f26a7917b6f16f6934": "CFW 68",
     "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979": "stock",
     "bc6aa1de703dfd456fd8fdd8de2cf9d917a0ab88291facaacfd3e215d5cb9ebd": "CFW 65",
     "679f695bb756e92684de658f24a457377f242b7eb8e51ab73b944b156486c81f": "CFW 67",
@@ -157,6 +158,66 @@ def replay(main, switch, side, experiment):
     print(f"  side={side} switch={switch} baseline_dispatches={events.count(DISPATCH)} dmic={dmic}")
 
 
+def replay_power(main):
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+    cpu.mem_map(0x430000, 0x3D0000)
+    cpu.mem_write(0x438000, main)
+    cpu.mem_protect(0x430000, 0x3D0000, UC_PROT_READ | UC_PROT_EXEC)
+    cpu.mem_map(0x20000000, 0x400000)
+    cpu.mem_map(0xE000E000, 0x1000)
+    ctx, cache, stack = 0x20010000, 0x20076C2C, 0x2000F000
+    cpu.mem_write(0x2029F59C, struct.pack("<I", ctx))
+    cpu.mem_write(ctx, struct.pack("<I", 0xC0FFEE72))
+    cpu.mem_write(ctx + 0x360, struct.pack("<I", 0xC34))
+    cpu.reg_write(UC_ARM_REG_SP, stack)
+    ticks = iter([0xFFFFFFF0, 16, 32, 160])
+    modes = iter([0, 4])
+    checks = []
+
+    def hook(uc, address, size, data):
+        if address == 0x49D148:
+            value = next(ticks)
+        elif address == 0x4718AE:
+            assert uc.reg_read(UC_ARM_REG_R0) == 8
+            uc.mem_write(0xE000ED10, struct.pack("<I", next(modes)))
+            value = 0
+        elif address == 0x4E00EC:
+            checks.append(address)
+            value = 0
+        elif address == 0x465D4C:
+            value = 1
+        else:
+            return
+        uc.reg_write(UC_ARM_REG_R0, value)
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    cpu.hook_add(UC_HOOK_CODE, hook)
+
+    def invoke(address):
+        cpu.emu_start(address | 1, address + 4, count=2048)
+        assert cpu.reg_read(UC_ARM_REG_PC) == address + 4
+        assert cpu.reg_read(UC_ARM_REG_SP) == stack
+
+    cpu.mem_write(cache + 8, struct.pack("<ii", 4000, 26))
+    cpu.mem_write(stack + 12, bytes([0x75]))
+    invoke(0x52E288)
+    assert cpu.reg_read(UC_ARM_REG_R0) == 0x75
+    cpu.reg_write(UC_ARM_REG_R1, cache)
+    cpu.reg_write(UC_ARM_REG_R6, 3900)
+    cpu.reg_write(UC_ARM_REG_R7, -2)
+    invoke(0x558FF6)
+    assert cpu.reg_read(UC_ARM_REG_R1) == cache
+    assert cpu.mem_read(cache + 8, 8) == struct.pack("<ii", 3900, -2)
+    invoke(0x4DFF34)
+    assert checks == [0x4E00EC]
+    for _ in range(2):
+        cpu.reg_write(UC_ARM_REG_R0, 8)
+        invoke(0x45910E)
+        assert cpu.reg_read(UC_ARM_REG_R0) == 0
+    assert struct.unpack("<8IB", cpu.mem_read(ctx + 0xC04, 33)) == (2, 96200, 128, 32, 24, 1, 1, 1, 2)
+    print("  nPM and BQ samples, device task, normal and deep sleep, timer wrap passed")
+
+
 def probe(path):
     data = path.read_bytes()
     profile = IMAGES.get(hashlib.sha256(data).hexdigest())
@@ -167,9 +228,11 @@ def probe(path):
     codec = next(c.payload for c in bundle if c.type_id == 4)
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
+    if profile == "CFW 68":
+        replay_power(main)
     for switch in (0, 1):
         for side in (1, 2):
-            replay(main, switch, side, profile == "CFW 67")
+            replay(main, switch, side, profile in ("CFW 67", "CFW 68"))
 
 
 if __name__ == "__main__":

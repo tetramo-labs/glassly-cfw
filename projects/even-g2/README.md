@@ -538,6 +538,31 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Battery diagnostics (revision 65, experimental)
+
+Glassly CFW 65 uses six reserved bytes in the existing 24-byte settings
+diagnostic field 107. It reads the responding temple's stock charger cache.
+The phone normally requests settings from the right temple. This adds no
+gauge transactions, timers, or BLE requests. No hardware validation yet.
+
+| Byte offset | Value |
+| --- | --- |
+| 9 | `0xd1` for right, `0xd2` for left. Ignore the reading for any other value. |
+| 10 | Raw temple state of charge, 0 to 100 percent |
+| 11–12 | Voltage in mV, unsigned little-endian |
+| 13–14 | Average current in mA, signed little-endian. Stock treats negative values as charging. |
+
+The displayed pair percentage can differ from the raw temple reading.
+The app computes approximate mW from mV × mA / 1,000. The cache has no
+sample timestamp. A settings reply can repeat a previous gauge reading.
+
+The [openCFW gauge reconstruction](https://github.com/kalanihelekunihi/evenRealities-openCFW/blob/ccef3c7a460a8274b6bdf825ecd24d5b6797f599/g2/src/apollo-main/drivers/power/bq27427/drv_bq27427.c#L753-L792)
+identifies the published values. In stock 2.3.0.24 the update at
+`0x558f54` stores them at offsets 4, 8 and 12 of `0x20076c2c`. The charger
+trace at `0x4c1012` reads the same words. The local battery getter at
+`0x4c1b5c` checks the sign of the current. The ABI audit pins the instructions
+and all three cache pointers.
+
 ### Display recovery after a clock reset (revision 64)
 
 Revision 64 (`GLASSLYCFW/64`) ignores a retained wake, framebuffer or panel

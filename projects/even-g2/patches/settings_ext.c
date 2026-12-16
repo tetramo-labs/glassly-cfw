@@ -626,40 +626,45 @@ __attribute__((naked)) void faceclaw_evenai_display_entry(void) {
 // (earlier this had to be spelled out byte-by-byte to avoid a rodata section).
 #define SETTINGS_RESPONSE_CAPACITY 256u
 
-/* Revision 36: settings field 107 carries the failure diagnostics that the
- * debug overlay shows, so a phone or script can read them without a display.
- * Little-endian: [1][nack_count u16][nack_reason][worker_fail_mode]
- * [worker_fail_count u16][gate_timeouts u16][reserved 6 bytes, zero]
- * [direct_pending][direct_active][gate_held]
- * [alloc_fail_count u16][alloc_fail_heap][last_worker_us/100 u16][0]. */
+#define G2_CHARGER_CACHE ((const volatile int32_t *)0x20076c2cu)
 static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
     customCfwContext *ctx = faceclaw_context_if_valid();
-    if (!ctx) return len;
-    unsigned char d[24];
-    uint32_t gt = ctx->gate_timeouts > 0xffffu ? 0xffffu : ctx->gate_timeouts;
-    uint32_t af = ctx->alloc_fail_count > 0xffffu ? 0xffffu : ctx->alloc_fail_count;
-    uint32_t wu = ctx->last_worker_us / 100u;
-    if (wu > 0xffffu) wu = 0xffffu;
-    d[0] = 1;
-    d[1] = (unsigned char)ctx->nack_count; d[2] = (unsigned char)(ctx->nack_count >> 8);
-    d[3] = ctx->nack_reason;
-    d[4] = ctx->worker_fail_mode;
-    d[5] = (unsigned char)ctx->worker_fail_count; d[6] = (unsigned char)(ctx->worker_fail_count >> 8);
-    d[7] = (unsigned char)gt; d[8] = (unsigned char)(gt >> 8);
-    d[9] = d[10] = d[11] = d[12] = d[13] = d[14] = 0;   /* reserved */
-    d[15] = ctx->direct_pending;
-    d[16] = ctx->direct_active;
-    d[17] = ctx->gate_held;
-    d[18] = (unsigned char)af; d[19] = (unsigned char)(af >> 8);
-    d[20] = ctx->alloc_fail_heap;
-    d[21] = (unsigned char)wu; d[22] = (unsigned char)(wu >> 8);
-    d[23] = 0;
+    unsigned char d[24] = {1};
+    int32_t soc = G2_CHARGER_CACHE[1];
+    int32_t mv = G2_CHARGER_CACHE[2];
+    int32_t ma = G2_CHARGER_CACHE[3];
+    unsigned side = FW_SIDE_ID();
+    if ((side == 1 || side == 2) && soc >= 0 && soc <= 100 &&
+        mv >= 2000 && mv <= 5000 && ma >= -1000 && ma <= 1000) {
+        d[9] = (unsigned char)(0xd0u | side);
+        d[10] = (unsigned char)soc;
+        d[11] = (unsigned char)mv; d[12] = (unsigned char)(mv >> 8);
+        d[13] = (unsigned char)ma; d[14] = (unsigned char)((uint16_t)ma >> 8);
+    }
+    if (!ctx && !d[9]) return len;
+    if (ctx) {
+        uint32_t gt = ctx->gate_timeouts > 0xffffu ? 0xffffu : ctx->gate_timeouts;
+        uint32_t af = ctx->alloc_fail_count > 0xffffu ? 0xffffu : ctx->alloc_fail_count;
+        uint32_t wu = ctx->last_worker_us / 100u;
+        if (wu > 0xffffu) wu = 0xffffu;
+        d[1] = (unsigned char)ctx->nack_count; d[2] = (unsigned char)(ctx->nack_count >> 8);
+        d[3] = ctx->nack_reason;
+        d[4] = ctx->worker_fail_mode;
+        d[5] = (unsigned char)ctx->worker_fail_count; d[6] = (unsigned char)(ctx->worker_fail_count >> 8);
+        d[7] = (unsigned char)gt; d[8] = (unsigned char)(gt >> 8);
+        d[15] = ctx->direct_pending;
+        d[16] = ctx->direct_active;
+        d[17] = ctx->gate_held;
+        d[18] = (unsigned char)af; d[19] = (unsigned char)(af >> 8);
+        d[20] = ctx->alloc_fail_heap;
+        d[21] = (unsigned char)wu; d[22] = (unsigned char)(wu >> 8);
+    }
     return pb_append_bytes_field(buf, len, capacity, 107u, d, (unsigned)sizeof(d));
 }
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/64";
+        static const char caps[] = "GLASSLYCFW/65";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

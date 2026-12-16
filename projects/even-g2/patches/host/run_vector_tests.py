@@ -34,10 +34,11 @@ def main():
     functions = []
     for source, name in (("settings_ext.c", "faceclaw_read_varint"),
                          ("settings_ext.c", "faceclaw_scan_settings_control"),
+                         ("settings_ext.c", "diag_append_status"),
                          ("settings_ext.c", "settings_send_wrapper"),
                          ("zlib_glue.c", "is_shadow_message")):
         code = (ROOT / "patches" / source).read_text()
-        match = re.search(r"^(?:static )?(?:int|void) " + name + r"\([^;{]*\) \{\n.*?^\}", code, re.M | re.S)
+        match = re.search(r"^(?:static )?(?:int|void|unsigned) " + name + r"\([^;{]*\) \{\n.*?^\}", code, re.M | re.S)
         if not match:
             raise RuntimeError(f"Cannot find production function {name}")
         functions.append(match[0])

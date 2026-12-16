@@ -177,7 +177,8 @@
    "0x0047f025": 1,
    "0x0049f1a5": 1,
    "0x004adddb": 1,
-   "0x20000000": 1
+   "0x20000000": 1,
+   "0x20076c2c": 1
   },
   "stabilize.c": {
    "0x0047ef05": 1,
@@ -3978,6 +3979,19 @@
     }
    ],
    "review": "Revision 63, located in 2.3.0.24 only. Display manager state getter: ldr r0, =0x20077818; ldr r0, [r0]; bx lr. Disp_Mgr_ThreadHandler (47a744) sets the word to 1 after message 1 and to 0 after message 5, and refreshes (message 3) only while it is 1; the copy and the display gate give before that check run either way"
+  },
+  {
+   "old": null,
+   "new": "0x20076c2c",
+   "method": "charger trace 0x206 and charger_get_local_battery_info literal witnesses",
+   "uses": [
+    {
+     "file": "settings_ext.c",
+     "address": "0x20076c2c",
+     "count": 1
+    }
+   ],
+   "stock_guard_size": 0
   }
  ],
  "guards": [
@@ -4855,6 +4869,41 @@
    "address": "0x0047b08c",
    "bytes": "18780720",
    "label": "lens panel: display manager state literal 0x20077818"
+  },
+  {
+   "address": "0x004c1012",
+   "bytes": "dff8880a694642684a6082688a60c268ca600269",
+   "label": "charger trace 0x206 reads SOC, mV, mA, temperature"
+  },
+  {
+   "address": "0x004c1a9c",
+   "bytes": "2c6c0720",
+   "label": "charger trace cache literal"
+  },
+  {
+   "address": "0x004c1b66",
+   "bytes": "4b494a680260",
+   "label": "charger local SOC getter"
+  },
+  {
+   "address": "0x004c1bc4",
+   "bytes": "c968002901d5012100e00021",
+   "label": "charger local charging predicate uses negative current"
+  },
+  {
+   "address": "0x004c1c94",
+   "bytes": "2c6c0720",
+   "label": "charger local battery cache literal"
+  },
+  {
+   "address": "0x00558fae",
+   "bytes": "fff76ff80400fff797f80500fff7c1f80600fff722f9fff725f9fff728f9fff72bf9fff72ef90700fff759f9fff785f9fff788f9fff78bf9fff78ef9fff791f9fff794f970494c608e60cf60",
+   "label": "BQ27427 status update reads SOC, mV, average mA and publishes them at offsets 4, 8, 12"
+  },
+  {
+   "address": "0x005591b4",
+   "bytes": "2c6c0720",
+   "label": "BQ27427 status update cache literal"
   }
  ],
  "patch_sites": [

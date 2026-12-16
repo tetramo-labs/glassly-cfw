@@ -48,10 +48,11 @@ static unsigned mic_append_status(unsigned char *buf, unsigned len, unsigned cap
     const unsigned char mic[21] = {'M', 'C', 1};
     return pb_append_bytes_field(buf, len, capacity, 104, mic, sizeof(mic));
 }
-static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
-    const unsigned char d[24] = {1};                 /* revision 36 field 107 (all counters zero) */
-    return pb_append_bytes_field(buf, len, capacity, 107, d, sizeof(d));
-}
+static int32_t charger_cache[4];
+#define G2_CHARGER_CACHE charger_cache
+static unsigned host_side(void) { return side; }
+#define FW_SIDE_ID host_side
+#define faceclaw_context_if_valid peekCustomCfwContext
 static int ancs_controls, keyboard_controls;
 static void keyboard_apply_control(const uint8_t *p, uint32_t n) {
     assert(n == 8 && p[0] == 'K' && p[1] == 'B' && p[2] == 1); keyboard_controls++;
@@ -192,9 +193,23 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/64",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/65",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27); /* revision string, diagnostics, microphone, BLE and volume gate status */
-    assert(field(sent[0],sent_len[0],107,&n) && n == 24);
+    const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
+    assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
+    uint8_t gauge[32];
+    charger_cache[1] = 78; charger_cache[2] = 3900; charger_cache[3] = 12;
+    have_ctx = 0;
+    assert(diag_append_status(gauge, 0, 26) == 0);
+    assert(diag_append_status(gauge, 0, sizeof gauge) == 27);
+    diag = field(gauge, 27, 107, &n);
+    assert(diag && n == 24 && !memcmp(diag+9, (uint8_t[]){0xd1,78,0x3c,0x0f,12,0}, 6));
+    side = 2; charger_cache[3] = -25;
+    assert(diag_append_status(gauge, 0, sizeof gauge) == 27);
+    assert(!memcmp(diag+9, (uint8_t[]){0xd2,78,0x3c,0x0f,0xe7,0xff}, 6));
+    charger_cache[2] = 0;
+    assert(diag_append_status(gauge, 0, sizeof gauge) == 0);
+    side = 1; have_ctx = 1;
     assert(field(sent[0],sent_len[0],133,&n) && n == 24);
     assert(sent_len[0] + 2 <= 232); /* payload plus CRC stays in one BLE frame */
     assert(field(sent[0],sent_len[0],104,&n) && n == 21);

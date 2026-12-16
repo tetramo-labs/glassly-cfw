@@ -34,6 +34,7 @@ export interface GlasslyCfw {
 export interface GlasslyDiag {
   nackCount: number; nackReason: number; workerFailMode: number; workerFailCount: number;
   gateTimeouts: number; execTimeouts: number; execState: number; execLast: number; execWaitMs: number;
+  gauge: { side: "right" | "left"; level: number; millivolts: number; milliamps: number } | null;
   directPending: number; directActive: number; gateHeld: number;
   allocFailCount: number; allocFailHeap: number; lastWorkerUs: number;
 }
@@ -42,9 +43,16 @@ export function parseGlasslyDiag(settingsPb: Uint8Array): GlasslyDiag | null {
   const d = findLenDelimField(settingsPb, 107);
   if (!d || d.length < 23 || d[0] !== 1) return null;
   const u16 = (i: number) => d[i]! | (d[i + 1]! << 8);
+  const side = d[9] === 0xd1 ? "right" : d[9] === 0xd2 ? "left" : null;
+  const mv = u16(11);
+  const ma = (u16(13) << 16) >> 16;
+  const valid = d.length === 24 && d[10]! <= 100 && mv >= 2000 && mv <= 5000 && Math.abs(ma) <= 1000;
+  const gauge: GlasslyDiag["gauge"] = side && valid ? { side, level: d[10]!, millivolts: mv, milliamps: ma } : null;
   return {
+    gauge,
     nackCount: u16(1), nackReason: d[3]!, workerFailMode: d[4]!, workerFailCount: u16(5),
-    gateTimeouts: u16(7), execTimeouts: u16(9), execState: d[11]!, execLast: d[12]!, execWaitMs: u16(13),
+    gateTimeouts: u16(7), execTimeouts: gauge ? 0 : u16(9), execState: gauge ? 0 : d[11]!,
+    execLast: gauge ? 0 : d[12]!, execWaitMs: gauge ? 0 : u16(13),
     directPending: d[15]!, directActive: d[16]!, gateHeld: d[17]!,
     allocFailCount: u16(18), allocFailHeap: d[20]!, lastWorkerUs: u16(21) * 100,
   };
@@ -56,7 +64,8 @@ export function describeDiag(g: GlasslyDiag | null): string {
   if (!g) return "diag: n/a (needs revision 36)";
   return `diag: nack ${g.nackCount} (${NACK_REASONS[g.nackReason] ?? g.nackReason}) fail ${g.workerFailCount} mode ${g.workerFailMode}`
     + ` gate-timeouts ${g.gateTimeouts} pending ${g.directPending} active ${g.directActive} held ${g.gateHeld}`
-    + ` alloc-fail ${g.allocFailCount} heap ${g.allocFailHeap} worker ${g.lastWorkerUs} us`;
+    + ` alloc-fail ${g.allocFailCount} heap ${g.allocFailHeap} worker ${g.lastWorkerUs} us`
+    + (g.gauge ? ` ${g.gauge.side} temple ${g.gauge.level}% ${g.gauge.millivolts} mV ${g.gauge.milliamps} mA` : "");
 }
 
 // First top-level length-delimited field `fieldNo` of a protobuf message.

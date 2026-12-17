@@ -538,7 +538,7 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
-### Idle power and sleep diagnostics (revision 68, experimental)
+### Idle power and sleep diagnostics (revisions 68–69, experimental)
 
 After an explicit blank and a panel manager shutdown, the one-second
 device task pauses automatic light sensing on the master and requests the
@@ -547,6 +547,21 @@ its readings. Recording and explicit fast BLE override the slowdown.
 The central decides which interval to grant. On wake, the device task
 reopens automatic light sensing if still enabled and restores any fast
 link it changed. The next sensor opening starts a fresh measurement.
+
+Revision 69 retries a lost idle BLE request at most once per 60,000 OS
+ticks during continuous idle. It also retries if the stack reports slow
+mode applied while the live interval is still at most 30 ms with zero
+latency. Queued slow requests and a negotiated slow link are left alone.
+
+The stock display opens TIMER0 at `0x4456a8` and closes it at `0x445a6e`.
+Panel sleep leaves that UI clock running. The timer interrupt at
+`0x446294` advances LVGL by 1 ms per 6,000 counts. Revision 69 switches
+to 60,000 counts while blank and advances LVGL by 10 ms per interrupt.
+A pending frame or exit from blank restores the normal period. The
+handler changes the compare only near the start of the count to avoid
+missing the next match. FreeRTOS uses a separate STIMER compare.
+To check the result, divide the change in sleep entries by elapsed
+seconds on the same temple while the display stays blank.
 
 Settings field 101 accepts `['F','C',1,9,flags,0]`. Bit 0 opts into
 suspending head-up sensing while blank. Other IMU clients retain their
@@ -565,7 +580,7 @@ about every 50 seconds. No additional sensor polls are needed.
 | 1 | Sum of mV × mA in microwatts |
 | 2–3 | Elapsed STIMER ticks in deep and normal FreeRTOS sleep calls |
 | 4 | STIMER at the snapshot |
-| 5 | Bits 0–3 indicate idle, light paused, head-up paused and slow link requested. Bits 4–5 identify nPM (1) or BQ (2). Bit 6 reports panel manager off. Bits 8–23 report the negotiated interval in 1.25 ms units and bits 24–31 report latency. |
+| 5 | Bits 0–3 indicate idle, light paused, head-up paused and slow link requested. Bits 4–5 identify nPM (1) or BQ (2). Bit 6 reports panel manager off. In revision 69 bit 7 reports the 10 ms UI timer period and bit 3 clears if the stack switches back to requesting fast mode. Bits 8–23 report the negotiated interval in 1.25 ms units and bits 24–31 report latency. |
 | 6 | Sum of signed mA readings |
 | 7 | Count of readings at or above 25 mA |
 | 8–9 | Deep and normal sleep entry counts |

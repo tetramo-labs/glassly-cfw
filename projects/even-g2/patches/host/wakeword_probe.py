@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "4e77831263e4b341b0e0a717a5783b806f500aadb7cb3710b83fba61cac60fad": "CFW 69",
     "3b4bc561c19c5e815c383c5e1ef0c79c2e0dc6e348d243f26a7917b6f16f6934": "CFW 68",
     "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979": "stock",
     "bc6aa1de703dfd456fd8fdd8de2cf9d917a0ab88291facaacfd3e215d5cb9ebd": "CFW 65",
@@ -158,7 +159,7 @@ def replay(main, switch, side, experiment):
     print(f"  side={side} switch={switch} baseline_dispatches={events.count(DISPATCH)} dmic={dmic}")
 
 
-def replay_power(main):
+def replay_power(main, batched):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(0x430000, 0x3D0000)
     cpu.mem_write(0x438000, main)
@@ -168,7 +169,7 @@ def replay_power(main):
     ctx, cache, stack = 0x20010000, 0x20076C2C, 0x2000F000
     cpu.mem_write(0x2029F59C, struct.pack("<I", ctx))
     cpu.mem_write(ctx, struct.pack("<I", 0xC0FFEE72))
-    cpu.mem_write(ctx + 0x360, struct.pack("<I", 0xC34))
+    cpu.mem_write(ctx + 0x360, struct.pack("<I", 0xC38 if batched else 0xC34))
     cpu.reg_write(UC_ARM_REG_SP, stack)
     ticks = iter([0xFFFFFFF0, 16, 32, 160])
     modes = iter([0, 4])
@@ -215,6 +216,19 @@ def replay_power(main):
         invoke(0x45910E)
         assert cpu.reg_read(UC_ARM_REG_R0) == 0
     assert struct.unpack("<8IB", cpu.mem_read(ctx + 0xC04, 33)) == (2, 96200, 128, 32, 24, 1, 1, 1, 2)
+    if batched:
+        cpu.mem_map(0x40008000, 0x1000)
+        cpu.mem_write(0x40008208, struct.pack("<I", 6000))
+        for offset in (10, 358, 3060):
+            cpu.mem_write(ctx + offset, bytes([1]))
+        for blank, pending, compare, elapsed in ((0, 0, 6000, 1), (1, 0, 60000, 2),
+                                                 (1, 0, 60000, 12), (1, 1, 6000, 22), (0, 0, 6000, 23)):
+            cpu.mem_write(ctx + 3117, bytes([blank]))
+            cpu.mem_write(ctx + 356, bytes([pending]))
+            invoke(0x4462A6)
+            assert cpu.mem_read(0x40008208, 4) == struct.pack("<I", compare)
+            assert cpu.mem_read(0x20071440, 4) == struct.pack("<I", elapsed)
+        print("  TIMER0 display sleep, LVGL time and pending-frame restoration passed")
     print("  nPM and BQ samples, device task, normal and deep sleep, timer wrap passed")
 
 
@@ -228,11 +242,11 @@ def probe(path):
     codec = next(c.payload for c in bundle if c.type_id == 4)
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
-    if profile == "CFW 68":
-        replay_power(main)
+    if profile in ("CFW 68", "CFW 69"):
+        replay_power(main, profile == "CFW 69")
     for switch in (0, 1):
         for side in (1, 2):
-            replay(main, switch, side, profile in ("CFW 67", "CFW 68"))
+            replay(main, switch, side, profile in ("CFW 67", "CFW 68", "CFW 69"))
 
 
 if __name__ == "__main__":

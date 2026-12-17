@@ -53,7 +53,9 @@ typedef struct {
     uint8_t gauge_type;
     volatile uint32_t deadline;
     volatile uint8_t options;
-    uint8_t blank, als, head, slow;
+    volatile uint8_t blank;
+    uint8_t als, head, slow;
+    uint32_t slow_tick;
 } cfw_power;
 
 typedef struct {

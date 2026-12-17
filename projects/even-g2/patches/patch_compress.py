@@ -571,6 +571,8 @@ def layout(img):
         *[(g2f(site), orig, enc_bl(site, volume_gate_addr),
            f"bl mic_gate_process @ {site:#x} (volume gate before SVC_PcmAppProcessData)")
           for site, orig in VOLUME_GATE_BL_SITES.items()],
+        (g2f(0x4462a6), "33f065fe", enc_bl(0x4462a6, base + _fn(built, "power_ui_tick")["offset"]),
+         "batch the LVGL clock while the leased display sleeps"),
         (g2f(0x45910e), "18f0cefb", enc_bl(0x45910e, base + _fn(built, "power_sleep")["offset"]),
          "time tickless sleep after the HAL sleep decision"),
         (g2f(0x4dff34), "00f0daf8", enc_bl(0x4dff34, base + _fn(built, "power_check")["offset"]),

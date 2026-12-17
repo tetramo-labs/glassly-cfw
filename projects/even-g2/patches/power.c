@@ -5,9 +5,37 @@
 #define POWER_SLEEP ((uint32_t (*)(uint32_t))0x004718afU)
 #define POWER_TICKS ((uint32_t (*)(void))0x0049d149U)
 #define POWER_DEEP (*(volatile uint32_t *)0xe000ed10U & 4u)
+#define POWER_UI_TICK ((void (*)(uint32_t))0x00479f75U)
+#define POWER_UI_COUNT (*(volatile uint32_t *)0x40008204U)
+#define POWER_UI_COMPARE (*(volatile uint32_t *)0x40008208U)
 #define POWER_HEAD_UP (*(volatile uint32_t *)0x200779d4U)
 #define POWER_HEAD_RESTORE ((void (*)(void))0x00470581U)
 #endif
+
+#define POWER_UI_MS 6000u
+#define POWER_UI_IDLE (10u * POWER_UI_MS)
+#define POWER_RETRY_TICKS 60000u
+
+void power_ui_tick(void) {
+    uint32_t period = POWER_UI_COMPARE;
+    if (period == POWER_UI_MS || period == POWER_UI_IDLE) {
+        customCfwContext *ctx = peekCustomCfwContext();
+        int idle = ctx && ctx->power.blank && ctx->direct_active && ctx->diag_hide &&
+            !ctx->direct_pending && !ctx->lens.sleep_disabled && (ctx->lens.idle || ctx->lens.dark);
+        uint32_t next = idle ? POWER_UI_IDLE : POWER_UI_MS;
+        if (next != period) {
+#ifndef POWER_HOST_TEST
+            uint32_t mask;
+            __asm volatile("mrs %0, primask\ncpsid i" : "=r"(mask) :: "memory");
+#endif
+            if (POWER_UI_COUNT < POWER_UI_MS / 2u) POWER_UI_COMPARE = next;
+#ifndef POWER_HOST_TEST
+            __asm volatile("msr primask, %0" :: "r"(mask) : "memory");
+#endif
+        }
+    }
+    POWER_UI_TICK(period == POWER_UI_IDLE ? 10u : 1u);
+}
 
 uint32_t power_sleep(uint32_t expected) {
     uint32_t start = POWER_TICKS();
@@ -42,9 +70,15 @@ static void power_idle(customCfwContext *ctx) {
         if (p->slow && linked && !ctx->ble_fast && BLE_WANTED_MODE == BLE_MODE_SLOW)
             ble_request(BLE_MODE_FAST);
         p->slow = 0;
-    } else if (!p->slow && BLE_WANTED_MODE == BLE_MODE_FAST) {
-        p->slow = 1;
-        ble_request(BLE_MODE_SLOW);
+    } else if (!p->slow || (uint32_t)(FW_MS_TICK - p->slow_tick) >= POWER_RETRY_TICKS) {
+        const uint8_t *conn = BLE_CONN();
+        int reverted = p->slow && BLE_WANTED_MODE == BLE_MODE_SLOW && BLE_APPLIED_MODE == BLE_MODE_SLOW &&
+            conn && ble_read16(conn + BLE_CONN_INTERVAL) < 25u && !ble_read16(conn + BLE_CONN_LATENCY);
+        if (BLE_WANTED_MODE == BLE_MODE_FAST || reverted) {
+            p->slow_tick = FW_MS_TICK;
+            p->slow = 1;
+            ble_request(BLE_MODE_SLOW);
+        }
     }
     if (FW_SIDE() != 1u) return;
     if (blank && !ctx->als_hooked && ALS_SETTINGS[2]) {
@@ -127,7 +161,8 @@ static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned c
     __asm volatile("msr primask, %0" :: "r"(mask) : "memory");
 #endif
     words[5] = p->blank | ((p->als && !ALS_OPENED) << 1) | ((p->head && !POWER_HEAD_UP) << 2) |
-        (p->slow << 3) | (p->gauge_type << 4) | ((LENS_FW_PANEL_STATE() == 0) << 6);
+        ((p->slow && BLE_WANTED_MODE == BLE_MODE_SLOW) << 3) | (p->gauge_type << 4) |
+        ((LENS_FW_PANEL_STATE() == 0) << 6) | ((POWER_UI_COMPARE == POWER_UI_IDLE) << 7);
     const uint8_t *conn = BLE_CONN();
     if (conn) words[5] |= (ble_read16(conn + BLE_CONN_INTERVAL) << 8) |
         (ble_read16(conn + BLE_CONN_LATENCY) << 24);

@@ -123,6 +123,10 @@ static int close_sensor(unsigned client) {
 #define FW_SIDE() side
 #define POWER_TICKS() ticks
 #define POWER_SLEEP fake_sleep
+static uint32_t ui_count, ui_compare, ui_time;
+#define POWER_UI_COUNT ui_count
+#define POWER_UI_COMPARE ui_compare
+#define POWER_UI_TICK(ms) (ui_time += (ms))
 #define POWER_BATTERY_CHECK() checks++
 #define POWER_DEEP deep
 #define POWER_HEAD_UP head
@@ -203,6 +207,85 @@ static void power_policy(void) {
     ctx.direct_lease_deadline = 0;
     power_check();
     assert(head && !light && ble_posts == 2);
+}
+
+static void idle_retry(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.direct_active = ctx.diag_hide = ctx.lens.idle = 1;
+    panel = audio = 0;
+    now = UINT32_MAX - 999;
+    ctx.direct_lease_deadline = now + 90000;
+    ble_conn_ptr = ble_conn;
+    ble_conn[0x18] = 24;
+    ble_conn[0x1a] = 0;
+    ble_posts = 0;
+    ble_wanted = BLE_MODE_FAST;
+    power_check();
+    assert(ble_posts == 1 && ble_wanted == BLE_MODE_SLOW);
+    ble_wanted = ble_applied = BLE_MODE_FAST;
+    now = 58999;
+    power_check();
+    assert(ble_posts == 1);
+    now++;
+    power_check();
+    assert(ble_posts == 2 && ble_wanted == BLE_MODE_SLOW);
+    now += 60000;
+    ctx.direct_lease_deadline = now + 90000;
+    power_check();
+    assert(ble_posts == 2 && ble_applied == 0);
+    ble_applied = BLE_MODE_SLOW;
+    ble_conn[0x18] = 72;
+    ble_conn[0x1a] = 4;
+    power_check();
+    assert(ble_posts == 2);
+    ble_conn[0x18] = 24;
+    ble_conn[0x1a] = 0;
+    power_check();
+    assert(ble_posts == 3 && ble_wanted == BLE_MODE_SLOW);
+    panel = 1;
+    power_check();
+    assert(ble_posts == 4 && ble_wanted == BLE_MODE_FAST && !ctx.power.slow);
+    power_check();
+    assert(ble_posts == 4);
+}
+
+static void ui_clock(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    now = ui_count = ui_time = 0;
+    ble_conn_ptr = ble_conn;
+    ble_conn[0x18] = 24;
+    ctx.direct_lease_deadline = 90000;
+    have_ctx = 0;
+    ui_compare = 6000;
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1);
+    have_ctx = 1;
+    ctx.direct_active = ctx.diag_hide = ctx.lens.idle = 1;
+    panel = 0;
+    power_check();
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 2);
+    unsigned char status[43];
+    assert(power_append_status(status, 0, sizeof(status)) == 43 && (status[23] & 128));
+    for (int i = 0; i < 100; ++i) power_ui_tick();
+    assert(ui_time == 1002);
+    ctx.direct_pending = 1;
+    ui_count = 7000;
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 1012);
+    ui_count = 0;
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1022);
+    ctx.direct_pending = 0;
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 1023);
+    now = ctx.direct_lease_deadline;
+    power_check();
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1033);
+    ui_compare = 3000;
+    power_ui_tick();
+    assert(ui_compare == 3000 && ui_time == 1034);
 }
 
 #include "upstream_functions.inc"
@@ -289,7 +372,7 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/68",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/69",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43); /* revision string, diagnostics, microphone, BLE and volume gate status */
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
@@ -453,7 +536,7 @@ static void ble_link(void) {
     have_ctx = 1;
 }
 int main(void) {
-    routing(); batteries(); settings(); headings(); ble_link(); power_policy();
+    routing(); batteries(); settings(); headings(); ble_link(); power_policy(); idle_retry(); ui_clock();
     puts("PASS: merged mode routing, bounded settings replies, ring battery, compass diagnostics and BLE link control");
     return 0;
 }

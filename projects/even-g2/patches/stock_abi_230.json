@@ -246,6 +246,7 @@
   "power.c": {
    "0x00470581": 1,
    "0x004718af": 1,
+   "0x00479f75": 1,
    "0x0049d149": 1,
    "0x004e00ed": 1,
    "0x200779d4": 1
@@ -4987,6 +4988,26 @@
    "address": "0x0044d86e",
    "bytes": "dff84007016831f004010160dff86807",
    "label": "normal sleep selection"
+  },
+  {
+   "address": "0x00446294",
+   "bytes": "80b56946002032f03efb009832f04afb012033f065fe01bd",
+   "label": "TIMER0 interrupt clear and LVGL tick call"
+  },
+  {
+   "address": "0x004462dc",
+   "bytes": "10b5824c200032f022fa012020800220a0700020e06041f2707020612100002032f00bfa002032f091fa012032f001fb04214320fdf7a9fd4320fdf797fd34f08bf8002032f058fa",
+   "label": "UI timer 0 upcount, divider 16, compare 6000 and IRQ 67"
+  },
+  {
+   "address": "0x00479f74",
+   "bytes": "114900220a710a68801808607047",
+   "label": "lv_tick_inc and read guard"
+  },
+  {
+   "address": "0x004788e6",
+   "bytes": "194a12eb4012c2f808120020",
+   "label": "timer compare 0 register offset and stride"
   }
  ],
  "patch_sites": [
@@ -5103,6 +5124,11 @@
   {
    "address": "0x0055973a",
    "old": "40f021f8",
+   "write_size": 4
+  },
+  {
+   "address": "0x004462a6",
+   "old": "33f065fe",
    "write_size": 4
   },
   {

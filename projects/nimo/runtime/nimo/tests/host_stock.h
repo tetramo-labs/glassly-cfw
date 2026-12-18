@@ -31,7 +31,7 @@ typedef struct {
     uint32_t brightness;
     unsigned repaints, invalidates, cancels, wakes;
     nimo_timer_fn timer_fn;
-    unsigned timers_created, timers_deleted, timer_live;
+    unsigned timers_created, timers_deleted, timer_live, timer_period;
     unsigned critical, criticals;
     unsigned still_resets;
     nimo_timer_fn light_timer_fn;
@@ -51,6 +51,6 @@ void host_reset(int left);
 void host_reboot(int left);
 unsigned host_run_ui(void);
 void host_timer_tick(void);
-/* The light sampler's timer: any timer whose period is not the pump's. */
+/* The light sampler's timer: periods start at 200 ms. */
 void host_light_tick(void);
 #endif

@@ -506,7 +506,7 @@ installed and nothing was relayed.
   names the same uid.
 
 Without a lease a fetched record is dropped and counted, so the stock popup
-never draws over the scene; the phone renews every 45 s. From G1CFW/54 a
+never draws over the scene; iOS renews on every second heartbeat (40 s). From G1CFW/54 a
 lease found expired is cleared, so it does not read as live again 2^31
 ticks (18.2 h) later. The stock gate's
 other conditions stay: nothing is fetched in the first 10 s of a
@@ -617,6 +617,10 @@ microphone capture stops on the first pass without a central, and after
 150 passes (30 s) the SHOW list and tweens are dropped and a worn panel goes
 off. With bit 5, the panel bit 5 switched off comes back on the pass after
 content arrives, also in the wear dead band.
+From G1CFW/59 a worn event leaves an idle panel asleep. With bit 5 set,
+a blank canvas also powers down in mode 4 after eight passes (1.6 s).
+A visible frame still gets the 20 s wear grace. The first pass without a
+central stops IMU streaming as well as microphone capture.
 PANEL (`05`) still works for manual control.
 - `32` INPUT_EVENT: unsolicited `F0 32 00 [class][code][count:u16]`, class 0
   gesture, class 1 stock event, from the temple that produced it. The host

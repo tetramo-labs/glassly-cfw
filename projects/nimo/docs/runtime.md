@@ -705,3 +705,19 @@ pump leaves them for the next present for this eye.
 
 RAM additions: `eye_off` 0x247; the session gains `deferred`. No new stock call
 and no new hook.
+
+## Revision 16
+
+The display timer checks a dark arm every 100 ms instead of every 10 ms.
+This reduces scheduled callbacks from 100 to 10 per second while blank.
+The timer still checks the lease and framebuffer indices. Touch and the
+independent light and IMU leases keep their own timing. A new UI job draws
+immediately. A lit frame, armed animation or pending panel retry selects
+10 ms. Only UI jobs replace the timer, so the callback never deletes itself.
+A retry that succeeds in the callback keeps the fast timer until another UI
+job evaluates the display. The interval occupies the reserved byte at 0x8b.
+
+No hardware power measurements have been made. For a device check, compare
+the change in `pump_ticks` during ten seconds of HIDE with a static SHOW.
+Check that reshowing cached content wakes both panels, a masked eye remains
+dark, input still arrives and the display lease expires after disconnect.

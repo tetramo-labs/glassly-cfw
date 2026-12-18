@@ -26,6 +26,7 @@ enum {
  * session; the scene's own allocations keep MM_SCENE_SESSION_HEADROOM. */
 #define NIMO_JOB_HEADROOM (32u * 1024u)
 #define NIMO_PUMP_MS 10u
+#define NIMO_DARK_PUMP_MS 100u
 #define NIMO_SESSION_MAGIC 0x53534e47u /* "GNSS" */
 #define NIMO_SETTLED_QUEUE 8u
 #define NIMO_INPUT_BYTES 16u

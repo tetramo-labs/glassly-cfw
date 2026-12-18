@@ -374,6 +374,19 @@ static void pump(void *timer)
     nimo_crumb_stage(NIMO_LANE_PUMP, NIMO_STAGE_DONE);
 }
 
+/* Only the UI jobs change timers. The pump must never delete itself.
+ * A dark arm still checks its display lease and the stock buffer indices. */
+static void sync_pump(nimo_session *s)
+{
+    nimo_ram *ram = NIMO_RAM;
+    int retry = !s->deferred && s->pend_bottom > s->pend_top && !panel_off();
+    uint8_t period = ram->dark && !retry && !s->scene.timer_armed ? NIMO_DARK_PUMP_MS : NIMO_PUMP_MS;
+    if (ram->timer && ram->pump_period == period) return;
+    if (ram->timer) nimo_lv_timer_delete(ram->timer);
+    ram->timer = nimo_lv_timer_create(pump, period, 0);
+    ram->pump_period = period;
+}
+
 /* [status][flush rc][display on][eye] */
 void nimo_ui_acquire(void *arg)
 {
@@ -409,7 +422,6 @@ void nimo_ui_acquire(void *arg)
         ram->brightness_changed = 0;
         ram->acquired = 1;
     }
-    if (ram->timer == 0) ram->timer = nimo_lv_timer_create(pump, NIMO_PUMP_MS, 0);
     ram->eye = s->eye;
     ram->display_lease_until = until != 0 ? until : 1u;
     ram->expiry_posted = 0;
@@ -422,6 +434,7 @@ void nimo_ui_acquire(void *arg)
     s->pend_bottom = NIMO_PANEL_H;
     int rc = flush_rows(s->shadow, 0, NIMO_PANEL_H);
     if (rc == 0) s->pend_top = s->pend_bottom = 0;
+    sync_pump(s);
     out[1] = (uint8_t)rc;
     reply(KEY_ACQUIRE, out, sizeof out);
 }
@@ -480,7 +493,10 @@ void nimo_ui_scene(void *arg)
     nimo_free(job);
     nimo_job_finished();
     reply(KEY_SCENE, out, n);
-    if (s != 0) flush_settled(s);
+    if (s != 0) {
+        sync_pump(s);
+        flush_settled(s);
+    }
 }
 
 /* [status][stock rc] */
@@ -555,6 +571,7 @@ void nimo_ui_draw_test(void *arg)
             s->pend_top = 0;
             s->pend_bottom = NIMO_PANEL_H;
         }
+        if (s != 0) sync_pump(s);
         out[0] = rc == 0 ? STATUS_OK : STATUS_INVALID;
         out[1] = (uint8_t)rc;
     }
@@ -588,6 +605,7 @@ void nimo_ui_eye_panel(void *arg)
         s->pend_top = 0;
         s->pend_bottom = NIMO_PANEL_H;
         if (flush_rows(s->shadow, 0, NIMO_PANEL_H) == 0) s->pend_top = s->pend_bottom = 0;
+        sync_pump(s);
     }
     uint8_t out[4] = { STATUS_OK, (uint8_t)off, NIMO_IS_LEFT ? 1u : 2u, NIMO_DISPLAY_ON };
     reply(KEY_EYE_PANEL, out, sizeof out);

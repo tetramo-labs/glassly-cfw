@@ -99,7 +99,7 @@ typedef struct {
     uint8_t lease_brightness;     /* 0x88 the stock panel level when the lease began */
     uint8_t brightness_changed;   /* 0x89 1 once 0x7E/0x23 set a level during this lease */
     uint8_t acquired;             /* 0x8a 1 from a lease's first acquire to its release */
-    uint8_t reserved4;
+    uint8_t pump_period;          /* 0x8b current display timer period in ms */
     uint32_t ancs_lease_until;    /* 0x8c ms tick the notification relay lease ends at; 0 = none */
     uint32_t ancs_notifications;  /* 0x90 notifications the stock ANCS client completed */
     uint16_t ancs_sent;           /* 0x94 relay records handed to send_response */

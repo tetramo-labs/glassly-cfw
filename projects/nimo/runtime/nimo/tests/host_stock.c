@@ -244,7 +244,7 @@ void nimo_lv_obj_invalidate(void *obj) { assert(obj == &screen_object); host.inv
 void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user)
 {
     assert(fn && !user);
-    if (period_ms != NIMO_PUMP_MS) {
+    if (period_ms != NIMO_PUMP_MS && period_ms != NIMO_DARK_PUMP_MS) {
         assert(!host.light_timer_live);
         host.light_timer_fn = fn;
         host.light_timer_period = period_ms;
@@ -254,6 +254,7 @@ void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user)
     }
     assert(!host.timer_live);
     host.timer_fn = fn;
+    host.timer_period = period_ms;
     host.timers_created++;
     host.timer_live = 1;
     return &timer_object;

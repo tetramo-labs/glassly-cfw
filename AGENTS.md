@@ -4,6 +4,11 @@ This repository contains the desktop flasher and the device firmware projects. R
 Device sources and research live in projects/. Read the device README and its AGENTS.md when present.
 The desktop app bundles hardware-verified images from firmware/.
 
+## Git branches
+
+Use `main` as the base branch for `glassly-cfw`. Never recreate the remote `dev` branch
+or push a local branch to `origin/dev`. This rule applies only to `glassly-cfw`.
+
 ## Rules that exist because of the 2026-11-13 Gamebrick incident
 
 A tester's Gamebrick of a previously unseen kind (new flash layout, new flash part, new factory

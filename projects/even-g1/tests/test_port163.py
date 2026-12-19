@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 import zipfile
 
 from build_cfw import DEFAULT_PROFILE, PUBLIC_KEY, ROOT, build, load_profiles
-from cfw.image import FirmwareError, inspect_image, sha256
+from cfw.image import FirmwareError, apply_profile, inspect_image, sha256
 from cfw.plan import plan_image
 from g1flash import CfwLink, CFW_PEEK, verify_reply
 from tools.build_blob import CLANG, compile_blob, movwt_imm
@@ -22,6 +22,7 @@ from tools.gen_profile import TARGET_PATH, branch_target, validate_target
 TARGET = json.loads(TARGET_PATH.read_text())
 PROFILE = json.loads(DEFAULT_PROFILE.read_text())
 STOCK = Path(os.environ.get('G1_STOCK_163_ZIP', ROOT / TARGET['stock_cache']))
+STOCK_APP = os.environ.get('G1_STOCK_163_APP')
 
 
 class HostBaseTests(unittest.IsolatedAsyncioTestCase):
@@ -98,17 +99,19 @@ class PortMetadataTests(unittest.TestCase):
         self.assertLess(len(expected), PROFILE['blob']['region_bytes'])
 
 
-@unittest.skipUnless(STOCK.exists(), 'Supply G1_STOCK_163_ZIP for signed stock port regression')
+@unittest.skipUnless(STOCK.exists() or STOCK_APP, 'Supply G1_STOCK_163_ZIP or G1_STOCK_163_APP')
 class SignedPortTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.package = STOCK.read_bytes()
         cls.public = PUBLIC_KEY.read_bytes()
-        with zipfile.ZipFile(STOCK) as archive:
-            cls.stock = archive.read('app_update.bin')
-        cls.image, cls.archive = build(cls.package, PROFILE, cls.public)
+        if STOCK.exists():
+            with zipfile.ZipFile(STOCK) as archive:
+                cls.stock = archive.read('app_update.bin')
+        else:
+            cls.stock = Path(STOCK_APP).read_bytes()
+        cls.image = apply_profile(cls.stock, PROFILE, cls.public)
 
-    def test_signature_exact_patches_and_app_only_package(self):
+    def test_signature_and_exact_patches(self):
         validate_target(self.stock, TARGET)
         stock = inspect_image(self.stock, self.public)
         cfw = inspect_image(self.image, self.public)
@@ -121,14 +124,23 @@ class SignedPortTests(unittest.TestCase):
             allowed.update(range(start, start + len(bytes.fromhex(patch['new']))))
         changed = {i for i in range(stock.signed_end) if self.stock[i] != self.image[i]}
         self.assertTrue(changed <= allowed)
-        with zipfile.ZipFile(io.BytesIO(self.archive)) as archive:
-            self.assertEqual(set(archive.namelist()), {'app_update.bin', 'manifest.json'})
-        with self.assertRaisesRegex(FirmwareError, 'Stock ZIP digest'):
-            build(self.package + b'corrupt', PROFILE, self.public)
+        with self.assertRaisesRegex(FirmwareError, 'Stock application'):
+            apply_profile(self.stock + b'corrupt', PROFILE, self.public)
         broken = copy.deepcopy(TARGET)
         broken['guards'][0]['expected'] = '0000'
         with self.assertRaisesRegex(ValueError, 'Stock ABI guard failed'):
             validate_target(self.stock, broken)
+
+    @unittest.skipUnless(STOCK.exists(), 'Supply G1_STOCK_163_ZIP for archive validation')
+    def test_app_only_package(self):
+        package = STOCK.read_bytes()
+        image, output = build(package, PROFILE, self.public)
+        self.assertEqual(image, self.image)
+        with zipfile.ZipFile(io.BytesIO(output)) as archive:
+            self.assertEqual(set(archive.namelist()), {'app_update.bin', 'manifest.json'})
+            self.assertEqual(archive.read('app_update.bin'), self.image)
+        with self.assertRaisesRegex(FirmwareError, 'Stock ZIP digest'):
+            build(package + b'corrupt', PROFILE, self.public)
 
     def test_call_stubs_and_quick_note_relocation(self):
         carve = TARGET['carves']['dashboard']

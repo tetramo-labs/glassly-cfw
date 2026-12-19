@@ -1148,6 +1148,7 @@ static void test_v14_dark_and_lease(void)
     request_id = 0;
     acquire();
     assert(NIMO_RAM->dark == 1 && NIMO_RAM->darks == 1 && host.wakes == 0);
+    assert(host.timer_period == 100);
     host.now += NIMO_PUMP_MS;
     nimo_host_lit = 1;
     nimo_host_blank_ticks = 0;
@@ -1167,6 +1168,7 @@ static void test_v14_dark_and_lease(void)
     uint8_t hide[7] = { 39, 0, 0, 0, 0, 1, 0 };
     assert(cache_status(scene(hide, sizeof hide)) == 0);
     assert(NIMO_RAM->dark == 1 && NIMO_RAM->darks == 2 && nimo_host_lit == 0);
+    assert(host.timer_period == 100);
     nimo_host_blank_ticks = 2;
     host.now += NIMO_PUMP_MS;
     host_timer_tick();
@@ -1176,11 +1178,13 @@ static void test_v14_dark_and_lease(void)
     unsigned flushes = host.flush_count;
     show(one, 1, 0);
     assert(host.wakes == 1 && nimo_host_display_on == 1 && NIMO_RAM->dark == 0 && NIMO_RAM->wakes == 1);
+    assert(host.timer_period == 10);
     assert(host.flush_count > flushes && pixel(host.panel, 6, 6) == 7 && panel_matches_shadow());
 
     nimo_host_display_on = 0;
     host.flush_rc = -1;
     assert(cache_status(scene(hide, sizeof hide)) == 0);
+    assert(host.timer_period == 10);
     host.flush_rc = 0;
     nimo_host_display_on = 1;
     flushes = host.flush_count;

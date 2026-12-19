@@ -141,10 +141,11 @@ static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride, uint32_
  * g_reap_on_present: FB_RELEASE lands during the message, and the display
  * task copies the frame, gives the gate back and runs a stock refresh, which
  * reaps the lost cache, before the presenting task resumes. */
-static int g_present_fail, g_present_n, g_reap_on_present;
+static int g_present_fail, g_present_n, g_reap_on_present, g_sleep_blank;
 static cfw_rect g_present_rect;
 static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectlist *rl) {
     (void)buf; g_presented++;
+    g_sleep_blank = rl && rl->sleep_blank;
     g_present_n = rl ? (int)rl->n : 0;
     if (rl && rl->n) g_present_rect = rl->r[0];
     if (rl && !g_present_fail) rl->direct_submitted = 1;
@@ -691,13 +692,13 @@ static void test_cache_basic(const char *dir) {
     int blank_presents = g_presented;
     CHECK(send(39) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && g_settled == 2 && g_settled_tag == 14);
     CHECK(sc->active_count == 0 && obj(1) && obj(2) && obj(3) && !(obj(1)->state & CFW_CACHE_ST_ACTIVE));
-    CHECK(g_presented == blank_presents + 1 && count_color(sc->fb, 15) == 0 && count_color(sc->fb, 12) == 0);
+    CHECK(g_sleep_blank && g_presented == blank_presents + 1 && count_color(sc->fb, 15) == 0 && count_color(sc->fb, 12) == 0);
     CHECK(sc->revision == 1);
 
     /* warm reopen: one SHOW, no definitions, immediately drawn from the retained state */
     int shows = g_presented;
     m_show(15, 0x01, 2); m_refs(ids, vers, 3);
-    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && g_presented == shows + 1);
+    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && g_presented == shows + 1 && !g_sleep_blank);
     CHECK(pixel_at(sc->fb, 500, 240) == 15 && pixel_at(sc->fb, 510, 110) == 12 && pixel_at(sc->fb, 150, 410) == 15);
     CHECK(sc->anim_active == 0);
     write_pgm(dir, "cache_reopen", sc->fb);
@@ -1240,6 +1241,12 @@ static void test_lifecycle(void) {
     put_circle(1, 1, 1, 1, 15); cfw_cache_lose(&g_ctx); g_epoch = g_ctx.cache_epoch;
     m_begin(6); g_msg[g_len++] = 0x01; g_msg[g_len++] = 0;
     CHECK(send(39) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && g_ctx.scene == 0 && count_color(g_container_shadow, 0) == IMAGE_W * IMAGE_H);
+    CHECK(g_sleep_blank);
+    m_begin(61); g_msg[g_len++] = CFW_SHOW_FLAG_PRESENT; g_msg[g_len++] = 3;
+    CHECK(send(39) == 0 && !g_sleep_blank && pixel_at(g_container_shadow, 0, 0) == 3);
+    m_begin(62); g_msg[g_len++] = CFW_SHOW_FLAG_PRESENT; g_msg[g_len++] = 0;
+    cfw_rectlist batch = { 0 };
+    CHECK(cfw_scene_dispatch(&g_ctx, 39, g_msg, g_len, 0, &batch) == 0 && !batch.sleep_blank);
     put_circle(1, 1, 1, 1, 15); cfw_cache_lose(&g_ctx);
     m_begin(7); g_msg[g_len++] = 0; CHECK(send(41) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && g_ctx.scene != 0 && obj(1) == 0);
     g_epoch = reply_epoch();

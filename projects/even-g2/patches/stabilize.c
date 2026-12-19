@@ -232,6 +232,7 @@ STAB_COLD static void stab_apply(customCfwContext *ctx) {
     cfw_rectlist rl;
     rl.n = 0;
     rl.direct_submitted = 0;
+    rl.sleep_blank = 0;
     rl.direct_failed = 0;
     cfw_present_rows(ctx, shadow, (uint16_t)PANEL_H, 0u, &rl);
     if (rl.direct_submitted) st->presents++;

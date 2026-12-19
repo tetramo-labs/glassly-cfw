@@ -377,6 +377,7 @@ static int image_worker(const uint8_t *src, uint32_t size, uint8_t reply_cap, ui
     if (is_shadow_message(src, size)) {
         /* Revision 38: the object cache's heap allocations happen here, before
          * the gate, never under it (see cfw_cache_prepare). */
+        if ((src[0] & 0x7fu) == 39u) lens_timer_init(ctx);
         cfw_cache_prepare(ctx, src[0] & 0x7fu, src + 1, size - 1u);
         void *sem = FW_DISPLAY_SEM;
         if (sem != 0) {
@@ -384,6 +385,14 @@ static int image_worker(const uint8_t *src, uint32_t size, uint8_t reply_cap, ui
             if (!held) { ctx->gate_timeouts++; CFW_IMAGE_MUTEX_GIVE(mutex); return -1; }
         }
         ctx->gate_held = (uint8_t)held;
+        uint8_t mode = src[0] & 0x7fu;
+        if (ctx->lens.powered_down && !ctx->lens.dark &&
+            ((mode <= 36u && mode != 11u) || (mode == 38u && size > 5u && (src[5] & 1u))) &&
+            !lens_idle_end(ctx)) {
+            if (held) { ctx->gate_held = 0; FW_DISPLAY_SIGNAL(); }
+            CFW_IMAGE_MUTEX_GIVE(mutex);
+            return -1;
+        }
     }
     int presented = 0;
     int result = image_worker_locked(src, size, &presented);
@@ -422,6 +431,7 @@ static int image_worker_locked(const uint8_t *src, uint32_t srclen, int *present
     cfw_rectlist rl;                               /* per-frame updated-rect list (stack) */
     rl.n = 0;
     rl.direct_submitted = 0;
+    rl.sleep_blank = 0;
     rl.direct_failed = 0;
 
     /* Shadow messages run with the display gate held by image_worker, so the
@@ -723,6 +733,8 @@ static int image_dispatch(const uint8_t *src, uint32_t srclen, int present, cfw_
         uint8_t *dst = cfw_shadow_buffer();
         if (dst == 0) return -1;                      /* no shadow allocation -> can't proceed */
         if (!decode_image_rle(src + 1, srclen - 1, dst, stride, stride, h)) return -1;
+        customCfwContext *ctx = peekCustomCfwContext();
+        if (present && rl && ctx && ctx->lens.dark) rl->sleep_blank = lens_black_keyframe(dst);
         rl_add(rl, 0, 0, w, h);                       /* keyframe updates the whole screen */
         if (present) present_shadow(w, h, rl);
         return 0;
@@ -832,6 +844,10 @@ static void present_buffer(customCfwContext *ctx, const uint8_t *buf, cfw_rectli
 
 __attribute__((noinline)) static void cfw_present_rows(customCfwContext *ctx, const uint8_t *buf,
                                                        uint16_t ftop, uint16_t fbot, cfw_rectlist *rl) {
+    if (!lens_prepare(ctx, rl && rl->sleep_blank)) {
+        if (rl) rl->direct_failed = 1;
+        return;
+    }
     cfw_stab_job(ctx, &ftop, &fbot);
     cfw_lens_rows(ctx, &ftop, &fbot);
     /* The debug overlay (cfw_draw_flags) paints the top ~12 rows every frame; when it is on,
@@ -861,6 +877,8 @@ __attribute__((noinline)) static void cfw_present_rows(customCfwContext *ctx, co
         ctx->direct_shadow = 0;
         ctx->direct_dirty_bot = 0u;
         ctx->stab.job_full = 0u;
+        ctx->lens.pending_blank = 0u;
+        ctx->lens.full = 1u;
         if (rl) rl->direct_failed = 1;
         return;
     }
@@ -890,6 +908,7 @@ static int cfw_cleanup_session(void) {
     /* Publish fail-open ownership first. image_worker holds the display gate,
      * making it safe to discard any direct job/pointer left by this session. */
     ctx->direct_lease_deadline = 0;
+    lens_idle_end(ctx);
     ctx->direct_active = 0;
     ctx->direct_pending = 0;
     ctx->direct_shadow = 0;
@@ -1030,6 +1049,7 @@ void display_copy_hook(void) {
         uint32_t desc[2] = {(uint32_t)(uintptr_t)(fb + fl_off), fl_len};
         FW_FLUSH(desc);
         ctx->direct_active = 1;
+        lens_copied(ctx);
     } else {
         ctx->direct_active = 0;
         ctx->direct_failed = 1;

@@ -10,6 +10,7 @@ import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_cfw  # noqa: E402
+import build_runtime  # noqa: E402
 import nimo_ota  # noqa: E402
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "captures" / "firmware"
@@ -72,6 +73,22 @@ def synthetic(count, meta_row=0):
 
 
 class SyntheticContainerTests(unittest.TestCase):
+    def test_cfw_ota_label_preserves_all_streams_and_the_profile(self):
+        source = synthetic(6, meta_row=3)
+        result = build_runtime.label_cfw(source)
+        report, _ = nimo_ota.unpack_ota(result)
+        self.assertEqual(report["inner_header_words"][0], "0x20205001")
+        self.assertEqual(result[:14], source[:14])
+        self.assertEqual(result[18:22], source[18:22])
+        self.assertEqual(result[26:], source[26:])
+        self.assertNotEqual(result[14:18], source[14:18])
+
+    def test_cfw_label_refuses_corruption_and_unexpected_headers(self):
+        source = synthetic(6, meta_row=3)
+        for image in (source[:-1], b"ME" + source[2:], build_runtime.label_cfw(source)):
+            with self.assertRaises(ValueError):
+                build_runtime.label_cfw(image)
+
     def test_component_count_is_derived(self):
         for count in (1, 4, 6, 9):
             report, streams = nimo_ota.unpack_ota(synthetic(count))

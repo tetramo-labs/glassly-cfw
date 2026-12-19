@@ -53,7 +53,7 @@ require `--stock`. Historical 1.5.60 profiles remain available with explicit
 For developers regenerating the injected code and signature:
 
 ```sh
-.venv/bin/python tools/gen_profile.py --carve dashboard --protocol 58 \
+.venv/bin/python tools/gen_profile.py --carve dashboard --protocol 59 \
   --stub display --stub link --stub input --stub ancs \
   --upgrade-from profiles/g1-1.6.3-cfw.json --upgrade-from profiles/g1-1.5.6-cfw.json
 ```
@@ -66,6 +66,39 @@ gate patches and the `cfw_ancs_recv` hook without any error (G1CFW/52 and
 
 This requires clang and the pinned development private key. Regeneration uses
 RSA-PSS randomness; the committed profile provides deterministic replay.
+
+## G1CFW/59 for Glassly dev
+
+The mobile catalog distributes the application image alone. To regenerate
+its profile from the SDK fixture, add
+`--stock-app /path/to/g1-stock-1.6.3.app_update.bin` to the generator command
+above. This path checks the exact stock application hash, MCUboot signature
+and ABI guards. It retains the target's ZIP and network pins for full archive
+builds. It does not read or write a network image.
+
+Replay the signed profile from the same fixture without a signing key.
+
+```sh
+export G1_STOCK_163_APP=/path/to/g1-stock-1.6.3.app_update.bin
+.venv/bin/python - <<'PY'
+import json, os
+from pathlib import Path
+from build_cfw import DEFAULT_PROFILE, PUBLIC_KEY
+from cfw.image import apply_profile
+
+stock = Path(os.environ['G1_STOCK_163_APP']).read_bytes()
+image = apply_profile(stock, json.loads(DEFAULT_PROFILE.read_text()), PUBLIC_KEY.read_bytes())
+Path('g1-glassly-cfw-59.app_update.bin').write_bytes(image)
+PY
+.venv/bin/python -m unittest discover -s tests
+```
+
+The signed image is 970,085 bytes with SHA-256
+`9c536f7bf3fc0f260dc1a6c1ad50760b84cb6c822b78b6c05d8f877d6b90be18`.
+The injected code and relocated helper use 24,784 of 24,856 bytes.
+The application-only run passed 88 tests. Three archive tests need vendor
+ZIPs. Both installation and stock restore plans passed offline. Boot,
+wake, battery use and restore on glasses remain unverified.
 
 ## ABI and control flow
 

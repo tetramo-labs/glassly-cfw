@@ -571,6 +571,26 @@ def layout(img):
         *[(g2f(site), orig, enc_bl(site, volume_gate_addr),
            f"bl mic_gate_process @ {site:#x} (volume gate before SVC_PcmAppProcessData)")
           for site, orig in VOLUME_GATE_BL_SITES.items()],
+        (g2f(0x4462a6), "33f065fe", enc_bl(0x4462a6, base + _fn(built, "power_ui_tick")["offset"]),
+         "batch the LVGL clock while the leased display sleeps"),
+        (g2f(0x45910e), "18f0cefb", enc_bl(0x45910e, base + _fn(built, "power_sleep")["offset"]),
+         "time tickless sleep after the HAL sleep decision"),
+        (g2f(0x4dff34), "00f0daf8", enc_bl(0x4dff34, base + _fn(built, "power_check")["offset"]),
+         "update idle policy on the device task"),
+        (g2f(0x52e288), "9df80c00", enc_bl(0x52e288, base + _fn(built, "power_npm")["offset"]),
+         "accumulate successful nPM cache updates"),
+        (g2f(0x558ff6), "8e60cf60", enc_bl(0x558ff6, base + _fn(built, "power_bq")["offset"]),
+         "accumulate successful BQ cache updates"),
+        # Each BL replaces DMIC open. CBZ replaces MOVS r0,#1 or #50, supplied
+        # by the wrapper on success. Failure takes the existing output-off path.
+        (g2f(0x5597d0), "42f0c2fc0120", enc_bl(0x5597d0, base + _fn(built, "wake_recording_open")["offset"]) + "30b1",
+         "require mic acknowledgement before alternate output enable (cbz r0, 0x5597e4)"),
+        (g2f(0x559878), "42f06efc3220", enc_bl(0x559878, base + _fn(built, "wake_recording_delay")["offset"]) + "60b1",
+         "require mic acknowledgement before stream startup (cbz r0, 0x559898)"),
+        (g2f(0x559ce8), "fff712fc", enc_bl(0x559ce8, base + _fn(built, "wake_audio_dispatch")["offset"]),
+         "audio thread codec control and idle mic input"),
+        (g2f(0x559b90), "4cf7e7fb", enc_bl(0x559b90, base + _fn(built, "wake_voice_event")["offset"]),
+         "Even AI voice event under the wake input lease"),
         # redirect the settings responder send -> settings_send_wrapper (caps field 100)
         (g2f(SETTINGS_BL_SITE[0]), SETTINGS_BL_SITE[1], enc_bl(SETTINGS_BL_SITE[0], settings_addr),
          "bl settings_send_wrapper (append caps field 100)"),

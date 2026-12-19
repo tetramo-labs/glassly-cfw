@@ -2037,6 +2037,7 @@ static int cfw_cache_hide(customCfwContext *ctx, const uint8_t *src, uint32_t sr
         cfw_raster r = { fb, IMAGE_STRIDE, (int32_t)IMAGE_W, (int32_t)IMAGE_H };
         cfw_raster_clear(&r, bg);
         if (sc) cfw_drawn_reset(sc, fb, bg);
+        if (rl) rl->sleep_blank = present && bg == 0u;
         rl_add(rl, 0, 0, IMAGE_W, IMAGE_H);
     }
     cfw_reply_simple(ctx, 39, request, CFW_CACHE_REPLY_APPLIED, sc, 0);
@@ -2305,6 +2306,7 @@ void scene_tick(void *arg) {
     cfw_rectlist rl;
     rl.n = 0;
     rl.direct_submitted = 0;
+    rl.sleep_blank = 0;
     cfw_scene_plan(ctx, sc, sc->fb, &rl);
     if (moving) FW_TIMER_START(ctx->scene_timer, ctx->scene_period);
     else {

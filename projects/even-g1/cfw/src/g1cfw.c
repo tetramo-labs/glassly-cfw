@@ -1,5 +1,5 @@
 /*
- * G1CFW/55: injected handler for the private 0xF0 command on Even G1 1.6.3.
+ * G1CFW/59: injected handler for the private 0xF0 command on Even G1 1.6.3.
  *
  * Compiled by tools/build_blob.py into a position-independent blob that is
  * appended to the stock application image. The stock BLE receive entry calls
@@ -15,7 +15,7 @@
 /* Command, panel and input handlers are built for size; the per-frame
  * paths (composition, rasterizers, text, push, tweens) stay at -Os. */
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 58u
+#define CFW_PROTOCOL 59u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -2987,6 +2987,8 @@ CFW_COLD int cfw_touch_event(void)
     return 0;
 }
 
+static int cfw_idle(cfw_input *in);
+
 /* Runs in place of the stock event poster (see fw_abi.h). `code` is the
  * stock event; the two other register arguments are unused by the stock
  * body except as scratch. Re-implements the stock behaviour after noting
@@ -3002,7 +3004,7 @@ CFW_COLD int cfw_stock_event(uint32_t code, uint32_t p2, uint32_t p3)
          * or mode 4 behind it and wait out CFW_OFF_TICKS. */
         if (code == CFW_STOCK_WORN) {
             in->off_ticks = 0;
-            cfw_auto_panel(in, 1);
+            if (!cfw_idle(in)) cfw_auto_panel(in, 1);
         } else if (code == CFW_STOCK_IN_CASE_OPEN || code == CFW_STOCK_IN_CASE_CLOSED) {
             cfw_auto_panel(in, 0);
         }
@@ -3095,6 +3097,9 @@ CFW_COLD static void cfw_panel_for_mode(cfw_input *in, uint32_t mode, int tick)
     if (in->held) {
         cfw_auto_panel(in, 0);
         return;
+    }
+    if (mode == 4 && cfw_idle(in)) {
+        cfw_auto_panel(in, 0);
     }
     int off = mode == 4;
     if (mode == 2 || mode == 3) {
@@ -3450,8 +3455,11 @@ CFW_COLD static void cfw_link_tick(cfw_input *in)
 {
     cfw_mic *m = cfw_mic_state();
     int link = FW_ANCS_CONN() != 0;
-    if (!link && m->recording) {
-        cfw_mic_stop(m);
+    if (!link) {
+        if (m->recording) cfw_mic_stop(m);
+        cfw_imu *imu = cfw_imu_state();
+        imu->active = 0;
+        imu->remaining = 0;
     }
     if (link && !cfw_blank(in)) {
         in->idle_ticks = 0;

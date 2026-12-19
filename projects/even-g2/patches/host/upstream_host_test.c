@@ -109,6 +109,185 @@ static uint32_t ble_stock_classify(const void *conn) {
 #define BLE_PEEK() peekCustomCfwContext()
 #define BLE_CTX() peekCustomCfwContext()
 #include "ble_link.c"
+#define POWER_HOST_TEST 1
+static uint32_t now, ticks, panel, head, light, audio, deep, checks, restores;
+static uint8_t prefs[3];
+static uint32_t fake_sleep(uint32_t expected) { ticks += expected; return 0; }
+static int close_sensor(unsigned client) {
+    if (client == 1) head = 0;
+    else { assert(client == 4); light = 0; }
+    return 0;
+}
+#undef FW_MS_TICK
+#define FW_MS_TICK now
+#define FW_SIDE() side
+#define POWER_TICKS() ticks
+#define POWER_SLEEP fake_sleep
+static uint32_t ui_count, ui_compare, ui_time;
+#define POWER_UI_COUNT ui_count
+#define POWER_UI_COMPARE ui_compare
+#define POWER_UI_TICK(ms) (ui_time += (ms))
+#define POWER_BATTERY_CHECK() checks++
+#define POWER_DEEP deep
+#define POWER_HEAD_UP head
+#define POWER_HEAD_RESTORE() (restores++, head = 1)
+#define LENS_FW_PANEL_STATE() panel
+#define CODEC_ON_FLAG (&audio)
+#define CODEC_I2S_INIT (&audio)
+#define ALS_HUB_FUNC_ID 4u
+#define ALS_OPENED light
+#define ALS_SETTINGS prefs
+#define ALS_FW_FUNC_CLOSE close_sensor
+#define ALS_FW_FUNC_OPEN(n) (light = 1, 0)
+#include "power.c"
+
+static void power_policy(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    ticks = UINT32_MAX - 5;
+    power_sleep(10);
+    deep = 4;
+    power_sleep(50);
+    assert(ctx.power.deep == 50 && ctx.power.normal == 10);
+    charger_cache[2] = 4100; charger_cache[3] = 5;
+    ble_conn_ptr = ble_conn;
+    ble_conn[0x18] = 24;
+    ble_posts = 0;
+    ble_wanted = BLE_MODE_FAST;
+    side = panel = prefs[2] = head = light = 1;
+    ctx.direct_active = ctx.diag_hide = ctx.lens.idle = 1;
+    ctx.direct_lease_deadline = 1000;
+    power_check();
+    assert(ctx.power.samples == 0);
+    power_sample(1);
+    assert(checks == 1 && ctx.power.samples == 1 && ctx.power.microwatts == 20500);
+    assert(head && light && !ble_posts);
+    panel = 0;
+    charger_cache[3] = -2;
+    power_sample(2);
+    power_check();
+    assert(ctx.power.microwatts == 12300 && head && !light && ble_wanted == BLE_MODE_SLOW);
+    ctx.power.options = 1;
+    ctx.power.deadline = 100;
+    power_check();
+    assert(!head && !light && ble_posts == 1);
+    charger_cache[3] = 26;
+    power_sample(1);
+    assert(ctx.power.high_current == 1 && ctx.power.milliamps == 29 && ctx.power.samples == 3);
+    assert(ctx.power.deep_entries == 1 && ctx.power.normal_entries == 1);
+    charger_cache[2] = 0;
+    power_sample(2);
+    assert(ctx.power.samples == 3 && ctx.power.gauge_type == 1);
+    audio = 1;
+    power_check();
+    assert(ble_posts == 2 && ble_wanted == BLE_MODE_FAST);
+    now = 100;
+    power_check();
+    assert(head && restores == 1 && !light);
+    ctx.lens.idle = 0;
+    power_check();
+    assert(light && !ctx.power.blank);
+    ctx.lens.dark = 1;
+    ctx.power.deadline = 500;
+    power_check();
+    assert(head && light);
+    ctx.power.options = 3;
+    audio = 0; ctx.ble_fast = 1; ctx.als_hooked = 1;
+    power_check();
+    assert(!head && light && ble_posts == 2);
+    ble_conn_ptr = 0;
+    power_check();
+    assert(head && !ctx.power.blank && restores == 2);
+    ble_conn_ptr = ble_conn;
+    ctx.als_hooked = 0;
+    ctx.ble_fast = 0;
+    ble_wanted = BLE_MODE_SLOW;
+    power_check();
+    assert(!head && !light);
+    prefs[2] = 0;
+    ctx.direct_lease_deadline = 0;
+    power_check();
+    assert(head && !light && ble_posts == 2);
+}
+
+static void idle_retry(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.direct_active = ctx.diag_hide = ctx.lens.idle = 1;
+    panel = audio = 0;
+    now = UINT32_MAX - 999;
+    ctx.direct_lease_deadline = now + 90000;
+    ble_conn_ptr = ble_conn;
+    ble_conn[0x18] = 24;
+    ble_conn[0x1a] = 0;
+    ble_posts = 0;
+    ble_wanted = BLE_MODE_FAST;
+    power_check();
+    assert(ble_posts == 1 && ble_wanted == BLE_MODE_SLOW);
+    ble_wanted = ble_applied = BLE_MODE_FAST;
+    now = 58999;
+    power_check();
+    assert(ble_posts == 1);
+    now++;
+    power_check();
+    assert(ble_posts == 2 && ble_wanted == BLE_MODE_SLOW);
+    now += 60000;
+    ctx.direct_lease_deadline = now + 90000;
+    power_check();
+    assert(ble_posts == 2 && ble_applied == 0);
+    ble_applied = BLE_MODE_SLOW;
+    ble_conn[0x18] = 72;
+    ble_conn[0x1a] = 4;
+    power_check();
+    assert(ble_posts == 2);
+    ble_conn[0x18] = 24;
+    ble_conn[0x1a] = 0;
+    power_check();
+    assert(ble_posts == 3 && ble_wanted == BLE_MODE_SLOW);
+    panel = 1;
+    power_check();
+    assert(ble_posts == 4 && ble_wanted == BLE_MODE_FAST && !ctx.power.slow);
+    power_check();
+    assert(ble_posts == 4);
+}
+
+static void ui_clock(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    now = ui_count = ui_time = 0;
+    ble_conn_ptr = ble_conn;
+    ble_conn[0x18] = 24;
+    ctx.direct_lease_deadline = 90000;
+    have_ctx = 0;
+    ui_compare = 6000;
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1);
+    have_ctx = 1;
+    ctx.direct_active = ctx.diag_hide = ctx.lens.idle = 1;
+    panel = 0;
+    power_check();
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 2);
+    unsigned char status[43];
+    assert(power_append_status(status, 0, sizeof(status)) == 43 && (status[23] & 128));
+    for (int i = 0; i < 100; ++i) power_ui_tick();
+    assert(ui_time == 1002);
+    ctx.direct_pending = 1;
+    ui_count = 7000;
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 1012);
+    ui_count = 0;
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1022);
+    ctx.direct_pending = 0;
+    power_ui_tick();
+    assert(ui_compare == 60000 && ui_time == 1023);
+    now = ctx.direct_lease_deadline;
+    power_check();
+    power_ui_tick();
+    assert(ui_compare == 6000 && ui_time == 1033);
+    ui_compare = 3000;
+    power_ui_tick();
+    assert(ui_compare == 3000 && ui_time == 1034);
+}
+
 #include "upstream_functions.inc"
 
 #define COMPASS_HOST_TEST 1
@@ -193,11 +372,16 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/65",13) == 0);
-    assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27); /* revision string, diagnostics, microphone, BLE and volume gate status */
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/70",13) == 0);
+    assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43); /* revision string, diagnostics, microphone, BLE and volume gate status */
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
     uint8_t gauge[32];
+    ctx.wake_input_deadline = ctx.wake_input_closed = 1;
+    ctx.mic_open_flags = 12;
+    assert(diag_append_status(gauge, 0, sizeof gauge) == 27);
+    assert(field(gauge, 27, 107, &n)[23] == 15);
+    ctx.wake_input_deadline = ctx.wake_input_closed = ctx.mic_open_flags = 0;
     charger_cache[1] = 78; charger_cache[2] = 3900; charger_cache[3] = 12;
     have_ctx = 0;
     assert(diag_append_status(gauge, 0, 26) == 0);
@@ -211,6 +395,7 @@ static void settings(void) {
     assert(diag_append_status(gauge, 0, sizeof gauge) == 0);
     side = 1; have_ctx = 1;
     assert(field(sent[0],sent_len[0],133,&n) && n == 24);
+    assert(field(sent[0],sent_len[0],138,&n) && n == 40);
     assert(sent_len[0] + 2 <= 232); /* payload plus CRC stays in one BLE frame */
     assert(field(sent[0],sent_len[0],104,&n) && n == 21);
     assert(!field(sent[0],sent_len[0],106,&n));
@@ -356,7 +541,7 @@ static void ble_link(void) {
     have_ctx = 1;
 }
 int main(void) {
-    routing(); batteries(); settings(); headings(); ble_link();
+    routing(); batteries(); settings(); headings(); ble_link(); power_policy(); idle_retry(); ui_clock();
     puts("PASS: merged mode routing, bounded settings replies, ring battery, compass diagnostics and BLE link control");
     return 0;
 }

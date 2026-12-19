@@ -23,6 +23,7 @@ static uint32_t g_side;
 static uint32_t stub_side(void) { return g_side; }
 #define FW_SIDE stub_side
 
+static int g_on_error, g_timer_error, g_wear, g_linked, g_busy, g_signals;
 static int g_state, g_offs, g_ons, g_off_result;
 static int stub_state(void) { return g_state; }
 static int stub_off(void) {
@@ -32,6 +33,7 @@ static int stub_off(void) {
 }
 static int stub_on(void) {
     g_ons++;
+    if (g_on_error) return -1;
     g_state = 1;
     return 0;
 }
@@ -63,7 +65,7 @@ static int stub_timer_start(uint32_t handle, uint32_t ms) {
     assert(handle == 0x1e45);
     g_timer_starts++;
     g_timer_ms = ms;
-    return 0;
+    return g_timer_error;
 }
 #define FW_TIMER_NEW stub_timer_new
 #define FW_TIMER_START stub_timer_start
@@ -95,11 +97,22 @@ static void cfw_cache_reap(customCfwContext *ctx) {
     ctx->cache_lost = 0;
 }
 
+#define FW_TIMER_DELETE(t) ((void)(t))
+#define FW_WEAR_STATUS() g_wear
+#define FW_DISPLAY_SEM ((void *)&g_busy)
+#define FW_SEM_TAKE(s,t) (!g_busy)
+#define FW_DISPLAY_SIGNAL() (++g_signals)
+static int ble_phone_linked(void) { return g_linked; }
 #include "../lens_panel.c"
 
 static void fresh(uint32_t side) {
     memset(&g_ctx, 0, sizeof g_ctx);
     g_ctx.magic = CFW_CTX_MAGIC;
+    g_ctx.ctx_size = sizeof(g_ctx);
+    g_ctx.diag_hide = 1;
+    g_linked = 1;
+    g_wear = 2;
+    g_on_error = g_timer_error = g_busy = g_signals = 0;
     g_now = 200000;
     g_side = side;
     g_state = 1;
@@ -303,7 +316,156 @@ static void test_dark_copy_without_a_framebuffer(void) {
     assert(g_ctx.lens.blank && fb_is(0));
 }
 
+static void acquire(void) {
+    g_ctx.direct_lease_deadline = g_now + CFW_DISPLAY_LEASE_MS;
+    g_ctx.direct_active = 1;
+    lens_timer_init(&g_ctx);
+}
+
+static void hide(void) {
+    acquire();
+    assert(lens_prepare(&g_ctx, 1));
+    lens_copied(&g_ctx);
+}
+
+static void test_sleep_and_wake(void) {
+    for (int side = 1; side <= 2; side++) {
+        fresh(side);
+        g_now = UINT32_MAX - 1500;
+        acquire();
+        assert(lens_prepare(&g_ctx, 1));
+        assert(!g_ctx.lens.ticking && !g_ctx.lens.idle);
+        lens_copied(&g_ctx);
+        assert(g_ctx.lens.idle && !g_ctx.lens.dark && g_ctx.lens.ticking);
+        g_now += 1999;
+        tick();
+        assert(g_offs == 0);
+        hide();
+        g_now++;
+        tick();
+        assert(g_offs == 1 && !g_state && g_signals == 1);
+        control(2, -1);
+        assert(status()[0] == (0x20 | 0x10 | 4) && status()[2] == 0);
+        hide();
+        tick();
+        assert(g_offs == 1 && !g_ons && g_timer_news == 1);
+        g_state = 1;
+        g_now += 2000;
+        tick();
+        assert(g_offs == 2 && !g_state);
+        assert(lens_prepare(&g_ctx, 0));
+        assert(!g_ctx.lens.idle && g_ons == 1 && g_state == 1);
+        uint16_t top = 1, bot = 3;
+        cfw_lens_rows(&g_ctx, &top, &bot);
+        assert(top == 0 && bot == PANEL_H);
+        tick();
+        assert(!g_ctx.lens.ticking && g_ctx.direct_active);
+    }
+}
+
+static void test_sleep_cancel(void) {
+    fresh(1);
+    hide();
+    g_now += 1500;
+    assert(lens_prepare(&g_ctx, 0));
+    g_now += 4000;
+    tick();
+    assert(!g_offs && !g_ctx.lens.ticking);
+    control(3, -1);
+    control(3, 2);
+    assert(!g_sends);
+    control(3, 0);
+    assert(status()[0] == 0x40);
+    hide();
+    assert(!g_ctx.lens.ticking);
+    control(3, 1);
+    hide();
+    g_now += 2000;
+    tick();
+    control(3, 0);
+    assert(g_offs == 1 && g_ons == 1 && !g_ctx.lens.idle);
+    fresh(1);
+    g_ctx.diag_hide = 0;
+    hide();
+    assert(!g_ctx.lens.ticking);
+    fresh(1);
+    lens_timer_init(&g_ctx);
+    assert(lens_prepare(&g_ctx, 1));
+    lens_copied(&g_ctx);
+    assert(!g_ctx.lens.ticking);
+}
+
+static void test_sleep_fail_open(void) {
+    for (int i = 0; i < 6; ++i) {
+        fresh(1);
+        hide();
+        g_now += 2000;
+        g_busy = 1;
+        tick();
+        assert(!g_offs && !g_signals);
+        g_busy = 0;
+        g_ctx.direct_pending = 1;
+        tick();
+        assert(!g_offs && g_signals == 1);
+        g_ctx.direct_pending = 0;
+        tick();
+        assert(g_offs == 1);
+        if (i == 0) g_now = g_ctx.direct_lease_deadline;
+        if (i == 1) g_ctx.direct_active = 0;
+        if (i == 2) g_linked = 0;
+        if (i == 3) g_timer_error = 1;
+        if (i == 4) g_ctx.diag_hide = 0;
+        if (i == 5) { g_wear = 1; g_ctx.direct_lease_deadline = 0; }
+        tick();
+        assert(!g_ctx.lens.idle && !g_ctx.lens.ticking && g_ons == (i != 5));
+    }
+    fresh(1);
+    g_state = 0;
+    hide();
+    g_now += 2000;
+    tick();
+    assert(lens_prepare(&g_ctx, 0));
+    assert(!g_offs && !g_ons);
+    fresh(1);
+    hide();
+    g_now += 2000;
+    tick();
+    g_state = 1;
+    assert(!lens_prepare(&g_ctx, 0));
+    g_state = 0;
+    g_on_error = 1;
+    assert(!lens_prepare(&g_ctx, 0));
+    g_on_error = 0;
+    tick();
+    assert(g_state && g_ctx.lens.full && !g_ctx.lens.ticking);
+}
+
+static void test_sleep_under_mask(void) {
+    fresh(1);
+    acquire();
+    control(1, 2);
+    memset(g_shadow, 0, sizeof g_shadow);
+    assert(lens_black_keyframe(g_shadow));
+    g_shadow[PANEL_BYTES - 1] = 1;
+    assert(!lens_black_keyframe(g_shadow));
+    assert(lens_prepare(&g_ctx, 1));
+    queue_frame();
+    cfw_lens_dark_copy(&g_ctx);
+    control(1, 1);
+    assert(g_ctx.lens.idle && !g_ctx.lens.dark && !g_ons);
+    control(1, 2);
+    control(3, 0);
+    assert(g_ctx.lens.dark && !g_ctx.lens.idle && !g_ons);
+    assert(lens_prepare(&g_ctx, 0) && !g_ons);
+    control(1, 0);
+    assert(g_ons == 1);
+}
+
 int main(void) {
+    test_sleep_and_wake();
+    test_sleep_cancel();
+    test_sleep_fail_open();
+    test_sleep_under_mask();
     test_right_lens_goes_dark_and_powers_down();
     test_stock_power_up_is_taken_back();
     test_display_lease_after_tick_reset_and_wrap();
@@ -312,6 +474,6 @@ int main(void) {
     test_each_lens_reads_its_own_bit();
     test_bad_controls();
     test_dark_copy_without_a_framebuffer();
-    printf("PASS: lens panel control, dark copy, stock power-down and power-up, lease lapse\n");
+    printf("PASS: automatic sleep and wake, lens panel control, dark copy, stock power-down and power-up, lease lapse\n");
     return 0;
 }

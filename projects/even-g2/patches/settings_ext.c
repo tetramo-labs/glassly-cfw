@@ -118,6 +118,10 @@ typedef unsigned (*wear_status_fn)(void);
 #define FACECLAW_OP_FB_ACQUIRE 5u
 #define FACECLAW_OP_FB_RELEASE 6u
 #define FACECLAW_OP_WEAR_QUERY 7u
+#define FACECLAW_OP_WAKE_INPUT 8u
+#define FACECLAW_OP_IDLE 9u
+static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity);
+static void wake_input_control(customCfwContext *ctx, int disable);
 #define FACECLAW_EVENT_WAKE    1u
 #define FACECLAW_EVENT_TAP     2u
 #define FACECLAW_EVENT_LONG    3u
@@ -130,7 +134,7 @@ static customCfwContext *faceclaw_context_if_valid(void) {
     customCfwContext *ctx = *(customCfwContext **)CFW_CTX_SLOT;
     if (((uintptr_t)ctx & 3u) != 0 ||
         (uintptr_t)ctx - 0x20000000u >= 0x00800000u) return 0;
-    return ctx->magic == CFW_CTX_MAGIC ? ctx : 0;
+    return ctx->magic == CFW_CTX_MAGIC && ctx->ctx_size == sizeof(*ctx) ? ctx : 0;
 }
 
 __attribute__((used, noinline)) int cfw_wake_lease_active(void) {
@@ -152,6 +156,7 @@ __attribute__((used, noinline)) int cfw_fb_lease_active(void) {
     if (!cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK)) {
         ctx->direct_lease_deadline = 0;
         ctx->direct_active = 0;
+        lens_idle_end(ctx);
         cfw_cache_lose(ctx);
         return 0;
     }
@@ -376,13 +381,20 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
          * frame; a renewal keeps the current one. */
         if (!cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK)) {
             ctx->direct_active = 0;
+            lens_idle_end(ctx);
             cfw_cache_lose(ctx);
         }
         ctx->direct_lease_deadline = FW_MS_TICK + CFW_DISPLAY_LEASE_MS;
     } else if (op == FACECLAW_OP_FB_RELEASE) {
         ctx->direct_lease_deadline = 0;
         ctx->direct_active = 0;
+        lens_idle_end(ctx);
         cfw_cache_lose(ctx);
+    } else if (op == FACECLAW_OP_WAKE_INPUT && len == 6 && nonce <= 1u) {
+        wake_input_control(ctx, nonce);
+    } else if (op == FACECLAW_OP_IDLE && len == 6 && nonce <= 3u) {
+        ctx->power.options = (uint8_t)nonce;
+        ctx->power.deadline = nonce ? FW_MS_TICK + CFW_DISPLAY_LEASE_MS : 0;
     } else if (op == FACECLAW_OP_WEAR_QUERY) {
         unsigned status = FW_WEAR_STATUS();
         if (status == 1u || status == 2u)
@@ -652,6 +664,8 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
         d[4] = ctx->worker_fail_mode;
         d[5] = (unsigned char)ctx->worker_fail_count; d[6] = (unsigned char)(ctx->worker_fail_count >> 8);
         d[7] = (unsigned char)gt; d[8] = (unsigned char)(gt >> 8);
+        d[23] = (uint8_t)((ctx->wake_input_deadline ? 1u : 0u) |
+                          (ctx->wake_input_closed ? 2u : 0u) | ctx->mic_open_flags);
         d[15] = ctx->direct_pending;
         d[16] = ctx->direct_active;
         d[17] = ctx->gate_held;
@@ -664,7 +678,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/65";
+        static const char caps[] = "GLASSLYCFW/70";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);
@@ -672,6 +686,7 @@ int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
         len = mic_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
         len = ble_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
         len = volume_gate_append_status(buf, len, SETTINGS_RESPONSE_CAPACITY);
+        len = power_append_status(buf, len, 230u);
         /* Keep the settings reply inside one BLE frame. The ring report is
          * a separate notification, with the same field/body as upstream mode 17. */
         int result = ((send_fn)FW_SEND)(type, sid, buf, len);

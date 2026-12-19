@@ -538,6 +538,155 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Microphone startup recovery (revision 70)
+
+Both recording paths now check the GX8002 digital microphone open reply
+before enabling audio output. A transport error or a missing acknowledgement
+gets one retry on the audio thread. If both attempts fail, the firmware
+shuts down output and leaves the microphone available for another start.
+This check runs even with idle microphone sleep disabled.
+
+Settings field 107 byte 23 keeps the idle input flags in bits 0–1. Bit 2
+means the last recording start needed a retry. Bit 3 means both attempts
+failed. A first-attempt success clears both bits. These flags describe the
+command replies. They cannot detect noisy audio after a successful start.
+
+The offline probe covers both start paths with simulated replies. Audio
+quality and recovery on a physical pair still need verification.
+
+### Idle power and sleep diagnostics (revisions 68–69, experimental)
+
+After an explicit blank and a panel manager shutdown, the one-second
+device task pauses automatic light sensing on the master and requests the
+stock slow BLE profile on eligible fast links. A passive light client keeps
+its readings. Recording and explicit fast BLE override the slowdown.
+The central decides which interval to grant. On wake, the device task
+reopens automatic light sensing if still enabled and restores any fast
+link it changed. The next sensor opening starts a fresh measurement.
+
+Revision 69 retries a lost idle BLE request at most once per 60,000 OS
+ticks during continuous idle. It also retries if the stack reports slow
+mode applied while the live interval is still at most 30 ms with zero
+latency. Queued slow requests and a negotiated slow link are left alone.
+
+The stock display opens TIMER0 at `0x4456a8` and closes it at `0x445a6e`.
+Panel sleep leaves that UI clock running. The timer interrupt at
+`0x446294` advances LVGL by 1 ms per 6,000 counts. Revision 69 switches
+to 60,000 counts while blank and advances LVGL by 10 ms per interrupt.
+A pending frame or exit from blank restores the normal period. The
+handler changes the compare only near the start of the count to avoid
+missing the next match. FreeRTOS uses a separate STIMER compare.
+To check the result, divide the change in sleep entries by elapsed
+seconds on the same temple while the display stays blank.
+
+Settings field 101 accepts `['F','C',1,9,flags,0]`. Bit 0 opts into
+suspending head-up sensing while blank. Other IMU clients retain their
+votes. Bit 1 confirms that the active eye was blanked in mono mode.
+Both bits expire after 90 seconds without renewal. Zero releases both.
+The policy also requires a live phone link and framebuffer lease.
+
+Settings field 138 contains ten little-endian 32-bit words for one temple.
+Use unsigned differences across replies on the same connection, interpreting
+the current and power differences as signed. The phone reads these counters
+about every 50 seconds. No additional sensor polls are needed.
+
+| Word | Meaning |
+| --- | --- |
+| 0 | Successful nPM or BQ cache updates with valid voltage and current |
+| 1 | Sum of mV × mA in microwatts |
+| 2–3 | Elapsed STIMER ticks in deep and normal FreeRTOS sleep calls |
+| 4 | STIMER at the snapshot |
+| 5 | Bits 0–3 indicate idle, light paused, head-up paused and slow link requested. Bits 4–5 identify nPM (1) or BQ (2). Bit 6 reports panel manager off. In revision 69 bit 7 reports the 10 ms UI timer period and bit 3 clears if the stack switches back to requesting fast mode. Bits 8–23 report the negotiated interval in 1.25 ms units and bits 24–31 report latency. |
+| 6 | Sum of signed mA readings |
+| 7 | Count of readings at or above 25 mA |
+| 8–9 | Deep and normal sleep entry counts |
+
+Divide each sleep tick difference by the elapsed STIMER difference. The
+firmware reads SLEEPDEEP after the stock HAL applies its veto. The timing
+includes HAL entry and exit work. It cannot verify electrical rail state or
+GX8002 sleep. This revision has only been tested offline.
+
+### Disable Hey Even while idle (revision 67, experimental)
+
+The battery experiment defaults to off. The Glassly App sends settings
+field 101 with `['F','C',1,8,1,0]` to both temples every 30 seconds while
+enabled. The lease lasts 90 seconds. Send `['F','C',1,8,0,0]` to release it
+immediately. In field 107 byte 23, bit 0 means requested and bit 1 records
+an acknowledged digital microphone close on the responding temple.
+
+The firmware queues a private control on the stock audio thread. When the
+codec is powered and no I²S stream, audio manager client or CFW recording
+needs it, the thread calls the GX8002 digital microphone close function.
+This removes the idle detector’s audio input. The normal recording startup
+reopens it. On release, the experiment restores only the input it closed.
+While the lease is active the host also suppresses type 12 wake events.
+The codec firmware and its keyword models are unchanged. The detector may
+still process audio during a recording.
+
+Offline tests exercise both patched calls, the normal stream start and
+stop, lease expiry and explicit release. Physical audio quality, wake
+behavior and any current reduction still need verification on glasses.
+
+### Automatic panel sleep (revision 66, experimental)
+
+Automatic sleep starts enabled. After a lens copies an explicit black HIDE
+(mode 39 with PRESENT and background zero), its one-second timer checks for
+two seconds of continuous blank display. The stock display manager then
+powers down that panel. A static visible scene can stay up indefinitely.
+Repeated clears keep the original deadline. A mono lens also recognizes the
+black mode-6 keyframe the app sends while that lens is masked.
+
+The next presentation wakes the unmasked panel and refreshes all rows. The
+scene cache, touch, BLE and microphone session remain available. Sleep ends
+on framebuffer release, lease expiry, session cleanup, or loss of a phone
+link that was present when the blank was copied. A lens reached only over
+the bridge relies on the framebuffer lease. Mono masking remains independent.
+
+For a controlled comparison, send settings field 136 with
+`['L','P',1,3,0]` to both temples to disable automatic sleep. Change the last
+byte to 1 to enable it again, then clear the display. Field 137 flags bit 5
+means an eligible blank was copied and bit 6 means automatic sleep is
+disabled. Check the panel state and power counters to confirm a transition.
+Compare current on the same temple with the same mono mask and workload.
+Only tested offline. Wake latency and battery savings require hardware.
+
+### Hey Even and idle current on 2.3.0.24
+
+The GX8002 package contains `hey_even` and `hi_even`. In a bounded ARM
+emulation of stock, CFW 65 and CFW 66, the service 7 CONFIG decoder at
+`0x4fa472` passed the switch to `0x4a609e`, which stored it at `0x20077d6c`.
+Neither value sent a command to the codec. Normal audio stop at `0x559898`
+requested I²S shutdown without requesting digital mic closure or rail-off.
+
+With the simulated codec powered and input allowed, the interrupt handler
+read a synthetic voice event (type 12) at `0x559ae0` in both cases.
+The switch check at `0x4a63a0` came **after** that read.
+
+| CONFIG body | Stored switch | Wake request at `0x4a6526` |
+| --- | --- | --- |
+| `10 20` (Glassly labels this OFF) | 0 | Sent to the dispatch function |
+| `08 01 10 20` | 1 | Suppressed |
+
+The CFW wake lease separately blocks Even AI display START. The test used
+Blackwall's bundle parser and Unicorn with synthetic hardware inputs and
+a stubbed dispatch function. It cannot establish how often the codec runs
+inference or measure its current. To check an actual idle session, query
+settings field 103 with `['M','C',1,2]`. In each temple's audio notification,
+compare the DMA count at bytes 21–24, I²S state at byte 26 and codec power
+at byte 27. A powered codec with a stationary DMA counter is consistent
+with standby. Isolating its draw requires a controlled hardware measurement.
+
+To reproduce the [offline probe](patches/host/wakeword_probe.py), put
+Blackwall's `tools` directory on `PYTHONPATH` and run the following command
+from this directory. The probe accepts the pinned stock and v65 through v70
+bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
+accounting from v68, display timer batching from v69 and microphone startup
+recovery from v70.
+
+```sh
+uv run --no-project --with unicorn python patches/host/wakeword_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin
+```
+
 ### Battery diagnostics (revision 65, experimental)
 
 Glassly CFW 65 uses six reserved bytes in the existing 24-byte settings
@@ -582,7 +731,7 @@ the eye every few minutes.
  * Settings field 136 (`['L','P',1,op,...]`), sent on sid 0x09 to both
    lenses. Op 1 SET is followed by one mask byte: bit 0 turns the left panel
    off, bit 1 the right. Each lens reads only its own bit. A mask with both
-   bits is ignored, so one panel always stays on. Op 2 QUERY.
+   bits is ignored, so the mask always leaves one eye available. Op 2 QUERY.
  * A mask that turns a lens off holds a 90 s lease, renewed by every SET. A
    SET without that lens's bit, or a lapse, turns it back on, so a phone that
    goes away cannot leave a panel off. Mode 11 cleanup and the framebuffer

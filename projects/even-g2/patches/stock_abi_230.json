@@ -236,6 +236,20 @@
    "0x200008b8": 1,
    "0x20077834": 1,
    "0x20077a34": 1
+  },
+  "wake_input.c": {
+   "0x004a6363": 1,
+   "0x00559511": 1,
+   "0x0059c159": 1,
+   "0x0059c235": 1
+  },
+  "power.c": {
+   "0x00470581": 1,
+   "0x004718af": 1,
+   "0x00479f75": 1,
+   "0x0049d149": 1,
+   "0x004e00ed": 1,
+   "0x200779d4": 1
   }
  },
  "dependencies": [
@@ -4904,6 +4918,101 @@
    "address": "0x005591b4",
    "bytes": "2c6c0720",
    "label": "BQ27427 status update cache literal"
+  },
+  {
+   "address": "0x00559510",
+   "bytes": "3eb5010000200c68002200e0521c082a12d2dff80439200033f8325080b2a842f4d103ebc20040680028efd0080003ebc2014968884728e0082a26d1e4f6fff8800711d52000",
+   "label": "Audio thread dispatch of three-word messages"
+  },
+  {
+   "address": "0x0059c158",
+   "bytes": "18b585b00221002204ac20009ff6beffc82204a90120fff7bffb0400002c03d1bdf81000012830d0a1f6e5fa800712d5bdf8100003900294dff8f004019040f252300090dff8e834dff82423dff824130120a1f677fda1f6cefac00703d4a1f6cafa40070ad5dff8cc14bdf81000009023000a005ff09060a0f610ff002c02d15ff0ff34ffe7200020e0a1f6b4fa80070cd5dff8a404019040f255300090dff89034b34ab3490320a1f64cfda1f6a3fac00703d4a1f69ffa400706d5dff87c140a005ff04060a0f6e9fe002006b010bd",
+   "label": "GX8002 digital microphone open with acknowledgement"
+  },
+  {
+   "address": "0x0059c234",
+   "bytes": "18b585b00221002204ac20009ff650ffc82204a90020fff751fb0400002c03d1bdf8100001282ed0a1f677fa800710d5bdf8100003900294dff82804019040f25e300090dff82034924a93490120a1f60bfda1f662fac00703d4a1f65efa40070ad5dff80814bdf81000009023000a005ff09060a0f6a4fe002c02d15ff0ff34ffe7200020e0a1f648fa80070cd5dff8e003019040f261300090dff8cc337d4a7d490320a1f6e0fca1f637fac00703d4a1f633fa400706d5dff8b8130a005ff04060a0f67dfe002006b010bd",
+   "label": "GX8002 digital microphone close with acknowledgement"
+  },
+  {
+   "address": "0x005597c8",
+   "bytes": "80b5c0b2002807d042f0c2fc012042f001fe3ff003fc06e042f028fd002042f0f9fd3ff067fc01bd",
+   "label": "Alternate codec start enables output with r0=1, shutdown at 0x5597e4 skips DMIC close"
+  },
+  {
+   "address": "0x00559878",
+   "bytes": "42f06efc3220e9f654f9012042f0aafd3220e9f64ef93ff0a9fbfff7c6fc11e00020dff8e01508700020dff8b8150860fff7eafc3ff006fc3220e9f63af9002042f090fd1fbd",
+   "label": "Stock codec start opens digital mic and stop disables I2S"
+  },
+  {
+   "address": "0x005599cc",
+   "bytes": "1fb5694600220023002481e81c000021009101210191c0b202906846fff7d8fd1fbd",
+   "label": "Stock audio message 0 with byte argument"
+  },
+  {
+   "address": "0x00559b7e",
+   "bytes": "9df810000c2802d00d2805d036e0002101204cf7e7fb31e0",
+   "label": "Wake event type 12 before Even AI"
+  },
+  {
+   "address": "0x004a6362",
+   "bytes": "33b585b004002000c0b2012840f0dd80",
+   "label": "Even AI wake handler"
+  },
+  {
+   "address": "0x00470580",
+   "bytes": "30b585b0f5f7e2fb01281dd0cdf7dff8",
+   "label": "head-up settings restore"
+  },
+  {
+   "address": "0x004ba41c",
+   "bytes": "55480068704755480068704754480068",
+   "label": "head-up hub client state"
+  },
+  {
+   "address": "0x004718ae",
+   "bytes": "80b555f0ecf9fff7d3ff002803d00020",
+   "label": "FreeRTOS idle sleep"
+  },
+  {
+   "address": "0x0049d148",
+   "bytes": "e0b5314869464df031fa684600994268",
+   "label": "STIMER counter"
+  },
+  {
+   "address": "0x004e00ec",
+   "bytes": "78b589b0002042f09afd017801292fd1",
+   "label": "device battery check"
+  },
+  {
+   "address": "0x0044d71c",
+   "bytes": "dff89008016851f004010160dff86cb8",
+   "label": "deep sleep selection"
+  },
+  {
+   "address": "0x0044d86e",
+   "bytes": "dff84007016831f004010160dff86807",
+   "label": "normal sleep selection"
+  },
+  {
+   "address": "0x00446294",
+   "bytes": "80b56946002032f03efb009832f04afb012033f065fe01bd",
+   "label": "TIMER0 interrupt clear and LVGL tick call"
+  },
+  {
+   "address": "0x004462dc",
+   "bytes": "10b5824c200032f022fa012020800220a0700020e06041f2707020612100002032f00bfa002032f091fa012032f001fb04214320fdf7a9fd4320fdf797fd34f08bf8002032f058fa",
+   "label": "UI timer 0 upcount, divider 16, compare 6000 and IRQ 67"
+  },
+  {
+   "address": "0x00479f74",
+   "bytes": "114900220a710a68801808607047",
+   "label": "lv_tick_inc and read guard"
+  },
+  {
+   "address": "0x004788e6",
+   "bytes": "194a12eb4012c2f808120020",
+   "label": "timer compare 0 register offset and stride"
   }
  ],
  "patch_sites": [
@@ -5020,6 +5129,51 @@
   {
    "address": "0x0055973a",
    "old": "40f021f8",
+   "write_size": 4
+  },
+  {
+   "address": "0x004462a6",
+   "old": "33f065fe",
+   "write_size": 4
+  },
+  {
+   "address": "0x0045910e",
+   "old": "18f0cefb",
+   "write_size": 4
+  },
+  {
+   "address": "0x004dff34",
+   "old": "00f0daf8",
+   "write_size": 4
+  },
+  {
+   "address": "0x0052e288",
+   "old": "9df80c00",
+   "write_size": 4
+  },
+  {
+   "address": "0x00558ff6",
+   "old": "8e60cf60",
+   "write_size": 4
+  },
+  {
+   "address": "0x005597d0",
+   "old": "42f0c2fc0120",
+   "write_size": 6
+  },
+  {
+   "address": "0x00559878",
+   "old": "42f06efc3220",
+   "write_size": 6
+  },
+  {
+   "address": "0x00559ce8",
+   "old": "fff712fc",
+   "write_size": 4
+  },
+  {
+   "address": "0x00559b90",
+   "old": "4cf7e7fb",
    "write_size": 4
   },
   {

@@ -56,7 +56,9 @@ def main():
     target = json.loads(TARGET_PATH.read_text())
     CARVES, STUBS, HOOKS, RAW = (target[k] for k in ('carves', 'stubs', 'hooks', 'raw'))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--stock', type=Path, default=ROOT / 'build/even-g1-1.6.3.zip')
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument('--stock', type=Path, default=ROOT / 'build/even-g1-1.6.3.zip')
+    inputs.add_argument('--stock-app', type=Path, help='Pinned signed stock application for the mobile catalog')
     parser.add_argument('--key', type=Path, default=ROOT / 'build/keys/root-rsa-2048.pem')
     parser.add_argument('--source', type=Path, default=ROOT / 'cfw/src/g1cfw.c')
     parser.add_argument('--protocol', type=int, default=48)
@@ -67,15 +69,19 @@ def main():
     parser.add_argument('--stub', choices=sorted(set(STUBS) | set(RAW) | set(HOOKS)), action='append', default=[],
                         help='Also stub this group of stock functions (return 0 immediately)')
     args = parser.parse_args()
-    package, pem = args.stock.read_bytes(), args.key.read_bytes()
-    if sha256(package) != target['package_sha256'] or sha256(pem) != KEY_SHA:
-        raise SystemExit('Pinned stock ZIP or MCUboot development key mismatch')
-    with zipfile.ZipFile(args.stock) as archive:
-        stock = archive.read('app_update.bin')
-        net = archive.read('net_core_app_update.bin')
+    pem = args.key.read_bytes()
+    if sha256(pem) != KEY_SHA:
+        raise SystemExit('Pinned MCUboot development key mismatch')
+    if args.stock_app:
+        stock = args.stock_app.read_bytes()
+    else:
+        if sha256(args.stock.read_bytes()) != target['package_sha256']:
+            raise SystemExit('Pinned stock ZIP mismatch')
+        with zipfile.ZipFile(args.stock) as archive:
+            stock = archive.read('app_update.bin')
+            if sha256(archive.read('net_core_app_update.bin')) != target['network_sha256']:
+                raise SystemExit('Pinned network image mismatch')
     validate_target(stock, target)
-    if sha256(net) != target['network_sha256']:
-        raise SystemExit('Pinned network image mismatch')
     public = (ROOT / 'profiles/mcuboot-development-public.pem').read_bytes()
     original = inspect_image(stock, public)
 
@@ -185,7 +191,7 @@ def main():
         'name': f'G1CFW/{args.protocol} injected 0xF0 handler; stock 1.6.3',
         'stock_url': target['stock_url'], 'stock_cache': target['stock_cache'],
         'base_version': target['version'], 'base_build': target['build'],
-        'package_sha256': target['package_sha256'], 'app_sha256': sha256(stock), 'network_sha256': sha256(net),
+        'package_sha256': target['package_sha256'], 'app_sha256': sha256(stock), 'network_sha256': target['network_sha256'],
         'stock_image_hash': original.digest.hex(), 'output_sha256': None, 'output_image_hash': digest.hex(),
         'key_hash': original.key_hash.hex(), 'upgrade_from_image_hashes': upgrade_from,
         'max_image_bytes': budget, 'patches': patches, 'append': append.hex(), 'signature': signature.hex(),

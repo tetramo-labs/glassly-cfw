@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/58", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/59", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     /* Short and unknown commands are answered, never dispatched. */
     const uint8_t only_sid[] = { 0xF0 };
@@ -2134,6 +2134,9 @@ int main(int argc, char **argv)
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 0 && cfw_input_state()->blanked == 1);
     for (unsigned i = 0; i < 20; i++) cfw_work_mode_tick();
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 0);
+    int calls_before_worn = panel_cb_calls;
+    cfw_stock_event(6, 0, 0);
+    CHECK(panel_cb_calls == calls_before_worn && *(int *)(panel + FW_PANEL_POWERED) == 0);
     host_wear_word = 55;                    /* between the thresholds */
     CHECK(send_packet(dshow0, sizeof dshow0) == 0);
     cfw_work_mode_tick();
@@ -2151,16 +2154,28 @@ int main(int argc, char **argv)
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 1 && cfw_input_state()->push_ticks == CFW_PUSH_TICKS - 1);
     cfw_display_tick(state, 0x10, 0, 2);
 
+    state[FW_STATE_WORK_MODE] = 4;
+    CHECK(send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < 8; i++) cfw_work_mode_tick();
+    CHECK(*(int *)(panel + FW_PANEL_POWERED) == 0);
+    state[FW_STATE_WORK_MODE] = 3;
+    host_wear_word = 66;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0);
+    cfw_work_mode_tick();
+    CHECK(*(int *)(panel + FW_PANEL_POWERED) == 1);
+
     /* Without a phone a capture stops at the next pass, and after 30 s the scene is dropped
      * and the panel goes off; the reconnect brings it back. */
     CHECK(send_packet(in_release, sizeof in_release) == 0);
     host_wear_word = 66;
     cfw_mic *mic = cfw_mic_state();
     uint16_t mic_stops = mic->stops;
+    CHECK(send_packet(imu_forever, sizeof imu_forever) == 0 && last_reply[3] == 1);
     mic->recording = 1; host_mic_mode = 0;
     host_ancs_conn = 0;
     cfw_work_mode_tick();
     CHECK(mic->recording == 0 && host_mic_mode == 1 && mic->stops == mic_stops + 1);
+    CHECK(!cfw_imu_state()->active && !cfw_imu_state()->remaining);
     mic->stops = mic_stops;
     for (unsigned i = 2; i < CFW_LINK_TICKS; i++) cfw_work_mode_tick();
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 1 && cfw_objects()->shown_count == 2);

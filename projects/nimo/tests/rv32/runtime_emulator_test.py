@@ -375,7 +375,7 @@ class Machine:
             self.light_timer_fn, self.light_period = a[0], a[1]
             result = LIGHT_TIMER
         elif name == "lv_timer_create":
-            check(a[1] == 10 and self.timer_fn is None, "pump timer period or duplicate")
+            check(a[1] in (10, 100) and self.timer_fn is None, "pump timer period or duplicate")
             self.timer_fn = a[0]
             result = TIMER
         elif name == "lv_timer_delete" and a[0] == LIGHT_TIMER:

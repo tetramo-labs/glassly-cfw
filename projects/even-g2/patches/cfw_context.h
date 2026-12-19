@@ -48,6 +48,17 @@
 
 /* Sidecar for a stock IMU ring record; written/read on the sensor-hub task. */
 typedef struct {
+    uint32_t samples, microwatts, deep, normal;
+    uint32_t milliamps, high_current, deep_entries, normal_entries;
+    uint8_t gauge_type;
+    volatile uint32_t deadline;
+    volatile uint8_t options;
+    volatile uint8_t blank;
+    uint8_t als, head, slow;
+    uint32_t slow_tick;
+} cfw_power;
+
+typedef struct {
     uint32_t timestamp;
     uint8_t accuracy, anomalies, source, flags;
 } cfw_compass_sample;
@@ -79,6 +90,8 @@ typedef struct {
     volatile uint8_t full;
     uint8_t  mask, blank, powered_down, ticking, downs, ups;
     uint8_t  notify_buf[16];
+    uint32_t idle_since;
+    volatile uint8_t idle, pending_blank, sleep_disabled, linked;
 } cfw_lens_panel;
 
 /* One aligned word publishes a consistent size/CRC pair across the BLE and
@@ -359,6 +372,11 @@ typedef struct {
     uint8_t  dwt_prior;                     /* bit 0 CYCCNTENA, bit 1 TRCENA before we did */
     cfw_stabilizer stab;
     cfw_lens_panel lens;
+    uint32_t wake_input_timer;
+    volatile uint32_t wake_input_deadline;
+    volatile uint8_t wake_input_closed;
+    volatile uint8_t mic_open_flags;         /* field 107 byte 23, bits 2–3 */
+    cfw_power power;
 } customCfwContext;
 
 

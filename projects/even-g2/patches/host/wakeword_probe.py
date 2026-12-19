@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "5c63204062b6fc119f4dd3e5f3347332d963e5ffb4af64f8b074e5e6a1602176": "CFW 70",
     "4e77831263e4b341b0e0a717a5783b806f500aadb7cb3710b83fba61cac60fad": "CFW 69",
     "3b4bc561c19c5e815c383c5e1ef0c79c2e0dc6e348d243f26a7917b6f16f6934": "CFW 68",
     "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979": "stock",
@@ -39,11 +40,11 @@ CODE = (
     (0x492C9C, 0x492CD6), (0x439B20, 0x439DF0), (0x4A5E1A, 0x4A5E3C),
     (0x559A2E, 0x559BFE), (0x598FDE, 0x598FE4), (0x4A6362, 0x4A655C),
     (0x4A5ED6, 0x4A60C6), (0x4FA24E, 0x4FA270), (0x4F916A, 0x4F9196),
-    (0x5597F0, 0x5598BE), (0x4BFF34, 0x4BFF3A),
+    (0x5597C8, 0x5598BE), (0x4BFF34, 0x4BFF3A),
 )
 
 
-def replay(main, switch, side, experiment):
+def replay(main, switch, side, experiment, recovery=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(0x430000, 0x3D0000)
     cpu.mem_write(0x438000, main)
@@ -60,6 +61,7 @@ def replay(main, switch, side, experiment):
     timers = []
     queued = []
     dmic = []
+    open_replies = []
     cpu.mem_write(0x20004EB0, struct.pack("<II", 0, 0x5597F1))
     cpu.mem_write(0x20077E4C, struct.pack("<I", 1000))
     stubs = {
@@ -86,7 +88,9 @@ def replay(main, switch, side, experiment):
             queued.append(bytes(uc.mem_read(arg, 12)))
         elif address == 0x59B8F0:
             dmic.append(arg)
-            uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([1, 0]))
+            status, ack = open_replies.pop(0) if arg and open_replies else (0, 1)
+            stubs[address] = status
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([ack, 0]))
         elif address in (0x598FE4, 0x5990BC):
             uc.mem_write(POWER + 1, bytes([int(address == 0x598FE4)]))
         elif address == 0x5574C0:
@@ -156,6 +160,40 @@ def replay(main, switch, side, experiment):
         dispatch(queued.pop())
         assert dmic == [0, 1, 0, 1, 0, 1]
         assert invoke(0x559A2E).count(DISPATCH) == 1 - switch
+        if recovery:
+            ctx = struct.unpack("<I", cpu.mem_read(0x2029F59C, 4))[0]
+            for alternate in (0, 1):
+                stubs[0x4BFF34] = alternate
+                for sleep in (0, 1):
+                    if sleep:
+                        setting(1)
+                        dispatch(queued.pop())
+                    # Each reply is (transport status, GX8002 acknowledgement).
+                    for replies, flags in (
+                        ([(-1, 0), (0, 0)], 12),
+                        ([(0, 0), (0, 1)], 4),
+                        ([(0, 1)], 0),
+                    ):
+                        dmic.clear()
+                        open_replies[:] = replies
+                        start = dispatch(struct.pack("<III", 0, 1, 1))
+                        assert not open_replies and dmic == [1] * len(replies)
+                        assert cpu.mem_read(ctx + 0xC01, 1)[0] == flags
+                        if flags == 12:
+                            assert 0x598FE4 not in start and not cpu.mem_read(POWER + 1, 1)[0]
+                            assert [v for addr, v in calls if addr == 0x59C3DC] == [0]
+                            assert 0x559222 not in start
+                            assert not cpu.mem_read(0x200784E6, 1)[0]
+                            assert cpu.mem_read(ctx + 0xC00, 1)[0] == sleep
+                        else:
+                            assert 0x598FE4 in start and not cpu.mem_read(ctx + 0xC00, 1)[0]
+                            assert [v for addr, v in calls if addr == 0x59C3DC] == [1]
+                            assert [v for addr, v in calls if addr == 0x442B2A] == ([] if alternate else [50, 50])
+                            dispatch(struct.pack("<III", 0, 1, 0))
+                    if sleep:
+                        setting(0)
+                        dispatch(queued.pop())
+            print("  recording open recovery, refusal and subsequent restart passed")
     print(f"  side={side} switch={switch} baseline_dispatches={events.count(DISPATCH)} dmic={dmic}")
 
 
@@ -242,11 +280,12 @@ def probe(path):
     codec = next(c.payload for c in bundle if c.type_id == 4)
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
-    if profile in ("CFW 68", "CFW 69"):
-        replay_power(main, profile == "CFW 69")
+    revision = 0 if profile == "stock" else int(profile.split()[1])
+    if revision >= 68:
+        replay_power(main, revision >= 69)
     for switch in (0, 1):
         for side in (1, 2):
-            replay(main, switch, side, profile in ("CFW 67", "CFW 68", "CFW 69"))
+            replay(main, switch, side, experiment=revision >= 67, recovery=revision >= 70)
 
 
 if __name__ == "__main__":

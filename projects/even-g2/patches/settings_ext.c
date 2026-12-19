@@ -664,7 +664,8 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
         d[4] = ctx->worker_fail_mode;
         d[5] = (unsigned char)ctx->worker_fail_count; d[6] = (unsigned char)(ctx->worker_fail_count >> 8);
         d[7] = (unsigned char)gt; d[8] = (unsigned char)(gt >> 8);
-        d[23] = (uint8_t)((ctx->wake_input_deadline ? 1u : 0u) | (ctx->wake_input_closed ? 2u : 0u));
+        d[23] = (uint8_t)((ctx->wake_input_deadline ? 1u : 0u) |
+                          (ctx->wake_input_closed ? 2u : 0u) | ctx->mic_open_flags);
         d[15] = ctx->direct_pending;
         d[16] = ctx->direct_active;
         d[17] = ctx->gate_held;
@@ -677,7 +678,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/69";
+        static const char caps[] = "GLASSLYCFW/70";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

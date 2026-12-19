@@ -9,6 +9,8 @@
 
 #define WAKE_RECHECK 0xf7u
 #define WAKE_CHECK_MS 5000u
+#define MIC_OPEN_RETRIED 4u
+#define MIC_OPEN_FAILED 8u
 #define WAKE_COLD __attribute__((noinline, minsize))
 
 static int wake_input_requested(customCfwContext *ctx) {
@@ -34,6 +36,26 @@ WAKE_COLD static void wake_input_sync(customCfwContext *ctx) {
     if (WAKE_DMIC_CLOSE() == 0) ctx->wake_input_closed = 1;
 }
 
+/* Both stock starts discard the DMIC result. The patched call sites branch
+ * to output shutdown on zero, otherwise r0 supplies the displaced MOVS. */
+WAKE_COLD unsigned wake_recording_open(void) {
+    customCfwContext *ctx = peekCustomCfwContext();
+    unsigned flags = 0;
+    if (WAKE_DMIC_OPEN() != 0) {
+        flags = MIC_OPEN_RETRIED;
+        if (WAKE_DMIC_OPEN() != 0) flags |= MIC_OPEN_FAILED;
+    }
+    if (ctx) {
+        ctx->mic_open_flags = (uint8_t)flags;
+        if (!(flags & MIC_OPEN_FAILED)) ctx->wake_input_closed = 0;
+    }
+    return !(flags & MIC_OPEN_FAILED);
+}
+
+WAKE_COLD unsigned wake_recording_delay(void) {
+    return wake_recording_open() ? 50u : 0u;
+}
+
 __attribute__((minsize)) void wake_audio_dispatch(const uint32_t *msg) {
     if (msg[0] != 0 || msg[1] != 1) {
         WAKE_AUDIO_DISPATCH(msg);
@@ -42,11 +64,7 @@ __attribute__((minsize)) void wake_audio_dispatch(const uint32_t *msg) {
     customCfwContext *ctx = peekCustomCfwContext();
     if (msg[2] != WAKE_RECHECK) {
         WAKE_AUDIO_DISPATCH(msg);
-        if (!ctx) return;
-        if (msg[2]) {
-            ctx->wake_input_closed = 0;
-            return;
-        }
+        if (msg[2]) return;
     }
     if (ctx && (ctx->wake_input_deadline || ctx->wake_input_closed)) wake_input_sync(ctx);
 }

@@ -4935,6 +4935,11 @@
    "label": "GX8002 digital microphone close with acknowledgement"
   },
   {
+   "address": "0x005597c8",
+   "bytes": "80b5c0b2002807d042f0c2fc012042f001fe3ff003fc06e042f028fd002042f0f9fd3ff067fc01bd",
+   "label": "Alternate codec start enables output with r0=1, shutdown at 0x5597e4 skips DMIC close"
+  },
+  {
    "address": "0x00559878",
    "bytes": "42f06efc3220e9f654f9012042f0aafd3220e9f64ef93ff0a9fbfff7c6fc11e00020dff8e01508700020dff8b8150860fff7eafc3ff006fc3220e9f63af9002042f090fd1fbd",
    "label": "Stock codec start opens digital mic and stop disables I2S"
@@ -5150,6 +5155,16 @@
    "address": "0x00558ff6",
    "old": "8e60cf60",
    "write_size": 4
+  },
+  {
+   "address": "0x005597d0",
+   "old": "42f0c2fc0120",
+   "write_size": 6
+  },
+  {
+   "address": "0x00559878",
+   "old": "42f06efc3220",
+   "write_size": 6
   },
   {
    "address": "0x00559ce8",

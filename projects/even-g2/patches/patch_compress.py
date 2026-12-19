@@ -581,6 +581,12 @@ def layout(img):
          "accumulate successful nPM cache updates"),
         (g2f(0x558ff6), "8e60cf60", enc_bl(0x558ff6, base + _fn(built, "power_bq")["offset"]),
          "accumulate successful BQ cache updates"),
+        # Each BL replaces DMIC open. CBZ replaces MOVS r0,#1 or #50, supplied
+        # by the wrapper on success. Failure takes the existing output-off path.
+        (g2f(0x5597d0), "42f0c2fc0120", enc_bl(0x5597d0, base + _fn(built, "wake_recording_open")["offset"]) + "30b1",
+         "require mic acknowledgement before alternate output enable (cbz r0, 0x5597e4)"),
+        (g2f(0x559878), "42f06efc3220", enc_bl(0x559878, base + _fn(built, "wake_recording_delay")["offset"]) + "60b1",
+         "require mic acknowledgement before stream startup (cbz r0, 0x559898)"),
         (g2f(0x559ce8), "fff712fc", enc_bl(0x559ce8, base + _fn(built, "wake_audio_dispatch")["offset"]),
          "audio thread codec control and idle mic input"),
         (g2f(0x559b90), "4cf7e7fb", enc_bl(0x559b90, base + _fn(built, "wake_voice_event")["offset"]),

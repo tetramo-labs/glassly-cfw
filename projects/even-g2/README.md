@@ -538,6 +538,22 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Microphone startup recovery (revision 70)
+
+Both recording paths now check the GX8002 digital microphone open reply
+before enabling audio output. A transport error or a missing acknowledgement
+gets one retry on the audio thread. If both attempts fail, the firmware
+shuts down output and leaves the microphone available for another start.
+This check runs even with idle microphone sleep disabled.
+
+Settings field 107 byte 23 keeps the idle input flags in bits 0–1. Bit 2
+means the last recording start needed a retry. Bit 3 means both attempts
+failed. A first-attempt success clears both bits. These flags describe the
+command replies. They cannot detect noisy audio after a successful start.
+
+The offline probe covers both start paths with simulated replies. Audio
+quality and recovery on a physical pair still need verification.
+
 ### Idle power and sleep diagnostics (revisions 68–69, experimental)
 
 After an explicit blank and a panel manager shutdown, the one-second
@@ -662,7 +678,10 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v68 bundles. On v67 and v68 it also replays the experiment with simulated codec acknowledgements. On v68 it exercises the gauge hooks and sleep accounting with simulated timer and system control values.
+from this directory. The probe accepts the pinned stock and v65 through v70
+bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
+accounting from v68, display timer batching from v69 and microphone startup
+recovery from v70.
 
 ```sh
 uv run --no-project --with unicorn python patches/host/wakeword_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin

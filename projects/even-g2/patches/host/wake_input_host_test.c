@@ -24,12 +24,14 @@ static int timer_error, command_error;
 #define FW_TIMER_START(timer,ms) (assert((timer) == 7 && (ms) == 5000), timer_error)
 #define FW_CODEC_CTRL(param) (assert((param) == 0xf7), posts++)
 
-static void stock_dispatch(const uint32_t *msg) {
-    stock++;
-    if (msg[0] == 0) i2s = codec_on = msg[2] != 0;
-}
+static void stock_dispatch(const uint32_t *msg);
 
 #include "../wake_input.c"
+
+static void stock_dispatch(const uint32_t *msg) {
+    stock++;
+    if (msg[0] == 0) i2s = codec_on = msg[2] && wake_recording_delay();
+}
 
 static void dispatch(unsigned param) {
     uint32_t msg[] = {0, 1, param};
@@ -69,11 +71,11 @@ int main(void) {
     wake_input_tick(&ctx);
     command_error = -1;
     drain();
-    assert(opens == 1 && ctx.wake_input_closed);
+    assert(opens == 2 && ctx.wake_input_closed);
     command_error = 0;
     wake_input_tick(&ctx);
     drain();
-    assert(opens == 2 && !ctx.wake_input_closed);
+    assert(opens == 3 && !ctx.wake_input_closed);
     wake_voice_event(1, 0);
     assert(events == 2);
     wake_input_control(&ctx, 1);
@@ -102,12 +104,24 @@ int main(void) {
     assert(ctx.wake_input_closed && closes == 4);
     wake_input_control(&ctx, 0);
     drain();
-    assert(opens == 3 && !ctx.wake_input_closed);
+    assert(opens == 4 && !ctx.wake_input_closed);
     timer_error = 1;
     wake_input_control(&ctx, 1);
     assert(!ctx.wake_input_deadline && !posts);
     uint32_t pcm[] = {2, 1, 0xf7};
     wake_audio_dispatch(pcm);
     assert(stock == 3);
+    timer_error = 0;
+    wake_input_control(&ctx, 1);
+    drain();
+    command_error = -1;
+    dispatch(1);
+    assert(opens == 6 && ctx.wake_input_closed && !i2s && ctx.mic_open_flags == 12);
+    command_error = 0;
+    wake_input_control(&ctx, 0);
+    drain();
+    assert(opens == 7 && !ctx.wake_input_closed);
+    dispatch(1);
+    assert(opens == 8 && i2s && ctx.mic_open_flags == 0);
     puts("PASS: idle input lease, audio priority, retries, expiry and wake events");
 }

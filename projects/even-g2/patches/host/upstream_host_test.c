@@ -372,11 +372,16 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/69",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/70",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43); /* revision string, diagnostics, microphone, BLE and volume gate status */
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
     uint8_t gauge[32];
+    ctx.wake_input_deadline = ctx.wake_input_closed = 1;
+    ctx.mic_open_flags = 12;
+    assert(diag_append_status(gauge, 0, sizeof gauge) == 27);
+    assert(field(gauge, 27, 107, &n)[23] == 15);
+    ctx.wake_input_deadline = ctx.wake_input_closed = ctx.mic_open_flags = 0;
     charger_cache[1] = 78; charger_cache[2] = 3900; charger_cache[3] = 12;
     have_ctx = 0;
     assert(diag_append_status(gauge, 0, 26) == 0);

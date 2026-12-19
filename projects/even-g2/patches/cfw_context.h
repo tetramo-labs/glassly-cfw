@@ -375,6 +375,7 @@ typedef struct {
     uint32_t wake_input_timer;
     volatile uint32_t wake_input_deadline;
     volatile uint8_t wake_input_closed;
+    volatile uint8_t mic_open_flags;         /* field 107 byte 23, bits 2–3 */
     cfw_power power;
 } customCfwContext;
 

@@ -67,7 +67,7 @@ def main():
         ("03_runtime_build", True, f"GLASSLYCFW/{args.revision} runtime image built and checked",
          None if STOCK.is_file() else "skipped: image absent",
          [[py, "-I", "scripts/build_runtime.py", STOCK, str(args.revision), "--out", build / "build",
-           "--image", build / f"ota-1.1.5.1-glasslycfw-{args.revision}.bin"]]),
+           "--image", build / f"nimo-glassly-cfw-{args.revision}-ota2.bin"]]),
         ("04_portable_host", True, "Portable scene core vs the pinned G2 reference (ASan/UBSan)", None,
          [[py, "-I", "runtime/portable/tests/run_tests.py", "--g2-source", args.g2_source, "--output", out / "04_portable_host" / "geometry"],
           [py, "-I", "runtime/portable/tests/run_scene_tests.py", "--g2-source", args.g2_source, "--output", out / "04_portable_host" / "scene"]]),

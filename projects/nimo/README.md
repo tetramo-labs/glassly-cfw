@@ -26,7 +26,9 @@ settings ([release record](docs/release-cfw15.md)); offline only, untested on
 hardware.
 
 GLASSLYCFW/16 reduces the display timer rate while an arm is dark and idle.
-See [the runtime notes](docs/runtime.md#revision-16). Offline only.
+See [the runtime notes](docs/runtime.md#revision-16). The
+[2.1.5.1 OTA candidate](docs/firmware-format.md#update-eligibility-and-the-2151-experiment)
+keeps revision 16 and the same seven streams. Offline only.
 
 ## Established (2026-11-08)
 

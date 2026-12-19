@@ -34,6 +34,10 @@ SOURCES = [RUNTIME / n for n in ("entry.S", "glassly.c", "display.c", "scene_ses
 APP_TYPE = 0x20
 LOAD = 0x041B4020
 VERSION_OLD = "v1.1.5.1-20261027111705-8e6f7a-Debug"
+# Stock uses 1 at offset 22 even on 1.1.5.1. Use the full GET_VERSION
+# encoding here so the minor and micro fields survive the major bump.
+CFW_OTA_WORD = (2 << 28) | (1 << 21) | (5 << 12) | 1
+
 # Code hooks replace exactly the witnessed 8 bytes. A jump hook is
 # `auipc t1; jalr x0, t1` (the gate leaves on its own); a call hook is
 # `auipc ra; jalr ra, ra` (the gate returns to address+8). `function` is the
@@ -389,6 +393,16 @@ def check_data_patches(body):
             "bss_clear_listing": [f"{a:#010x} {m} {o}" for a, m, o in rows[:2]]}
 
 
+def label_cfw(image):
+    nimo_ota.unpack_ota(image)
+    nimo_ota.require(image[:2] == b"\0\0" and struct.unpack_from("<I", image, 22)[0] == 1,
+                     "Expected the original NIMO container header before labelling")
+    result = bytearray(image)
+    struct.pack_into("<I", result, 22, CFW_OTA_WORD)
+    struct.pack_into(">I", result, 14, nimo_ota.crc(result[nimo_ota.OUTER_SIZE:]))
+    return bytes(result)
+
+
 def build(source, strings, revision, out):
     nimo_ota.require(nimo_ota.sha(source) == strings["source"]["sha256"], "Source differs from the manifest")
     tag = f"v1.1.5.1-GLASSLYCFW/{revision}"
@@ -454,7 +468,8 @@ def build(source, strings, revision, out):
     framebuffers = check_framebuffers(stock)
 
     new_body = bytes(body) + bytes(origin - LOAD - len(body)) + blob
-    image = nimo_ota.replace_body(source, app["info"]["index"], new_body)
+    original = nimo_ota.replace_body(source, app["info"]["index"], new_body)
+    image = label_cfw(original)
 
     _, rebuilt = nimo_ota.unpack_ota(image)
     got = rebuilt[app["info"]["index"]]["raw"][32:]
@@ -468,6 +483,7 @@ def build(source, strings, revision, out):
 
     report = {
         "revision": revision, "version_tag": tag, "source_sha256": nimo_ota.sha(source),
+        "original_container_sha256": nimo_ota.sha(original), "ota_word": hex(CFW_OTA_WORD),
         "output_sha256": nimo_ota.sha(image), "output_size": len(image),
         "runtime_origin": hex(origin), "runtime_bytes": len(blob), "runtime_room": limit,
         "runtime_free": limit - len(blob), "runtime_sha256": hashlib.sha256(blob).hexdigest(),
@@ -492,7 +508,7 @@ def main():
     parser.add_argument("revision", type=int)
     parser.add_argument("--strings", type=Path, default=ROOT / "patches/glasslycfw-2/1.1.5.1.json")
     parser.add_argument("--out", type=Path, default=ROOT / "captures/build", help="Build directory parent")
-    parser.add_argument("--image", type=Path, help="Output image (default captures/firmware/ota-1.1.5.1-glasslycfw-<rev>.bin)")
+    parser.add_argument("--image", type=Path, help="Output image (default captures/firmware/nimo-glassly-cfw-<rev>-ota2.bin)")
     args = parser.parse_args()
     out = args.out / f"glasslycfw-{args.revision}"
     try:
@@ -500,7 +516,7 @@ def main():
     except (ValueError, subprocess.CalledProcessError) as error:
         detail = getattr(error, "stderr", "") or ""
         parser.exit(1, f"error: {error}\n{detail}")
-    target = args.image or ROOT / "captures/firmware" / f"ota-1.1.5.1-glasslycfw-{args.revision}.bin"
+    target = args.image or ROOT / "captures/firmware" / f"nimo-glassly-cfw-{args.revision}-ota2.bin"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(image)
     summary = {k: v for k, v in report.items() if k != "symbols"}

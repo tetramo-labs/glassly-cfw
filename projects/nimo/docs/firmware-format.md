@@ -21,7 +21,7 @@ put it first, 1.1.5.1 fourth.
 | Reserved | 10 | zero |
 | Outer CRC32 | 14 | BE32 over bytes 18..EOF |
 | Inner magic | 18 | LE32 `0xabcd6543` |
-| Inner words | 22, 26, 30 | LE32 `1`, `0x1f` (0.1.0.15) / `0x7f` (0.1.1.1), `0xffffffff`; semantics unknown |
+| Inner words | 22, 26, 30 | Stock LE32 `1`, row mask (`0x1f` or `0x7f`), `0xffffffff` |
 | Stream table | 34 | (N+1) × 16 bytes: unpacked size, packed size, flash start, flash end; one row is the partition metadata, flash range (2, 0) |
 | Table CRC32 | 50 + 16N | LE32 over bytes 34 .. 50+16N |
 | Streams | 54 + 16N | LZMA-alone (`5d 00 80 00 00`, 32 KiB dictionary) with an explicit LE64 size, one per table row in table order |
@@ -32,6 +32,48 @@ length, flags, load address, body CRC32, 0, auxiliary address, 0) followed by
 the body. The metadata stream holds a 16-row partition table (type, flash
 start, load address, body size, allocation size); every component matches one
 row.
+
+## Update eligibility and the 2.1.5.1 experiment
+
+The Glassly iOS and Android drivers offer CFW to stock glasses regardless of
+stock version. On stock 1.1.5.1 the can-update handler at `0x041de226` gets
+only bytes 0–17. It checks the device profile, battery, staging capacity and
+device state. The success path sets verdict 3 at `0x041de4fa`. A refusal here
+precedes the first transfer of the inner header. Record the verdict and phase
+when investigating a failed install.
+
+MemoMind One stores its packed firmware version at offset 22. The three
+NIMO stock builds examined here all put `1` there, including 1.1.5.1 whose
+GET_VERSION routine at `0x043009d2` returns `0x10205001`. The NIMO runtime
+builder writes the full word `0x20205001` (2.1.5.1 in that 4/7/9/12-bit
+format) and refreshes the outer CRC. Changing only the major nibble of
+`1` would encode 2.0.0.1. The installed version and all component headers
+stay unchanged. Both revision 16 files are 1,962,591 bytes. Only offsets
+14–17 and 23–25 differ.
+
+| Revision 16 container | SHA-256 |
+|---|---|
+| `nimo-glassly-cfw-16.bin` | `55a0a268b310a879eed3a8039840918492d13052279cce322d2b1b737c3bab49` |
+| `nimo-glassly-cfw-16-ota2.bin` | `4e1655852f6c218057fc0becb02d36d1537375b614a4c7261219b7993be92165` |
+
+On 1.1.5.1 the staged-image verifier at `0x042fb532` checks the magic,
+counts set bits at offset 26 and verifies table and packed-stream CRCs.
+No version comparison was found there. The offline test runs that function
+and its CRC code in Unicorn with a simulated OTA session, memory copy and
+logging. Both the original and relabelled revision 16 payloads return 0.
+Flipping a bit in either CRC returns 16. Reproduce from `projects/nimo`
+after building revision 16 with the pinned stock capture present.
+
+```sh
+../memomind-one/.tools/rv32-tests-venv/bin/python -I tests/rv32/stock_ota_test.py captures/firmware/nimo-glassly-cfw-16-ota2.bin
+```
+
+Whether a newer updater or the bootloader interprets this word as a
+version remains unknown. A can-update pass alone cannot settle this.
+The OTA 2 image is on the `app-assets` release for Glassly dev. It still
+needs a full install on a developer pair running newer stock, checks of
+both arms after reboot, the hardware suite and a stock restore. The original
+asset remains available for clients pinned to its digest.
 
 ## Partition map (shared by both images)
 

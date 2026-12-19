@@ -67,8 +67,8 @@ the listing (fails on any instruction outside RV32IMC, on a multi-byte load or
 store through a pointer derived from packet bytes, or on a UI-task frame chain
 over 8 KiB; records the chains in `build.json`), applies the data patches
 and code hooks after checking their witness bytes, appends the blob with
-`nimo_ota.replace_body`, and writes
-`captures/firmware/ota-1.1.5.1-glasslycfw-<revision>.bin` (or `--image`) plus
+`nimo_ota.replace_body`, applies the [2.1.5.1 OTA label](firmware-format.md#update-eligibility-and-the-2151-experiment)
+and writes `captures/firmware/nimo-glassly-cfw-<revision>-ota2.bin` (or `--image`) plus
 `captures/build/glasslycfw-<revision>/build.json` (or `--out`). It fails when
 the blob exceeds the room after the stock body. The checks it makes on the
 output: every hooked site disassembles to `auipc`/`jalr` into its gate, no

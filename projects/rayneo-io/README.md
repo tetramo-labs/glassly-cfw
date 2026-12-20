@@ -7,7 +7,12 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/19`** (host-tested and built; v18 and v19 have not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+**Revision: `GLASSLYCFW-IO/20`** (host-tested and built; v18 through v20 have not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+
+Revision 20 sets Strix OS 2.0.0.0 in the AP, BTH and APC1 images to match
+the phone's OTA offer. The underlying firmware and the stock restore package
+remain 1.0.4.12. Acceptance from 1.0.8.13 and rollback to stock are unverified.
+The cause of OTA error 5 is still unknown.
 
 Revision 19 adds an EYES control that turns one eye's picture off while the
 other keeps showing the page, for the app's Mono Display settings. Untested on
@@ -103,14 +108,14 @@ the transport/demux decision, and the explicitly **unverified** assumptions.
 
 This creates `./venv`, downloads and verifies the pinned stock OTA archive into
 `./cache`, applies the committed patch set (`patches/cfw_patches.json`) to
-`nuttx_ap.bin`, verifies the patched-AP hash, repacks **both** the CFW and the
-stock OTA archives deterministically, and writes `build/pins.json`.
+`nuttx_ap.bin`, verifies the patched-AP hash, sets the companion versions,
+repacks both OTA archives deterministically, and writes `build/pins.json`.
 
 Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-1.0.4.12.ota.zip` | the flashable Glassly CFW OTA package |
+| `rayneo-io-glassly-cfw-20.ota.zip` | the flashable Glassly CFW OTA package |
 | `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA, repacked by the same tool |
 | `pins.json` | sizes + SHA-256 of both packages, the AP SHA-256/MD5, the revision |
 
@@ -140,8 +145,8 @@ fails the build.
 ## Flash
 
 Flash through the **Glassly App → Settings → Custom firmware** screen, which runs
-the OTA flow (business 9) and bundles both the CFW and the matching stock image
-from `build/`. Do not flash by hand.
+the OTA flow (business 9) and downloads the pinned CFW and stock ZIPs
+from the `app-assets` release. Do not flash by hand.
 
 **Before flashing:** charge to ≥ 50 %, keep the phone beside the glasses, and
 never interrupt the transfer. See [`docs/SAFETY.md`](docs/SAFETY.md) — there is
@@ -187,7 +192,7 @@ patches/
   cfw_patches.json      committed patch set (the source of truth)
   hooks.json            every patched address, length, displaced bytes, purpose
 tools/
-  ota_pack.py           deterministic OTA (un)packer; rewrites the AP manifest row
+  ota_pack.py           deterministic OTA (un)packer; updates the three NuttX manifest rows
   probe.py              bleak: scan, version exchange, QUERY -> IDENT, test frame
   test_protocol.py      pytest: CRCs, AA55 frame, RLE, packet/record/cache model
   suite/                Swift: the on-device acceptance suite (needs a glassly checkout beside the flasher monorepo)

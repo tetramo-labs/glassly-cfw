@@ -3,17 +3,15 @@
 Deterministic (un)packer for the RayNeo iO Strix OS 1.0.4.12 OTA archive.
 
 The OTA archive is a zip of `OtaFileInfo.json` (a 14-row manifest) plus 14
-payload files. Only `nuttx_ap.bin` differs between the stock firmware and the
-Glassly CFW, so repacking the CFW archive means: swap in the patched AP, rewrite
-that one manifest row's `Size`/`Md5`, and re-emit every other member byte for
-byte, in the original order.
+payload files. CFW replaces the AP and updates the matching version fields
+in BTH and APC1. All three manifest rows reflect the final payload bytes.
 
 "Deterministic" means the same inputs always produce the same output bytes on
 one machine: members are deflated at zlib level 9, timestamps are fixed to the
 zip epoch (1980-01-01), and external attributes are zeroed. Deflate output can
 differ between zlib versions, so the pinned SHA-256s in build/pins.json are the
 ones produced by `./build_cfw.sh` on the release machine; the Glassly App pins
-those for both the stock and CFW archives it bundles.
+those for both the stock and CFW archives it downloads.
 
 Stdlib only.
 
@@ -24,12 +22,17 @@ Usage:
 
 `verify` checks every member against its manifest Size/Md5 and prints hashes.
 `repack-stock` re-emits the archive deterministically (unchanged content).
-`repack-cfw` additionally replaces nuttx_ap.bin with <patched_ap.bin>.
+`repack-cfw` replaces the AP and updates the companion images.
 All three print the output/AP SHA-256 and the AP MD5.
 """
 import sys, os, json, hashlib, zipfile, io, struct
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "patches"))
+from apply_patches import apply_ops
+from firmware_version import CFW_OS, CFW_BUILD, has_version, version_ops
+
 AP_NAME = "nuttx_ap.bin"
+COMPANIONS = ("nuttx_bth.bin", "nuttx_apc1.bin")
 MANIFEST = "OtaFileInfo.json"
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 DEFLATE_LEVEL = 9
@@ -106,22 +109,21 @@ def write_archive(order, members, out_path):
 
 
 def repack(in_path, out_path, patched_ap=None):
-    """Repack `in_path` to `out_path`. If `patched_ap` (bytes) is given, swap it in
-    for nuttx_ap.bin and rewrite that manifest row's Size/Md5. Returns a dict of
-    output/AP hashes."""
+    """Build a stock archive or a CFW archive with matching Strix versions."""
     order, members, manifest = read_archive(in_path)
     verify_members(order, members, manifest)  # refuse to repack a tampered input
 
     if patched_ap is not None:
+        if not has_version(patched_ap, CFW_OS, CFW_BUILD):
+            raise OtaError("patched AP has the wrong Strix OS version")
         members[AP_NAME] = patched_ap
-        row = manifest_row(manifest, AP_NAME)
-        row["Size"] = len(patched_ap)
-        row["Md5"] = _md5(patched_ap)
-        members[MANIFEST] = serialize_manifest(manifest)
-    else:
-        # Re-emit the manifest through the same serializer so stock and CFW
-        # archives are byte-identical except for the AP row.
-        members[MANIFEST] = serialize_manifest(manifest)
+        for name in COMPANIONS:
+            members[name] = apply_ops(members[name], version_ops(members[name]))
+        for name in (AP_NAME, *COMPANIONS):
+            row = manifest_row(manifest, name)
+            row["Size"] = len(members[name])
+            row["Md5"] = _md5(members[name])
+    members[MANIFEST] = serialize_manifest(manifest)
 
     write_archive(order, members, out_path)
 
@@ -160,7 +162,7 @@ def main(argv):
     except (IndexError,) as e:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    except (OtaError, FileNotFoundError, zipfile.BadZipFile) as e:
+    except (OtaError, ValueError, FileNotFoundError, zipfile.BadZipFile) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"  wrote {r['file']} ({r['size']} bytes)")

@@ -32,6 +32,8 @@ through absolute function-pointer constants, never linked.
 """
 import os, sys, json, struct, subprocess, hashlib
 
+from firmware_version import version_ops
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN_DIR = os.path.join(HERE, "generated")
 OBJ_DIR = os.path.join(os.path.dirname(HERE), "obj")
@@ -610,6 +612,8 @@ def build_ap(ap, src=None):
                 "desc": "StateMonitorAdapter::isRemoteAudioStreamAllowed: movs r0,#0 -> movs r0,#1 (remote mic stream allowed)"})
     lcdc_hooks.append({"site": hex(mic_site), "len": 2, "old": MIC_ALLOW_STOCK[2:4].hex(), "new": MIC_ALLOW_NEW.hex(),
                        "purpose": "isRemoteAudioStreamAllowed returns 1: business 13 type 58 {\"rc\":1} opens the Opus remote audio stream (type 59)"})
+
+    ops.extend(version_ops(ap))
 
     # 3. Relocate the build-info footer and append the module 32-byte aligned.
     pad = module_at - footer_at           # old footer bytes become zero padding

@@ -31,12 +31,12 @@ STOCK_URL="https://github.com/Turbo1123/Turbo-IO/releases/download/stock-strix-1
 STOCK_ZIP="cache/StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip"
 STOCK_ZIP_SHA256="54eb155b1b9980c0334005c2051720879204b6b5448180ee594eb735b92e905a"
 AP_STOCK_SHA256="53afdf5298815849eafca6f315a70606d2a605aff2e563f79050f797d615a988"
-AP_CFW_SHA256="0df23641b1018831cc28b3f0a2a70975a87ad380f1cf441b8ddf0e658c2e4a26"
+AP_CFW_SHA256="c2d675595a4f0d047ec3dbb2ddc1c539c80ada97fa2c385c80da4c5eb64dff68"
 PATCH_JSON="patches/cfw_patches.json"
 CFW_AP="build/nuttx_ap.cfw.bin"
-CFW_ZIP="build/rayneo-io-glassly-cfw-1.0.4.12.ota.zip"
 STOCK_OUT_ZIP="build/rayneo-io-stock-1.0.4.12.ota.zip"
 REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")   # pins.json: the module's IDENT name
+CFW_ZIP="build/rayneo-io-glassly-cfw-${REVISION##*/}.ota.zip"
 
 SKIP_VENV=0; FORCE_DOWNLOAD=0; UPDATE_PATCHES=0
 for arg in "$@"; do

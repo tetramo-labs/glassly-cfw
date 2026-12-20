@@ -1,6 +1,10 @@
 # SAFETY — read before flashing
 
-**Hardware status (2026-10-09):** revisions 1 and 2 flashed over the Glassly
+**Revision 20 has not been flashed.** The new Strix OS 2.0.0.0 version may
+affect future upgrades and prevent a restore to 1.0.4.12. The stock ZIP is
+unchanged. Neither acceptance from 1.0.8.13 nor rollback is verified.
+
+**Historical hardware status (2026-10-09):** revisions 1 and 2 flashed over the Glassly
 App's OTA flow, booted, reported `OtaValidationConfirmed` and reconnected, but
 never answered the phone's QUERY. Revision 3, iterated the same day from a Mac
 with the SDK harness, answers IDENT and DIAG, survives repeated queries, opens
@@ -20,7 +24,7 @@ Verified on this machine:
 * Every firmware address the module calls is resolved by name from the AP symbol
   table and checked byte-for-byte against the stock image (`patches/build.py`).
 * Every patched byte is a verified in-place edit of known stock bytes, or the
-  appended module; only `nuttx_ap.bin` changes, and it stays under the
+  appended module. Only version fields change in BTH and APC1. The AP stays under the
   9,600,000-byte ceiling with the build-info footer relocated intact.
 * The OTA archive repacks deterministically and the protocol codecs pass tests.
 

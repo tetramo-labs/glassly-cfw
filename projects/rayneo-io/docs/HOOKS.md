@@ -105,32 +105,35 @@ The stock file transfer is not usable as a downlink: business-18 payloads reach
 `onBigCoreFileRecvCallback`, which only logs, and the phone's INFO is never
 acknowledged (observed on hardware on stock and revision 1 alike).
 
-## Unverified (behind clear comments; not claimed to work on hardware)
+## Hardware observations
 
-Hardware result so far (2026-10-09): the patched AP boots, the OTA is
+Hardware result on 2026-10-09: the patched AP boots, the OTA is
 confirmed, and the launcher answers general status. Revision 1 never answered
 IDENT: its callback pointers were even (fixed in `build.py`), it used an
 invalid message-processor module id, and its uplink was only drained once a
 page existed. Revision 2 (all of that fixed) also stayed silent; its remaining
 unverified dependency was the AppListView state pointer, which disassembly
-later showed is created lazily. Revision 3 has not been flashed yet; its DIAG
-reply reports the registry entry, context, module id and return codes.
+later showed is created lazily. Revision 3 answered IDENT and DIAG after the
+registry lookup and message handling fixes.
 
-1. **Whether the shim runs at all.** `registerLinkCallback` is reached (the
-   launcher's business-15 table answers on hardware), but no on-device trace of
-   the module's code has been observed yet. The next flash either logs
-   `Glassly CFW detected` plus a DIAG, or shows the hook is not executing.
-2. **Lazy handler registration** races the LVGL thread's handler lookup (an
+On 2026-12-20, [revision 20](V20.md) answered IDENT with a live context.
+The RX and UI DIAG replies reported `regRc=0` and `sendRc=0`. The UI reply
+reported module 5 and a nonzero timer. This confirms that the shim ran on
+that boot. It does not establish that registration is race-free.
+
+## Remaining checks
+
+1. **Lazy handler registration** races the LVGL thread's handler lookup (an
    unordered_map insert from the RNLink thread). It happens once per boot, on the
    first business-0xF0 frame; `message_processor_init` ordering relative to the
    shim is unknown, so registration is not attempted at boot.
-3. **Crown/rotary input** (`input.c`): whether a full-screen page receives the
+2. **Crown/rotary input** (`input.c`): whether a full-screen page receives the
    crown as an LVGL rotary event (`LV_EVENT_ROTARY`, ~600 raw units/detent). The
    key click/long-press path uses the documented `LV_EVENT_KEY` codes 0x3a/0x3b.
-4. **ResourcePool::GetFont(20)** is resolved-but-unused: the overload ABI (four
+3. **ResourcePool::GetFont(20)** is resolved-but-unused: the overload ABI (four
    same-named entries) could not be verified, so inline/cached text uses
    positioned `lv_label`s with the default LVGL font instead.
-5. **Carousel item** ("Glassly" launcher entry) is **deferred**: the native menu
+4. **Carousel item** ("Glassly" launcher entry) is **deferred**: the native menu
    method-replacement addresses need disassembly verification. Pages open only
    on PAGE_OPEN, gated on `isBussinessIdle()` (`real_get_rnlink_paired_status`
    needs device-info pair state 2, which guest authentication never yields).

@@ -1,8 +1,10 @@
 # SAFETY — read before flashing
 
-**Revision 20 has not been flashed.** The new Strix OS 2.0.0.0 version may
-affect future upgrades and prevent a restore to 1.0.4.12. The stock ZIP is
-unchanged. Neither acceptance from 1.0.8.13 nor rollback is verified.
+**Revision 20 booted after an iOS update from stock 1.0.7.22.** The phone
+offered 2.0.0.0 and the glasses reported 2.0.0.12 after reboot. That version
+may affect future upgrades and prevent a restore to 1.0.4.12. The stock ZIP
+is unchanged. Upgrading from 1.0.8.13 and rollback are both unverified.
+See the [v20 hardware check](V20.md).
 
 **Historical hardware status (2026-10-09):** revisions 1 and 2 flashed over the Glassly
 App's OTA flow, booted, reported `OtaValidationConfirmed` and reconnected, but
@@ -28,11 +30,11 @@ Verified on this machine:
   9,600,000-byte ceiling with the build-info footer relocated intact.
 * The OTA archive repacks deterministically and the protocol codecs pass tests.
 
-**Not** verified (no hardware was available):
+Hardware checks still needed for v20:
 
-* That business-0xF0 frames reach the registered table on the RNLink thread,
-  that the app-pointer chain is correct, that the LVGL page renders, or that
-  gestures/crown forward. See the "Unverified" section of `docs/HOOKS.md`.
+* IDENT and DIAG confirmed that the link answered after reboot. Check page
+  rendering, Mono Display, touch and crown input separately. See the
+  [remaining hook checks](HOOKS.md#remaining-checks).
 * There is **no verified recovery path**. If the glasses do not boot after
   flashing, they may not be able to accept another OTA.
 
@@ -52,9 +54,9 @@ Verified on this machine:
 
 ## Scope
 
-The module adds the Glassly page (a 540×180 overlay driven by the phone over
+The module adds the Glassly page (a 540×220 overlay driven by the phone over
 business 0xF0) with gesture forwarding, and the ANCS relay (one retargeted
 call inside the notification service; the stock popup and whitelist run as
-before). No animation, SVG paths, keyboard, head gestures, or carousel item.
+before).
 It does not touch the other stock businesses, the OTA flow, audio, or the
 radio.

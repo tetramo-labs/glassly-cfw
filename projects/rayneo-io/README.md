@@ -7,19 +7,23 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/20`** (host-tested and built; v18 through v20 have not been flashed. v17 has been flashed from stock 1.0.7.22 on an iPhone).
+**Revision: `GLASSLYCFW-IO/20`**. On 2026-12-20 an iPhone installed v20
+over stock Strix OS 1.0.7.22. The glasses rebooted, reconnected and answered
+IDENT and DIAG. See the [v20 hardware notes](docs/V20.md).
 
-Revision 20 sets Strix OS 2.0.0.0 in the AP, BTH and APC1 images to match
-the phone's OTA offer. The underlying firmware and the stock restore package
-remain 1.0.4.12. Acceptance from 1.0.8.13 and rollback to stock are unverified.
-The cause of OTA error 5 is still unknown.
+Revision 20 updates the version fields in the AP, BTH and APC1 images.
+The phone offered Strix OS `2.0.0.0`. After reboot the glasses reported
+`2.0.0.12` and identified as `GLASSLYCFW-IO/20`. The firmware base and
+stock restore package remain 1.0.4.12. Upgrading from 1.0.8.13 and restoring
+stock after v20 are still unverified. The cause of OTA error 5 remains open.
 
 Revision 19 adds an EYES control that turns one eye's picture off while the
 other keeps showing the page, for the app's Mono Display settings. Untested on
 hardware. See [v19](docs/V19.md).
 
 Revision 18 applies the stock dashboard height and depth while a Glassly page
-holds the display. See [v18](docs/V18.md).
+holds the display. See [v18](docs/V18.md). Neither v18 nor v19 has been
+flashed separately.
 
 Revision 17 adds a probe for the stock head detector: a synthetic head event
 sent through the sensor hub, and the stock neck monitor state in DIAG. See

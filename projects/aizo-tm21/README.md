@@ -16,6 +16,8 @@ A second TM21 advertised 1812, DF31 and 5286. Both mobile clients recognize DF31
 
 **Boot observed on the replacement.** The stock H25_017 reported 4.17.06, dock power and 78% battery. The owner requested proceeding below the earlier 80% bench threshold. The updater accepted all 157 blocks of 512 bytes and returned `90 9e ff`. After reboot, the same Mac peripheral identifier advertised Glassly TM21 and FE02. The initial connection with the old HID pairing failed with CoreBluetooth error 15 before service discovery. Advertising alone does not verify the event channel or charging.
 
+After the Mac forgot the stock pairing, macOS reported both pairing flags clear. Off the dock, the replacement advertised FE02 at −93 and −94 dBm. A 20-second connection attempt and a 95-second direct request timed out. During a separate native scan macOS assigned a GATT handle at 19:57:40.959 and logged a connection timeout at 19:57:42.716. CoreBluetooth never delivered service discovery to the probe. The cause remains unknown. The 78% reading came from stock firmware before the transfer.
+
 This is a replacement application built with the AB202x SDK. It does not retain the stock health or HID functions. The saved identity and vendor OTA cannot recover a device without a working update connection.
 
 - The [charger](firmware/bsp_charge.c) requests 5 mA, a 2.5 mA termination setting and the SDK's 4.2 V hardware limit. Software allows charging only with a valid dock input, a fresh sample strictly between 3.4 and 4.0 V, and a die sensor reading of 834–902 mV. It stops after four hours at the latest under normal polling. A stop latches until a full second off the dock. The sensor measures the chip. Cell temperature, actual current and pre-boot behavior remain unknown.

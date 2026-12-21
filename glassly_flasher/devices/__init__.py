@@ -101,4 +101,17 @@ DEVICES = {d.key: d for d in [
         tested='Glassly module revision 3 has been installed on the developer\'s glasses. Installing from this app '
                'uses the same steps as the developer tools.',
     ),
+    Device(
+        key='aizo-tm21',
+        name='Aizo TM21',
+        supported='Identity only. Firmware installation and recovery are unavailable. Mira Ring needs no flashing.',
+        update_mode='Disconnect the TM21 from your phone. Place it on its charger near this computer, then select Start.',
+        after_install='',
+        after_restore='',
+        after_backup='Saved the TM21 identity and firmware version. This record cannot restore the ring.',
+        module='glassly_flasher.devices.aizo',
+        elevate=frozenset(),
+        modes=('backup',),
+        tested='',
+    ),
 ]}

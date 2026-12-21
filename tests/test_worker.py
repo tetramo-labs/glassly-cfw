@@ -43,8 +43,11 @@ class WorkerTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in output.iterdir()), ['operation.log'])
 
     def test_registry_is_complete(self):
-        self.assertEqual(set(DEVICES), {'zero2', 'micro', 'gamebrick', 'ananke', 'memomind', 'halliday'})
+        self.assertEqual(set(DEVICES), {'zero2', 'micro', 'gamebrick', 'ananke', 'memomind', 'halliday', 'aizo-tm21'})
         for device in DEVICES.values():
+            if device.key == 'aizo-tm21':
+                self.assertEqual(device.modes, ('backup',))
+                continue
             self.assertTrue({'install', 'restore'} <= set(device.modes))
             self.assertTrue(device.platforms <= {'darwin', 'linux', 'win32'} and device.platforms)
             if 'test' in device.modes:

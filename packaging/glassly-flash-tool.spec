@@ -37,7 +37,7 @@ if sys.platform == 'darwin':
                  version=__version__, info_plist={'CFBundleShortVersionString': __version__,
                                                   'NSHighResolutionCapable': True,
                                                   'NSBluetoothAlwaysUsageDescription': 'Glassly Flash Tool connects to your '
-                                                  'glasses over Bluetooth to install the Glassly firmware.',
+                                                  'glasses for firmware setup or your Aizo TM21 ring for identification.',
                                                   'NSLocalNetworkUsageDescription': 'Glassly Flash Tool reaches Halliday G2 '
                                                   'glasses over their own Wi-Fi network to back them up and install the '
                                                   'Glassly firmware.',

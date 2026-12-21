@@ -47,8 +47,8 @@ class App:
         frame = ttk.Frame(root, padding=16)
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Glassly Flash Tool', font=bold).pack(anchor='w')
-        ttk.Label(frame, text=f'Version {__version__}. Installs the Glassly firmware on supported controllers and '
-                              'smart glasses so they work with the Glassly App.', wraplength=WRAP).pack(anchor='w', pady=(2, 10))
+        ttk.Label(frame, text=f'Version {__version__}. Installs firmware on supported devices '
+                              'and records device information.', wraplength=WRAP).pack(anchor='w', pady=(2, 10))
 
         box = ttk.LabelFrame(frame, text='1. Device', padding=10)
         box.pack(fill='x')
@@ -119,9 +119,10 @@ class App:
     def refresh(self):
         device = self.selected()
         if self.mode.get() not in device.modes:
-            self.mode.set('install')
+            self.mode.set(device.modes[0])
         for key, button in self.mode_buttons.items():
-            button.configure(state='normal' if key in device.modes and not self.running() else 'disabled')
+            label = 'Record device identity only' if key == 'backup' and device.modes == ('backup',) else MODES[key]
+            button.configure(text=label, state='normal' if key in device.modes and not self.running() else 'disabled')
         self.supported.configure(text='\n'.join(part for part in (device.supported, device.tested) if part))
         self.instructions.configure(text=device.update_mode)
         if device.asks_pairing_code:
@@ -238,8 +239,9 @@ class App:
         elif outcome['ok']:
             self.bar.configure(mode='determinate', value=1000)
             mode = self.session_mode
+            backup_status = 'Identity recorded' if device.modes == ('backup',) else 'Backup complete'
             self.status.set({'install': 'Glassly firmware installed', 'restore': 'Official firmware restored',
-                             'backup': 'Backup complete', 'restore-backup': 'Backup restored',
+                             'backup': backup_status, 'restore-backup': 'Backup restored',
                              'test': 'CFW test suite passed'}[mode])
             self.result.set({'install': device.after_install, 'restore': device.after_restore,
                              'backup': device.after_backup, 'test': device.after_test,

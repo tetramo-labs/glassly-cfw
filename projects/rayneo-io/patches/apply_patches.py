@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Apply the committed Glassly CFW patch set (patches/cfw_patches.json) to the stock
-RayNeo iO `nuttx_ap.bin`. This is the compiler-free half of the build: no clang,
+Apply the committed Glassly CFW patch sets to the stock RayNeo iO `nuttx_ap.bin`
+images in bases.py. This is the compiler-free half of the build: no clang,
 no C sources, nothing but the Python standard library, so it runs anywhere.
 
 The patch JSON is produced by gen_patches.py (which needs clang) and committed to
@@ -9,12 +9,10 @@ git, so the exact reviewed image can be rebuilt on any machine without
 reproducing clang's byte-for-byte output.
 
 Usage:
-  apply_patches.py                      # apply to the cached stock AP -> build/nuttx_ap.cfw.bin
-  apply_patches.py --verify             # apply + check hashes + idempotency round-trip, no output
-  apply_patches.py <base_ap> <out_ap>   # apply to an explicit stock AP
+  apply_patches.py             # apply to every cached stock AP -> build/nuttx_ap.cfw*.bin
+  apply_patches.py --verify    # apply + check hashes + idempotency round-trip, no output
 
-By default the stock AP is extracted from the cached OTA archive
-(cache/Strix-OS-1.0.8.13-original.zip). The patch JSON schema:
+The stock APs come from the cached OTA archives. The patch JSON schema:
 
   {"base": "nuttx_ap.bin", "base_sha256": "...", "output_sha256": "...",
    "patches": [{"offset": int, "old": "hex", "new": "hex", "desc": "..."}, ...]}
@@ -27,8 +25,9 @@ import sys, os, json, hashlib, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-PATCH_JSON = os.path.join(HERE, "cfw_patches.json")
-CACHE_ZIP = os.path.join(REPO, "cache", "Strix-OS-1.0.8.13-original.zip")
+sys.path.insert(0, HERE)
+from bases import BASES  # noqa: E402
+
 AP_MEMBER = "nuttx_ap.bin"
 
 
@@ -40,11 +39,16 @@ def _sha256(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def stock_ap_from_cache():
-    if not os.path.exists(CACHE_ZIP):
-        raise ApplyError(f"cached stock archive not found: {CACHE_ZIP}\n"
-                         "    run ./build_cfw.sh once to download it, or pass an explicit base AP")
-    with zipfile.ZipFile(CACHE_ZIP) as z:
+def cached_archive(base):
+    return os.path.join(REPO, "cache", base.archive)
+
+
+def stock_ap_from_cache(base):
+    path = cached_archive(base)
+    if not os.path.exists(path):
+        raise ApplyError(f"cached stock archive not found: {path}\n"
+                         "    run ./build_cfw.sh once to download it")
+    with zipfile.ZipFile(path) as z:
         return z.read(AP_MEMBER)
 
 
@@ -73,8 +77,13 @@ def apply_ops(img, ops):
     return bytes(buf)
 
 
-def load_spec():
-    return json.load(open(PATCH_JSON))
+def load_spec(base):
+    with open(os.path.join(HERE, base.patches)) as f:
+        return json.load(f)
+
+
+def patched_ap_path(base):
+    return os.path.join(REPO, "build", f"nuttx_ap.cfw{base.package_suffix}.bin")
 
 
 def apply(base, spec):
@@ -88,30 +97,23 @@ def apply(base, spec):
 
 def main(argv):
     verify = "--verify" in argv
-    argv = [a for a in argv if a != "--verify"]
     try:
-        spec = load_spec()
-        if len(argv) >= 3:
-            base = open(argv[1], "rb").read()
-            out_path = argv[2]
-        else:
-            base = stock_ap_from_cache()
-            out_path = os.path.join(REPO, "build", "nuttx_ap.cfw.bin")
-        print(f"  base verified ({_sha256(base)[:16]}…)")
-        out = apply(base, spec)
+        for base in BASES:
+            spec = load_spec(base)
+            out = apply(stock_ap_from_cache(base), spec)
+            print(f"  Strix OS {base.version}: applied {len(spec['patches'])} patches, output sha256 verified")
+            if verify:
+                if apply_ops(out, spec["patches"]) != out:
+                    raise ApplyError("idempotency round-trip failed (re-apply changed the image)")
+                print(f"  idempotent re-apply reproduces the image ({len(out)} bytes)")
+                continue
+            path = patched_ap_path(base)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(out)
+            print(f"  -> {path} ({len(out)} bytes)")
         if verify:
-            # Idempotency round-trip: replaying onto the already-patched image must
-            # be a no-op and reproduce the same bytes.
-            again = apply_ops(out, spec["patches"])
-            if again != out:
-                raise ApplyError("idempotency round-trip failed (re-apply changed the image)")
-            print(f"  applied {len(spec['patches'])} patches, output sha256 verified")
-            print(f"  idempotent re-apply reproduces the image ({len(out)} bytes)")
             print("  VERIFY OK")
-            return 0
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        open(out_path, "wb").write(out)
-        print(f"  applied {len(spec['patches'])} patches -> {out_path} ({len(out)} bytes)")
         return 0
     except (ApplyError, FileNotFoundError, KeyError, zipfile.BadZipFile) as e:
         print(f"error: {e}", file=sys.stderr)

@@ -5,5 +5,5 @@ cd "$(dirname "$0")/../.."
 OUT=${OUT:-/tmp/rayneo-image-tests}
 mkdir -p "$OUT"
 clang -std=c11 -O1 -fsanitize=address,undefined -Wall -Wno-unused-function -Wno-unused-variable \
-  -Ipatches -Ipatches/generated -o "$OUT/image_test" tools/host/image_test.c
+  -Ipatches -I"${GEN:-patches/generated}" -o "$OUT/image_test" tools/host/image_test.c
 "$OUT/image_test"

@@ -49,6 +49,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [RayNeo iO](../projects/rayneo-io/README.md)
 
+- [v22 · Display turns on after an update](rayneo-io/22.md)
 - [v21 · Experimental Strix OS 1.0.8.13 port](rayneo-io/21.md)
 - [v20 · Strix OS update version](rayneo-io/20.md) ([`8cc58ea1`](https://github.com/tetramo-labs/glassly-cfw/commit/8cc58ea124a54ca33f49a1acf459ea05c88e8135), [`416a2902`](https://github.com/tetramo-labs/glassly-cfw/commit/416a29024331eef0edb8da25c7ceb79d8fe4027c))
 - [v19 · Monocular mode](rayneo-io/19.md) ([`16e74dcd`](https://github.com/tetramo-labs/glassly-cfw/commit/16e74dcde09ecc1fa9594a24160737382194346f))

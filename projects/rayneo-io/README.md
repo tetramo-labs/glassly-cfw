@@ -1,16 +1,18 @@
 # Glassly CFW for RayNeo iO
 
 Custom firmware ("Glassly CFW") for the **RayNeo iO** smart glasses
-(Bestechnic BES2800, NuttX-based Strix OS 1.0.8.13). It patches the stock
+(Bestechnic BES2800, NuttX-based Strix OS 1.0.8.13 and 1.0.4.12). It patches the stock
 application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE business
 `0xF0` that drives a 540×220 on-glass page from the phone (the Glassly App) and
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Experimental build `GLASSLYCFW-IO/21`** uses the stock 1.0.8.13 layout.
-It passed the offline OTA layout check that rejected v20. Installation,
-boot and rollback remain unverified. The Glassly App 0.5.3 development branch offers v21.
-See the [v21 port and validation notes](docs/V21.md).
+**Experimental build `GLASSLYCFW-IO/22`** fixes a display that stayed black
+after an update, and ships one package per stock updater, so v20 and older
+can update again. It has run in emulation only. See [v22](docs/V22.md).
+
+Revision 21 moved to the stock 1.0.8.13 layout. A user installed it and the
+glasses reconnected with a black display. See the [v21 notes](docs/V21.md).
 
 On 2026-12-20 an iPhone installed v20
 over stock Strix OS 1.0.7.22. The glasses rebooted, reconnected and answered
@@ -80,8 +82,9 @@ See [v11 validation and performance findings](docs/V11.md).
 * Adds the Glassly CFW link: the record protocol (the same record / message /
   asset formats the G2 Glassly CFW uses) plus a small control channel
   (QUERY/IDENT, PAGE_OPEN/CLOSE, KEEPALIVE), both over business `0xF0` in each
-  direction. The module registers its own RNLink receive table for business
-  0xF0 and advertises IDENT `flags = 0xDF` with a valid context. Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
+  direction. On 1.0.4.12 the module registers its own RNLink receive table for
+  business 0xF0, on 1.0.8.13 it takes it in the stock dispatcher. It advertises
+  IDENT `flags = 0xDF` with a valid context (`0xFF` on 1.0.4.12). Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
 * Object cache (RESET/PUT/SHOW/HIDE) with image/string/font assets, 4bpp RLE,
   the 13 geometry records (lines, rounded rects, circles, triangles, quads,
   beziers, arcs, pies: the G2 rasterizer, `geom.c`) and IMAGE/TEXT_CACHED/
@@ -106,7 +109,8 @@ See [v11 validation and performance findings](docs/V11.md).
   accepted.
 
 See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the wire format and
-[`patches/hooks.json`](patches/hooks.json) for the v21 hook addresses.
+[`patches/hooks.json`](patches/hooks.json) and
+[`patches/hooks_legacy.json`](patches/hooks_legacy.json) for the hook addresses.
 
 ## Build
 
@@ -114,18 +118,19 @@ See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the wire format and
 ./build_cfw.sh
 ```
 
-This creates `./venv`, downloads and verifies the pinned stock OTA archive into
-`./cache`, applies the committed patch set (`patches/cfw_patches.json`) to
-`nuttx_ap.bin`, verifies the patched-AP hash, keeps the stock companions,
-repacks both OTA archives deterministically, and writes `build/pins.json`.
+This creates `./venv`, downloads and verifies the two pinned stock OTA archives
+into `./cache`, applies the committed patch sets (`patches/cfw_patches*.json`) to
+each `nuttx_ap.bin`, verifies the patched-AP hashes, repacks the four OTA
+archives deterministically, and writes `build/pins.json`.
 
 Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-21.ota.zip` | the experimental Glassly CFW OTA package |
-| `rayneo-io-stock-1.0.8.13.ota.zip` | the stock OTA, repacked by the same tool |
-| `pins.json` | sizes + SHA-256 of both packages, the AP SHA-256/MD5, the revision |
+| `rayneo-io-glassly-cfw-22.ota.zip` | the experimental CFW for Strix OS 1.0.8 or later and v21 |
+| `rayneo-io-glassly-cfw-22-legacy.ota.zip` | the experimental CFW for Strix OS 1.0.7 or older and v20 or older |
+| `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
+| `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |
 
 The patch set is committed as JSON and applied with **pure-stdlib Python**
 (`patches/apply_patches.py`), so the build reproduces the pinned image with or
@@ -145,12 +150,12 @@ release machine**. Use the published ZIP hashes for the app downloads.
 `patches/build.py` compiles the single-TU module, resolves its internal
 relocations with no cross linker (absolute `MOVW/MOVT`, `ABS32`, intra-module
 `BL/B.W`), appends it 32-byte aligned after the stock image, and relocates the
-build-info footer. The build verifies the stock AP hash and checks each firmware
-binding against a stock call or pointer. See [v21](docs/V21.md).
+build-info footer. The build verifies the stock AP hashes and checks each firmware
+binding of `patches/bases.py` against a stock call or pointer.
 
 ## Flash
 
-The 0.5.3 development build offers v21 through the **Glassly App → Settings → Custom firmware** screen, which runs
+The **Settings → Custom firmware** screen of the Glassly App picks the package for the glasses, runs
 the OTA flow (business 9) and downloads the pinned CFW and stock ZIPs
 from the `app-assets` release. Do not flash by hand.
 
@@ -167,6 +172,8 @@ bash tools/host/run_memory_tests.sh          # aligned memory ops + LCDC pixel p
 bash tools/host/run_session_tests.sh         # link loss, wake takeover, PAGE_OPEN renewal, uplink ring
 bash tools/host/run_eye_tests.sh             # EYES: one eye black, the other composed, side swaps
 ./venv/bin/python patches/apply_patches.py --verify   # patch replay round-trip
+python3 tools/check_arm_link.py               # stock receive code -> module (Unicorn)
+python3 tools/check_arm_display.py            # stock screen power code with a page open (Unicorn)
 cd tools/suite && swift run rayneo-io-suite   # on the glasses: link, cfw, page, scene (after every flash)
 ```
 
@@ -184,7 +191,7 @@ patches/
   patches_main.c        single translation unit; includes the modules below
   cfw.h                 shared types, verified firmware-call wrappers, forward decls
   mem.c                 freestanding mem*
-  ctx.c                 heap singleton; pointer kept in the module's RNLink registry entry
+  ctx.c                 heap singleton; pointer kept in an RNLink registry entry
   geom.c scene.c        geometry rasterizer (G2 port); object cache + shape records + L8 render
   link.c                business 0xF0: RX callback, records, zlib, control, uplink; registration shim
   anim.c                SHOW ops, easing, frame timer, SETTLED (G2 port, revision 4)
@@ -192,13 +199,15 @@ patches/
   ancs.c                ANCS relay hook (notification JSON -> 0xF0 ANCS records)
   launcher.c            launcher home hooks (no app list or board while a phone is linked)
   symbols.json          historical 1.0.4.12 symbol table
+  bases.py              the two stock images: addresses, hook sites, update layout
   build.py              clang -> single blob, no-linker reloc resolver, AP splice
-  gen_patches.py        build.py -> committed cfw_patches.json
-  apply_patches.py      pure-stdlib replay of cfw_patches.json (+ --verify)
-  cfw_patches.json      committed patch set (the source of truth)
-  hooks.json            every patched address, length, displaced bytes, purpose
+  gen_patches.py        build.py -> committed cfw_patches*.json
+  apply_patches.py      pure-stdlib replay of cfw_patches*.json (+ --verify)
+  cfw_patches*.json     committed patch sets (the source of truth), one per stock image
+  hooks*.json           every patched address, length, displaced bytes, purpose
 tools/
-  ota_pack.py           deterministic OTA (un)packer; updates the AP manifest row
+  ota_pack.py           deterministic OTA (un)packer; updates the manifest rows
+  check_arm_*.py        run the patched images in Unicorn
   probe.py              bleak: scan, version exchange, QUERY -> IDENT, test frame
   test_protocol.py      pytest: CRCs, AA55 frame, RLE, packet/record/cache model
   suite/                Swift: the on-device acceptance suite (needs a glassly checkout beside the flasher monorepo)

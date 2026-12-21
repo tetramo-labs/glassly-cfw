@@ -1,6 +1,6 @@
 # Firmware hooks
 
-For Strix OS 1.0.8.13 use the [v21 notes](V21.md) and [current hook list](../patches/hooks.json).
+For Strix OS 1.0.8.13 use the [v21](V21.md) and [v22](V22.md) notes and the [current hook list](../patches/hooks.json). The v22 build on 1.0.4.12 has [its own list](../patches/hooks_legacy.json).
 
 ## Historical 1.0.4.12 analysis
 

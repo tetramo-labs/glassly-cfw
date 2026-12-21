@@ -1,30 +1,38 @@
 #include "cfw.h"
 
 #define RN_ENTRIES 24u
-#define RN_STRIDE  0x30u
-#define RN_OFF_SUB  0x24u
-#define RN_OFF_USED 0x2cu
-#define RN_OFF_BUS  0x2fu
+#if CFW_BASE_LEGACY
+#define RN_CELL_BUSINESS BIZ_GLASSLY
+#define RN_CELL_CALLBACK ((uint32_t)(uintptr_t)cfw_rn_cbs.slot[0])
+#else
+#define RN_CELL_BUSINESS 0x12u
+#define RN_CELL_CALLBACK FWA_launcher_file_callback
+#endif
 
 void cfw_zero(void *p, uint32_t n) {
     memset(p, 0, n);
 }
 
-/* Our registry entry, or NULL before cfw_boot_register ran. */
+/* The registry entry whose `sub` word holds the context pointer. Only the
+ * duplicate check and unregister read `sub`. On 1.0.4.12 it is the module's own
+ * entry. 1.0.8.13 registers up to 26 callbacks for 24 entries, so the module
+ * takes none there and uses the launcher's file entry, which is never
+ * unregistered. */
 uint8_t *cfw_rn_entry(void) {
-    uint8_t *e = (uint8_t *)(uintptr_t)FWA_rnlink_registry;
-    for (uint32_t i = 0; i < RN_ENTRIES; i++, e += RN_STRIDE) {
-        if (*(const uint8_t volatile *)(e + RN_OFF_USED) == 0) continue;
-        if (*(const uint8_t volatile *)(e + RN_OFF_BUS) != BIZ_GLASSLY) continue;
-        if (*(const void *volatile *)e != cfw_rn_cbs.slot[0]) continue;
-        return e;
+    uint8_t *e = (uint8_t *)(uintptr_t)FWA_rnlink_registry, *found = 0;
+    for (uint32_t i = 0; i < RN_ENTRIES; i++, e += CFW_BASE_RN_STRIDE) {
+        if (*(const uint8_t volatile *)(e + CFW_BASE_RN_USED) == 0) continue;
+        if (*(const uint8_t volatile *)(e + CFW_BASE_RN_BUSINESS) != RN_CELL_BUSINESS) continue;
+        if (*(const uint32_t volatile *)e != RN_CELL_CALLBACK) continue;
+        if (*(const uint32_t volatile *)(e + CFW_BASE_RN_SUB)) return e;
+        if (!found) found = e;
     }
-    return 0;
+    return found;
 }
 
 static customCfwContext **cfw_ctx_cell(void) {
     uint8_t *e = cfw_rn_entry();
-    return e ? (customCfwContext **)(e + RN_OFF_SUB) : 0;
+    return e ? (customCfwContext **)(e + CFW_BASE_RN_SUB) : 0;
 }
 
 customCfwContext *cfw_ctx_peek(void) {

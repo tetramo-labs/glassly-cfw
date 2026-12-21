@@ -102,6 +102,11 @@ typedef void (*cfw_neck_debug_fn)(float, float);
 #endif
 static inline void fw_neck_debug_head_up(void) { FW(cfw_neck_debug_fn, FWA_neck_debug_head_up)(0.0f, 0.0f); }
 static inline void fw_neck_debug_head_down(void) { FW(cfw_neck_debug_fn, FWA_neck_debug_head_down)(0.0f, 0.0f); }
+#define INPUT_MONITOR_FOLDED 0x0eu
+static inline int fw_hall_folded(void) {
+    const volatile uint8_t *monitor = (const volatile uint8_t *)fw_input_monitor();
+    return monitor && monitor[INPUT_MONITOR_FOLDED];
+}
 static inline int fw_focus_mode(void) {
     void *fm = FW(void *(*)(void), FWA_focus_mode_instance)();
     return fm ? FW(int (*)(void *), FWA_focus_mode_enabled)(fm) == 1 : 0;
@@ -152,6 +157,22 @@ static inline void *fw_event_user(void *e) { return FW(void *(*)(void *), FWA_lv
  * SCREEN_TIMEOUT, 1 USER_REQ, 2 SYSTEM_EVENT (rayneo_display_manager). */
 static inline void fw_screen_force_off(void) { FW(void (*)(void), FWA_screen_power_force_off)(); }
 static inline int fw_display_is_screen_on(void) { return FW(int (*)(void), FWA_display_is_screen_on)(); }
+static inline void fw_display_screen_on(void) { FW(void (*)(int), FWA_display_screen_on)(1); }
+#if CFW_BASE_LEGACY
+static inline int fw_sensor_register_sync_imu_mag(void *cb, uint64_t *handle) {
+    FW(void (*)(void *), FWA_sensor_register_sync_imu_mag)(cb);
+    *handle = 0;
+    return 0;
+}
+static inline int fw_sensor_start_sync_imu_mag(uint64_t handle) {
+    (void)handle;
+    return FW(int (*)(void), FWA_sensor_start_sync_imu_mag)();
+}
+static inline int fw_sensor_unregister_sync_imu_mag(uint64_t handle) {
+    (void)handle;
+    return FW(int (*)(void), FWA_sensor_stop_sync_imu_mag)();
+}
+#else
 static inline int fw_sensor_register_sync_imu_mag(void *cb, uint64_t *handle) {
     return FW(int (*)(void *, uint64_t *), FWA_sensor_register_sync_imu_mag)(cb, handle);
 }
@@ -161,6 +182,7 @@ static inline int fw_sensor_start_sync_imu_mag(uint64_t handle) {
 static inline int fw_sensor_unregister_sync_imu_mag(uint64_t handle) {
     return FW(int (*)(uint64_t), FWA_sensor_unregister_sync_imu_mag)(handle);
 }
+#endif
 
 static inline int fw_screen_state_register(void *cb, const char *name, int priority, void *user) {
     return FW(int (*)(void *, const char *, int, void *), FWA_display_reg_screen_cb)(cb, name, priority, user);
@@ -179,6 +201,8 @@ static inline void fw_lcdc_dual_update_full(void *left) { FW(void (*)(void *), F
 static inline void fw_lcdc_cache_sync(void *buf, uint32_t len) { FW(void (*)(void *, uint32_t), FWA_lcdc_cache_sync)(buf, len); }
 static inline int fw_lcdc_trywaitforirq_timeout(int which, int ms) { return FW(int (*)(int, int), FWA_lcdc_trywaitforirq_timeout)(which, ms); }
 static inline void fw_lcdc_update_self(void) { FW(void (*)(void), FWA_lcdc_update_self)(); }
+/* fw_panel_power is the panel itself; fw_fb_get_power is only the last request. */
+static inline int fw_panel_power(void) { return FW(int (*)(void), FWA_panel_power)(); }
 static inline int fw_fb_get_power(void) { return FW(int (*)(void), FWA_fb_get_power)(); }
 static inline void fw_fb_power_done(int power, int rc) { FW(void (*)(int, int), FWA_fb_power_done)(power, rc); }
 static inline void fw_lcdc_layer_update(void *src, void *area, uint32_t c, uint32_t flag, void *depth) {
@@ -232,9 +256,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 21u
-#define REV_TEXT  "21"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/21"
+#define REV_MAJOR 22u
+#define REV_TEXT  "22"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/22"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */
@@ -248,9 +272,10 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define IDENT_FLAG_CONTEXT  0x04u
 #define IDENT_FLAG_STEREO   0x08u  /* two lens scenes: records carry a lens mask (revision 5) */
 #define IDENT_FLAG_RASTER   0x10u  /* the direct-framebuffer family (modes 3/6/8/9/11/15/19/20/36, raster.c; revision 7) */
+#define IDENT_FLAG_MIC      0x20u  /* the assistant's remote audio stream is allowed: business 13 type 58 {"rc":1|2} opens/closes it, Opus frames arrive as type 59 (1.0.4.12 base only) */
 #define IDENT_FLAG_HEAD     0x40u  /* real head events + angle control (revision 12) */
 #define IDENT_FLAG_IMU      0x80u
-#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_HEAD | IDENT_FLAG_IMU)
+#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_HEAD | IDENT_FLAG_IMU | (CFW_BASE_LEGACY ? IDENT_FLAG_MIC : 0u))
 #define RAW_MAX_BYTES 4096u        /* one frame payload: [opt][stream][chunk <= MAX_CHUNK] */
 #define CFW_STORE_MAX_BYTES (STORE_KIB_MAX * 1024u)
 
@@ -604,6 +629,8 @@ typedef struct {
     volatile uint8_t eyes;
     volatile uint8_t eyes_blank;
     uint32_t disp_pan_tick;
+    uint32_t disp_wake_tick;
+    uint32_t disp_power_tick;
     uint8_t page_open;
     uint8_t screen_cb_registered; /* page.c: the display manager's screen-state callback is ours too */
     volatile uint8_t wake_pending; /* screen went on (callback thread); the page timer acts on it */
@@ -850,6 +877,8 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode);
 void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth);
 void cfw_disp_pass(int on);
 void cfw_page_present(customCfwContext *ctx);
+int cfw_disp_wake(customCfwContext *ctx);
+void cfw_disp_keep_power(customCfwContext *ctx);
 void cfw_disp_eyes(customCfwContext *ctx, uint8_t mask);
 
 /* ---- message_processor message (verified against enqueue_message) ---------- */
@@ -864,12 +893,15 @@ void cfw_disp_eyes(customCfwContext *ctx, uint8_t mask);
 void cfw_post_wake(customCfwContext *ctx);   /* link.c: any thread */
 typedef struct {
     uint32_t id;
-    const uint8_t *data;           /* mode 0: passed through and os_free'd by
-                                      release_message_data after the handler */
+    const uint8_t *data;
     uint32_t bytes, reserved;
     void *context;
-    uint8_t mode, padding[3];      /* 0 or 1; the queue refuses anything else */
+    /* 1.0.4.12: a mode byte, 0 hands `data` to the queue. 1.0.8.13: the function
+     * that frees `data` after the handler; 0 makes the queue copy it, and the
+     * sender's buffer leaks. */
+    uint32_t release;
 } TIONativeMessage;
+#define TIO_RELEASE (CFW_BASE_LEGACY ? 0u : (uint32_t)FWA_free)
 void cfw_head_hook(void *handler, const TIONativeMessage *message);
 
 /* ancs.c: retargeted from NotificationMessageHandler::handleMessage (build.py) */
@@ -879,7 +911,9 @@ void cfw_ancs_hook(void *self, const TIONativeMessage *m);
  * 0 data(bus, data, len)  1 conn state  2 multipoint  3 bond  4 device info
  * 5 send done  6 file received  7 data_ex(bus, data, len, flag) */
 typedef struct { void *slot[9]; } cfw_rn_callbacks;
+#if CFW_BASE_LEGACY
 /* The module's table (link.c); its slot 0 identifies our registry entry (ctx.c). */
 extern const cfw_rn_callbacks cfw_rn_cbs;
+#endif
 
 #endif /* GLASSLY_CFW_H */

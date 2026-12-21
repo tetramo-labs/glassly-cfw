@@ -94,7 +94,7 @@ ACK   [01][stream][ordinal u16][lens=1][size u16][crc u16]
 NACK  [03][stream][ordinal u16][lens][size u16][crc u16]
 REPLY [05][stream][ordinal u16][lens][mode][request u16][status u8][epoch u16][revision u32]   (before the ACK)
 GESTURE [07][eventType u8][source u8][tick u32 LE]
-IDENT [11][ver u8][w u16 LE][h u16 LE][maxChunk u16 LE][storeKiB u16 LE][revision u16 LE][flags u8]"GLASSLYCFW-IO/21"[00][lineHeight u8]   (w,h = 540x220 since revision 5; flags bit 3 = stereo: two lens scenes, bit 4 = raster family, bit 5 = remote mic stream, bit 6 = head gestures + angle control, bit 7 = head detection from the accelerometer + IMU stream; the NUL and the builtin font's line pitch in px follow the name since revision 8)
+IDENT [11][ver u8][w u16 LE][h u16 LE][maxChunk u16 LE][storeKiB u16 LE][revision u16 LE][flags u8]"GLASSLYCFW-IO/22"[00][lineHeight u8]   (w,h = 540x220 since revision 5; flags bit 3 = stereo: two lens scenes, bit 4 = raster family, bit 5 = remote mic stream, bit 6 = head gestures + angle control, bit 7 = head detection from the accelerometer + IMU stream; the NUL and the builtin font's line pitch in px follow the name since revision 8)
 PAGE  [13][state u8][reason u8]
 DIAG  [15][source u8][entry u32][ctx u32][uiModule u8][regRc i8][sendRc i8][timer u32][tick u32][arena u32][free u32][largest u32][inuse u32][storeKiB u16]   (the heap fields since revision 10: mallinfo of the stock heap; storeKiB = the store the heap granted)
        [sceneRenders u32][sceneCopies u32][sceneLastMs u16][sceneMaxMs u16] (revision 11; appended at byte 39)
@@ -103,7 +103,7 @@ DIAG  [15][source u8][entry u32][ctx u32][uiModule u8][regRc i8][sendRc i8][time
        [probe u8][neckPendingSuspend u8][neckStarted u8][neckResumed u8][neckInitialized u8][neckHandlers u8][neckThresholdPending u8][neckBound u8][smState u8][neckThreshold f32] (revision 17; appended at byte 64)
 IMU   [1f][count u8][period ms u8][tick u32 LE][count x (ax ay az i16 milli-g, gx gy gz i16 deci-degrees/s)]   (revision 16, oldest first, count <= 8)
 ANCS  [17][seq u8][total u16 LE][offset u16 LE][json chunk]   (iOS notification relay, ancs.c)
-DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8][fbPower u8][pageOpen u8][own u8][dirty u8][panPending u8][takeover u8][screenCb u8][screenOn u8][litEyes u8][blackEyes u8]   (the eye bytes since revision 19; display probe, disp.c; tooling only, the phone ignores it)
+DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8][fbmem u32][fblen u32][stride u16][display u8][bpp u8][xresV u32][yresV u32][xoff u32][yoff u32][map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][drawStride u32][refrPass u8][leftParallax i32][rightParallax i32][depthMode i32][dispMode i32][lcdc b5 b6 b7 b8][fbPower u8][pageOpen u8][own u8][dirty u8][panPending u8][takeover u8][screenCb u8][screenOn u8][litEyes u8][blackEyes u8][panelPower u8][folded u8]   (the eye bytes since revision 19, the last two since 22; display probe, disp.c; tooling only, the phone ignores it)
 ```
 
 * `stream` = the **low byte of the RESET frame's 16-bit AA55 messageNumber**,
@@ -113,14 +113,14 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   frame's left and right SHOWs into one stream (ordinals 0 and 1) so both
   lenses apply them in the same handler call; each lens acks and replies to
   the record addressed to it.
-* IDENT: `ver=21`, `w=540`, `h=220`, `maxChunk=240`, `storeKiB` = 64..256 (revision 10 takes the largest of 256/192/128/96/64 KiB the heap grants; before it was a fixed 64), `revision=21`,
-  `flags = 0xDF` normally. Flag bits: **bit0** = zlib COMPRESSED records
+* IDENT: `ver=22`, `w=540`, `h=220`, `maxChunk=240`, `storeKiB` = 64..256 (revision 10 takes the largest of 256/192/128/96/64 KiB the heap grants; before it was a fixed 64), `revision=22`,
+  `flags = 0xDF` normally, `0xFF` in the 1.0.4.12 build. Flag bits: **bit0** = zlib COMPRESSED records
   accepted (the stock inflater is used); **bit1** = raw packets accepted on
   business 0xF0; **bit2** = the heap context existed when IDENT was built
   (diagnostic; the phone only logs it); **bit3** = stereo (a scene per lens);
   **bit4** = the direct-framebuffer family is accepted (revision 7);
-  **bit5** = remote microphone support. Revision 21 leaves this bit clear
-  and uses the stock microphone policy.
+  **bit5** = remote microphone support. The 1.0.8.13 build leaves this bit
+  clear and uses the stock microphone policy.
 * IDENT **bit6** = real head up/down events and HEAD_ANGLE control (revision 12).
 * IDENT **bit7** = the CFW's own head detector and the IMU stream (revision 16).
 * DIAG is a diagnostics reply the phone logs. `source` 1 = sent directly from

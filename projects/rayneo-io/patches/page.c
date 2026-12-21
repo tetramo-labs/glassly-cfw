@@ -93,6 +93,8 @@ int cfw_page_open(customCfwContext *ctx, uint8_t *reason) {
     cfw_input_wheel_listen(ctx, 1);
     cfw_input_btn_listen(ctx);
     ctx->lease_deadline = fw_tick() + PAGE_LEASE_MS;
+    ctx->disp_wake_tick = 0;
+    (void)cfw_disp_wake(ctx);
     fw_report_activity();
     /* take the panel: park the stock flush, present our (black) canvases */
     cfw_disp_pass(1);
@@ -106,6 +108,8 @@ int cfw_page_open(customCfwContext *ctx, uint8_t *reason) {
 
 void cfw_page_close(customCfwContext *ctx, uint8_t reason) {
     if (reason == PAGE_LEASE) cfw_compass_stop(ctx);    /* the phone is gone: no stream for nobody */
+    ctx->disp_power_tick = 0;
+    cfw_disp_keep_power(ctx);
     ctx->disp_own = 0;
     ctx->disp_pattern = 0;
     cfw_anim_stop(ctx);
@@ -128,6 +132,7 @@ void cfw_page_close(customCfwContext *ctx, uint8_t reason) {
     void *disp = fw_display_default();
     void *screen = disp ? fw_screen_active(disp) : 0;
     if (screen) fw_obj_invalidate(screen);
+    fw_report_activity();
     cfw_send_page_state(ctx, 0, reason);
 }
 
@@ -202,9 +207,7 @@ static void cfw_page_service(customCfwContext *ctx) {
     /* a present request the display thread never served (screen off) must
      * not block the next one forever */
     if (ctx->disp_pan_pending && (now - ctx->disp_pan_tick) > PRESENT_RETRY_MS) ctx->disp_pan_pending = 0;
-    /* a frame composed while the panel was off (screen timeout, wake) is
-     * presented once the panel reports power again */
-    if (ctx->page_open && ctx->disp_own && ctx->disp_dirty && !ctx->disp_pan_pending && fw_fb_get_power()) cfw_page_present(ctx);
+    cfw_disp_keep_power(ctx);
     if (ctx->disp_dirty && !ctx->disp_pan_pending) cfw_page_present(ctx);
 }
 

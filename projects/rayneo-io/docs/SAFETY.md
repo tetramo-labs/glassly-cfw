@@ -1,8 +1,15 @@
 # SAFETY — read before flashing
 
-**Revision 21 is experimental in Glassly 0.5.3 dev.** The stock 1.0.8.13 handler accepted its
-layout in emulation. No hardware install, boot or restore has been verified.
-See [v21 validation](V21.md) before planning a device test.
+**Revision 22 is experimental.** Its display and link changes ran against the stock code
+in emulation only. See [v22](V22.md) before planning a device test.
+
+**Use the package for the updater on the glasses.** Strix OS 1.0.8 or later and v21 take
+`rayneo-io-glassly-cfw-22.ota.zip` and the 1.0.8.13 restore ZIP. Strix OS 1.0.7 or older and
+v20 or older take the `-legacy` package and the 1.0.4.12 restore ZIP. The wrong one stops
+with OTA error 5 before any file is sent.
+
+**Revision 21 can leave the display black** after a restart. A user reported it after a flash
+that completed and reconnected.
 
 **Revision 20 booted after an iOS update from stock 1.0.7.22.** The phone
 offered 2.0.0.0 and the glasses reported 2.0.0.12 after reboot. That version
@@ -30,13 +37,13 @@ brick your glasses. If a phone-side change can do what you need, do that instead
 
 Verified on this machine:
 
-* The build checks the 1.0.8.13 AP hash and verifies stock call sites and pointers.
-* The v21 build changes only the AP and its manifest size and digest. The
-  patched AP stays under 9,600,000 bytes with its build-info footer intact.
+* The build checks both stock AP hashes and verifies stock call sites and pointers.
+* The 1.0.8.13 build changes only the AP and its manifest size and digest. The
+  1.0.4.12 build also changes the version label in BTH and APC1. Each patched AP stays under 9,600,000 bytes with its build-info footer intact.
 * The OTA archive repacks deterministically. The offline protocol suites and
-  simulated ARM link and sensor checks pass.
+  simulated ARM link, sensor and display power checks pass.
 
-Hardware checks still needed for v21 include installation, boot, reconnect,
+Hardware checks still needed for v22 include installation, boot, reconnect,
 IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 
 * There is **no verified recovery path**. If the glasses do not boot after
@@ -48,9 +55,9 @@ IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 * **Never interrupt** the flash: keep the phone next to the glasses, do not let
   either sleep, do not close the app, do not power anything off until the glasses
   reboot and reconnect and report `OtaValidationConfirmed` + `idle`.
-* Keep the stock OTA matching the installed baseline. The v21 build produces
-  a 1.0.8.13 stock repack. Recovery depends on a bootable device that still
-  accepts OTA updates. Restoring from v21 remains unverified.
+* Keep the stock OTA matching the installed baseline. The build produces
+  a stock repack for each updater. Recovery depends on a bootable device that still
+  accepts OTA updates. Restoring from v22 remains unverified.
 
 ## Scope
 

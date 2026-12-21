@@ -1,0 +1,167 @@
+{
+  "base": "nuttx_ap.bin (Strix OS 1.0.4.12)",
+  "revision": "GLASSLYCFW-IO/22",
+  "ap_load_base": "0x10190000",
+  "partition_capacity": "0x9f0000",
+  "size_ceiling_bytes": 9600000,
+  "build_info_footer": "1d3457be00001930",
+  "module_va": "0x10a972c0",
+  "module_bytes": 82272,
+  "ap_sha256": "2a2a883edcd2b6c32e5bc5e81d5f8d9330113190a6b6509bc8d45ff7f36d7d26",
+  "hooks": [
+    {
+      "site": "0x106d9d1a",
+      "len": 10,
+      "old": "00241f48204b84610360",
+      "new": "c4f36df900bf00bf00bf",
+      "purpose": "LinkMonitor::registerLinkCallback -> cfw_register_shim (registers the 0xF0 receiver)"
+    },
+    {
+      "site": "0x10702e7e",
+      "len": 4,
+      "old": "fff7a7fd",
+      "new": "9bf3cbf8",
+      "purpose": "NotificationMessageHandler::handleMessage: bl handleAncsNotificationReceived -> cfw_ancs_hook (ANCS relay)"
+    },
+    {
+      "site": "0x106ebcae",
+      "len": 4,
+      "old": "fff715fc",
+      "new": "b0f399fe",
+      "purpose": "LauncherThreadMsgHandler::handleMessage -> cfw_head_hook (relay before stock rebond gate)"
+    },
+    {
+      "site": "0x107a1b76",
+      "len": 4,
+      "old": "f8f705fe",
+      "new": "fcf2e0ff",
+      "purpose": "ViewManager::onEnterState: bl AppListView::show -> cfw_applist_show (no launcher home while linked)"
+    },
+    {
+      "site": "0x107a1ab4",
+      "len": 4,
+      "old": "9af006f8",
+      "new": "fdf25af8",
+      "purpose": "ViewManager::onEnterState: bl BoardView::show -> cfw_board_show (no launcher board while linked)"
+    },
+    {
+      "site": "0x10794c2a",
+      "len": 4,
+      "old": "45f0e1f9",
+      "new": "09f36ffe",
+      "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"
+    },
+    {
+      "site": "0x10794c7e",
+      "len": 4,
+      "old": "45f0bffc",
+      "new": "09f35bff",
+      "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"
+    },
+    {
+      "site": "0x10841ee6",
+      "len": 4,
+      "old": "98f783f8",
+      "new": "5cf211fd",
+      "purpose": "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"
+    },
+    {
+      "site": "0x10841f42",
+      "len": 4,
+      "old": "98f75dfb",
+      "new": "5cf2f9fd",
+      "purpose": "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
+    },
+    {
+      "site": "0x10841fe4",
+      "len": 4,
+      "old": "98f704f8",
+      "new": "5cf292fc",
+      "purpose": "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"
+    },
+    {
+      "site": "0x1084203c",
+      "len": 4,
+      "old": "98f7e0fa",
+      "new": "5cf27cfd",
+      "purpose": "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
+    },
+    {
+      "site": "0x10842050",
+      "len": 4,
+      "old": "97f7ceff",
+      "new": "5cf25cfc",
+      "purpose": "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"
+    },
+    {
+      "site": "0x108420a8",
+      "len": 4,
+      "old": "98f7aafa",
+      "new": "5cf246fd",
+      "purpose": "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
+    },
+    {
+      "site": "0x1084216a",
+      "len": 4,
+      "old": "97f741ff",
+      "new": "5cf2cffb",
+      "purpose": "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"
+    },
+    {
+      "site": "0x108421c4",
+      "len": 4,
+      "old": "98f71cfa",
+      "new": "5cf2b8fc",
+      "purpose": "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
+    },
+    {
+      "site": "0x1083f87c",
+      "len": 4,
+      "old": "c1f540fa",
+      "new": "5ff253f9",
+      "purpose": "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"
+    },
+    {
+      "site": "0x1083f83c",
+      "len": 4,
+      "old": "c1f560fa",
+      "new": "5ff273f9",
+      "purpose": "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"
+    },
+    {
+      "site": "0x1083f904",
+      "len": 4,
+      "old": "fff7daff",
+      "new": "5ff28ef8",
+      "purpose": "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"
+    },
+    {
+      "site": "0x1083f910",
+      "len": 4,
+      "old": "9af76efb",
+      "new": "5ff28af8",
+      "purpose": "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"
+    },
+    {
+      "site": "0x10755db2",
+      "len": 4,
+      "old": "fef73ff9",
+      "new": "48f3cdf9",
+      "purpose": "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)"
+    },
+    {
+      "site": "0x10755e68",
+      "len": 4,
+      "old": "fef7e4f8",
+      "new": "48f372f9",
+      "purpose": "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)"
+    },
+    {
+      "site": "0x106baf2c",
+      "len": 2,
+      "old": "0020",
+      "new": "0120",
+      "purpose": "StateMonitorAdapter::isRemoteAudioStreamAllowed: return 1 (remote mic stream allowed)"
+    }
+  ]
+}

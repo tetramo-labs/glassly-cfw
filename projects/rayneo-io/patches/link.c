@@ -1,9 +1,10 @@
 /* Business 0xF0 link: the downlink packet channel, the control channel, and the
  * uplink replies.
  *
- * DOWNLINK (revision 2): the module registers its own RNLink callback table for
+ * DOWNLINK: on 1.0.4.12 the module registers its own RNLink callback table for
  * business 0xF0 with rnlink_if_register_callback, from the same launcher init
  * routine (LinkMonitor::registerLinkCallback) that registers the stock tables.
+ * On 1.0.8.13 it takes business 0xF0 inside rnlink_if_on_data_recv (ctx.c).
  * Each business-0xF0 AA55 frame payload is one packet [opt u8][stream u8][chunk]:
  * opt bits 0x01 LENS, 0x80 RESET, 0x40 END, 0x10 CONTROL; `stream` is the low
  * byte of the RESET frame's AA55 messageNumber (RNLink does not hand the number
@@ -327,7 +328,7 @@ static int cfw_ui_register(customCfwContext *ctx) {
     return ctx->ui_module != 0;
 }
 
-static void cfw_rx_data(uint32_t bus, const uint8_t *data, uint32_t len) {
+__attribute__((used)) static void cfw_rx_data(uint32_t bus, const uint8_t *data, uint32_t len) {
     if (bus != BIZ_GLASSLY || !data || len < 2 || len > RAW_MAX_BYTES) return;
     customCfwContext *ctx = cfw_ctx();
     if ((data[0] & PKT_CONTROL) && len >= 3 && data[2] == CTRL_QUERY) {
@@ -344,7 +345,7 @@ static void cfw_rx_data(uint32_t bus, const uint8_t *data, uint32_t len) {
     msg.id = TIO_MSG_ID;
     msg.data = copy;
     msg.bytes = len;
-    msg.mode = 0;
+    msg.release = TIO_RELEASE;
     int rc = fw_msg_send(ctx->ui_module, &msg);
     ctx->ui_send_rc = (int8_t)rc;
     if (rc != 0) fw_free(copy);   /* not queued: still ours */
@@ -362,12 +363,13 @@ void cfw_post_wake(customCfwContext *ctx) {
     msg.id = TIO_WAKE_ID;
     msg.data = tag;
     msg.bytes = 1;
-    msg.mode = 0;
+    msg.release = TIO_RELEASE;
     ctx->wake_posted = 1;
     if (fw_msg_send(ctx->ui_module, &msg) != 0) { ctx->wake_posted = 0; fw_free(tag); }
 }
 
-/* Registered by the boot shim; RNLink copies the 36 bytes. Only slot 0 is used.
+#if CFW_BASE_LEGACY
+/* Registered by the boot shim; RNLink copies the 32 bytes. Only slot 0 is used.
  * Its address identifies the module's registry entry (ctx.c). */
 const cfw_rn_callbacks cfw_rn_cbs = { { (void *)cfw_rx_data } };
 
@@ -375,15 +377,16 @@ __attribute__((used)) void cfw_boot_register(void) {
     if (cfw_rn_entry()) return;   /* registerLinkCallback ran again: keep the one entry */
     fw_rnlink_register(&cfw_rn_cbs, 0, BIZ_GLASSLY);
 }
+#endif
 
-/* ======================= launcher init shim =================================
- * Replaces the 10-byte inline sequence in LinkMonitor::registerLinkCallback
+#if defined(__arm__)   /* Thumb only: the host suites compile the rest of this file */
+#if CFW_BASE_LEGACY
+#define CFW_STRINGIFY_INNER(x) #x
+#define CFW_STRINGIFY(x) CFW_STRINGIFY_INNER(x)
+/* Replaces the 10-byte inline sequence in LinkMonitor::registerLinkCallback
  * that clears the launcher table's slot 0x18 and stores its stock callback:
  * registers the 0xF0 table first, then reproduces the displaced instructions
  * (r0 and r4 are live afterwards). Byte-verified by build.py. */
-#if defined(__arm__)   /* Thumb only: the host suites compile the rest of this file */
-#define CFW_STRINGIFY_INNER(x) #x
-#define CFW_STRINGIFY(x) CFW_STRINGIFY_INNER(x)
 __attribute__((naked, used)) void cfw_register_shim(void) {
     __asm volatile(
         "push {r4, lr}\n"
@@ -398,4 +401,27 @@ __attribute__((naked, used)) void cfw_register_shim(void) {
         ".ltorg\n"
     );
 }
+#else
+/* Replaces the first call in rnlink_if_on_data_recv, where r4 is the business,
+ * r6 and r8 the payload and its length, and r9 is zero for a frame that failed
+ * to parse. The displaced call returns the log level. */
+__attribute__((used)) static uint32_t cfw_rn_log_level(void) { return FW(uint32_t (*)(void), FWA_rnlink_log_level)(); }
+
+__attribute__((naked, used)) void cfw_rn_dispatch(void) {
+    __asm volatile(
+        "push {r4, lr}\n"
+        "cmp r4, #0xf0\n"
+        "bne 1f\n"
+        "cmp.w r9, #0\n"
+        "beq 1f\n"
+        "mov r0, r4\n"
+        "mov r1, r6\n"
+        "mov r2, r8\n"
+        "bl cfw_rx_data\n"
+        "1:\n"
+        "pop {r4, lr}\n"
+        "b cfw_rn_log_level\n"
+    );
+}
+#endif
 #endif

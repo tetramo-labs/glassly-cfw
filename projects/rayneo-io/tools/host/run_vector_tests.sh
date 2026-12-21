@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 OUT=${1:-/tmp/rayneo-vector-tests}
 mkdir -p "$OUT"
 clang -std=c11 -O1 -fsanitize=address,undefined -Wall -Wno-unused-function -Wno-unused-variable \
-  -Ipatches -Ipatches/generated -o "$OUT/vector_test" tools/host/vector_test.c
+  -Ipatches -I"${GEN:-patches/generated}" -o "$OUT/vector_test" tools/host/vector_test.c
 hex() { (cd tools/g2suite && bun -e "import {svgPath} from './vector-protocol'; console.log(Buffer.from(svgPath(process.argv[1])).toString('hex'))" "$1"); }
 RING="M80 80H240V240H80Z M120 120H200V200H120Z"
 OPP="M80 80H240V240H80Z M120 120V200H200V120Z"

@@ -85,6 +85,9 @@ void cfw_input_wheel_listen(customCfwContext *c, int on) { (void)c; (void)on; }
 void cfw_input_btn_listen(customCfwContext *c) { (void)c; }
 void cfw_disp_pass(int on) { (void)on; }
 void cfw_page_present(customCfwContext *c) { c->disp_dirty = 1; }
+static int wakes, power_heals;
+int cfw_disp_wake(customCfwContext *c) { assert(!c->disp_own); wakes++; return 1; }
+void cfw_disp_keep_power(customCfwContext *c) { power_heals += c->disp_own; }
 void cfw_compass_stop(customCfwContext *c) { (void)c; compass_stops++; }
 void cfw_compass_tick(customCfwContext *c) { (void)c; }
 void cfw_compass_control(customCfwContext *c, uint8_t arg) { (void)c; (void)arg; }
@@ -133,9 +136,10 @@ static int last_page(uint8_t state, uint8_t reason) {
     return 0;
 }
 static void query_and_open(void) {
+    int expected = wakes + !ctx.page_open;
     cfw_control(&ctx, CTRL_QUERY, 0);
     cfw_control(&ctx, CTRL_PAGE_OPEN, 0);
-    assert(ctx.page_open);
+    assert(ctx.page_open && wakes == expected);
     cfw_page_tick(&ctx);
     assert(last_page(1, PAGE_OK) && !queued());
 }
@@ -150,6 +154,7 @@ int main(void) {
     cfw_page_tick(&ctx);
     assert(!ctx.page_open && !ctx.queried && !ctx.wake_takeover && compass_stops == 1 && imu_losses == 1 && head_ticks > 0);
     assert(sends == before && !queued());                    /* the close is not sent into a dead link */
+    assert(power_heals > 0);
     ctx.wake_pending = 1; link_up = 1;
     cfw_page_tick(&ctx);
     assert(!ctx.page_open);                                  /* no takeover of the lost session's scene */

@@ -3,15 +3,15 @@
 # build_cfw.sh — one-shot build of the Glassly CFW OTA packages for RayNeo iO.
 #
 #   1. create a venv (./venv) and install the test/probe deps
-#   2. download + verify the pinned stock OTA archive into ./cache
-#   3. apply the committed patch set (patches/cfw_patches.json) to nuttx_ap.bin
-#   4. verify the patched AP hash
-#   5. (if clang is present) regenerate the patch set and check it still matches
-#      the committed one — a reproducibility check; never required
-#   6. repack BOTH the CFW and the stock OTA archives deterministically
+#   2. download + verify the pinned stock OTA archives into ./cache
+#   3. apply the committed patch sets (patches/cfw_patches*.json) to nuttx_ap.bin
+#   4. verify the patched AP hashes
+#   5. (if clang is present) regenerate the patch sets and check they still match
+#      the committed ones — a reproducibility check; never required
+#   6. repack the CFW and the stock OTA archives of both bases deterministically
 #   7. write build/pins.json and print every pinned hash
 #
-# The patch set is committed as JSON and applied with pure-stdlib Python
+# The patch sets are committed as JSON and applied with pure-stdlib Python
 # (patches/apply_patches.py), so the pinned output is reproduced regardless of
 # whether a clang cross-compiler is installed. Running this twice produces
 # byte-identical archives (the repack is deterministic).
@@ -22,20 +22,21 @@
 # Usage:
 #   ./build_cfw.sh                  # full build
 #   ./build_cfw.sh --skip-venv      # don't touch the venv
-#   ./build_cfw.sh --force-download # re-download the stock archive
-#   ./build_cfw.sh --update-patches # regenerate & OVERWRITE patches/cfw_patches.json (needs clang)
+#   ./build_cfw.sh --force-download # re-download the stock archives
+#   ./build_cfw.sh --update-patches # regenerate & OVERWRITE patches/cfw_patches*.json (needs clang)
 set -euo pipefail
 
 # ---- pinned config ----------------------------------------------------------
-STOCK_URL="https://file-tdp-ffalcon-asia-o.api.leiniao.com/res/528dade0/thirdapk_41bae08e06232d2872abb68ba5d10d17.zip"  # stock payload archive
-STOCK_ZIP="cache/Strix-OS-1.0.8.13-original.zip"
-STOCK_ZIP_SHA256="a5ec3bfdae446fdb7bdcdae1c1def7e13c3b76e903258297c02e8510741dccce"
-AP_CFW_SHA256="de488cf5a3941d6174390a0cad11e92138ca73773343b2a2da5b1d572ecbb284"
-PATCH_JSON="patches/cfw_patches.json"
-CFW_AP="build/nuttx_ap.cfw.bin"
-STOCK_OUT_ZIP="build/rayneo-io-stock-1.0.8.13.ota.zip"
+# Every revision ships once per stock base (patches/bases.py): the plain package for
+# the updater of Strix OS 1.0.8.13 and CFW 21, "-legacy" for 1.0.4.12, 1.0.7.22 and CFW 20 or older.
+BASES="1.0.8.13 1.0.4.12"
+ap_pin() {
+  case "$1" in
+    1.0.8.13) echo "8a9a954ed5fd754a1a10f09a252635d639e6d45205c8636bbaef1712ebea16c8" ;;
+    1.0.4.12) echo "2a2a883edcd2b6c32e5bc5e81d5f8d9330113190a6b6509bc8d45ff7f36d7d26" ;;
+  esac
+}
 REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")   # pins.json: the module's IDENT name
-CFW_ZIP="build/rayneo-io-glassly-cfw-${REVISION##*/}.ota.zip"
 
 SKIP_VENV=0; FORCE_DOWNLOAD=0; UPDATE_PATCHES=0
 for arg in "$@"; do
@@ -92,70 +93,83 @@ fi
 
 mkdir -p cache build
 
-# ---- 2. download + verify stock archive -------------------------------------
-if [ "$FORCE_DOWNLOAD" -eq 0 ] && [ -f "$STOCK_ZIP" ] && [ "$(sha256 "$STOCK_ZIP")" = "$STOCK_ZIP_SHA256" ]; then
-  say "stock archive present and verified ($STOCK_ZIP)"
-else
-  say "downloading stock payload archive"
-  download "$STOCK_URL" "$STOCK_ZIP"
-  verify "$STOCK_ZIP" "$STOCK_ZIP_SHA256" "stock archive"
-fi
-ok "stock archive verified"
+base_field() { "$PY" -c 'import sys; sys.path.insert(0, "patches"); from bases import BASES
+print(getattr(next(b for b in BASES if b.version == sys.argv[1]), sys.argv[2]))' "$1" "$2"; }
 
-# ---- verify the archive's members (manifest Size/Md5, AP sha) ---------------
-"$PY" tools/ota_pack.py verify "$STOCK_ZIP"
+# ---- 2. download + verify the stock archives ---------------------------------
+for base in $BASES; do
+  zip="cache/$(base_field "$base" archive)"; want="$(base_field "$base" archive_sha256)"
+  if [ "$FORCE_DOWNLOAD" -eq 0 ] && [ -f "$zip" ] && [ "$(sha256 "$zip")" = "$want" ]; then
+    say "stock archive present ($zip)"
+  else
+    say "downloading the Strix OS $base payload archive"
+    download "$(base_field "$base" archive_url)" "$zip"
+    verify "$zip" "$want" "stock archive"
+  fi
+  "$PY" tools/ota_pack.py verify "$zip"     # manifest Size/Md5, AP sha
+done
+ok "stock archives verified"
 
 # ---- 5. optional reproducibility check with clang ---------------------------
-[ -f "$PATCH_JSON" ] || [ "$UPDATE_PATCHES" -eq 1 ] || die "committed $PATCH_JSON missing and --update-patches not given"
 if [ "$UPDATE_PATCHES" -eq 1 ]; then
   clang_ok || die "--update-patches needs a working clang thumbv8m cross-compiler"
-  say "regenerating committed patch set with clang"
+  say "regenerating the committed patch sets with clang"
   "$PY" patches/gen_patches.py
-  ok "patch set regenerated — review & commit $PATCH_JSON"
+  ok "patch sets regenerated — review & commit patches/cfw_patches*.json"
 elif clang_ok; then
-  say "clang present — regenerating to a temp file to check reproducibility"
-  TMP="$(mktemp)"
-  if "$PY" patches/gen_patches.py "" "$TMP" >/dev/null 2>&1; then
-    if diff -q "$PATCH_JSON" "$TMP" >/dev/null 2>&1; then ok "clang reproduces the committed patch set exactly"
-    else warn "clang output differs (likely a clang-version difference) — using the committed $PATCH_JSON"; fi
-  else warn "clang regeneration failed — using the committed $PATCH_JSON"; fi
-  rm -f "$TMP"
+  say "clang present — regenerating to a temp folder to check reproducibility"
+  TMP="$(mktemp -d)"
+  if "$PY" patches/gen_patches.py "$TMP" >/dev/null 2>&1; then
+    for base in $BASES; do
+      json="$(base_field "$base" patches)"
+      if diff -q "patches/$json" "$TMP/$json" >/dev/null 2>&1; then ok "clang reproduces $json exactly"
+      else warn "clang output differs (likely a clang-version difference) — using the committed $json"; fi
+    done
+  else warn "clang regeneration failed — using the committed patch sets"; fi
+  rm -rf "$TMP"
 else
-  warn "no clang cross-compiler — skipping regeneration (committed $PATCH_JSON is applied as-is)"
+  warn "no clang cross-compiler — skipping regeneration (the committed patch sets are applied as-is)"
 fi
 
-# ---- 3/4. apply committed patch set + verify the patched AP -----------------
-say "applying committed patch set -> $CFW_AP"
-"$PY" patches/apply_patches.py          # extracts the stock AP from the cached archive
-verify "$CFW_AP" "$AP_CFW_SHA256" "patched AP"
-ok "patched AP verified ($AP_CFW_SHA256)"
+# ---- 3/4. apply the committed patch sets + verify the patched APs ------------
+say "applying the committed patch sets"
+"$PY" patches/apply_patches.py          # extracts the stock APs from the cached archives
+for base in $BASES; do
+  verify "build/nuttx_ap.cfw$(base_field "$base" package_suffix).bin" "$(ap_pin "$base")" "patched $base AP"
+done
+ok "patched APs verified"
 
-# ---- 6. repack both OTA archives deterministically --------------------------
-say "repacking CFW OTA archive"
-"$PY" tools/ota_pack.py repack-cfw "$STOCK_ZIP" "$CFW_AP" "$CFW_ZIP"
-say "repacking stock OTA archive"
-"$PY" tools/ota_pack.py repack-stock "$STOCK_ZIP" "$STOCK_OUT_ZIP"
+# ---- 6. repack the OTA archives deterministically ---------------------------
+for base in $BASES; do
+  suffix="$(base_field "$base" package_suffix)"; zip="cache/$(base_field "$base" archive)"
+  say "repacking the OTA archives for the Strix OS $base updater"
+  "$PY" tools/ota_pack.py repack-cfw "$zip" "build/nuttx_ap.cfw$suffix.bin" "build/rayneo-io-glassly-cfw-${REVISION##*/}$suffix.ota.zip"
+  "$PY" tools/ota_pack.py repack-stock "$zip" "build/rayneo-io-stock-$base.ota.zip"
+done
 
 # ---- 7. pins.json -----------------------------------------------------------
 say "writing build/pins.json"
-"$PY" - "$CFW_ZIP" "$STOCK_OUT_ZIP" "$CFW_AP" "$REVISION" <<'PYEOF'
-import sys, os, json, hashlib
-cfw_zip, stock_zip, cfw_ap, revision = sys.argv[1:5]
-def h(p): b=open(p,"rb").read(); return len(b), hashlib.sha256(b).hexdigest()
-def md5(p): return hashlib.md5(open(p,"rb").read()).hexdigest()
-cs, csh = h(cfw_zip); ss, ssh = h(stock_zip); aps, apsh = h(cfw_ap)
-pins = {
-  "stock": {"file": os.path.basename(stock_zip), "size": ss, "sha256": ssh},
-  "cfw":   {"file": os.path.basename(cfw_zip),   "size": cs, "sha256": csh},
-  "ap_sha256": apsh, "ap_md5": md5(cfw_ap), "revision": revision,
-}
-json.dump(pins, open("build/pins.json","w"), indent=2); open("build/pins.json","a").write("\n")
+"$PY" - "$REVISION" <<'PYEOF'
+import sys, json, hashlib
+sys.path.insert(0, "patches")
+from bases import BASES
+revision = sys.argv[1]
+def pin(path):
+    data = open("build/" + path, "rb").read()
+    return {"file": path, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+pins = {"revision": revision, "packages": {}}
+for base in BASES:
+    ap = open(f"build/nuttx_ap.cfw{base.package_suffix}.bin", "rb").read()
+    pins["packages"][base.version] = {
+        "stock": pin(f"rayneo-io-stock-{base.version}.ota.zip"),
+        "cfw": pin(f"rayneo-io-glassly-cfw-{revision.rpartition('/')[2]}{base.package_suffix}.ota.zip"),
+        "ap_sha256": hashlib.sha256(ap).hexdigest(), "ap_md5": hashlib.md5(ap).hexdigest(),
+    }
+with open("build/pins.json", "w") as f:
+    f.write(json.dumps(pins, indent=2) + "\n")
 print(json.dumps(pins, indent=2))
 PYEOF
 
 echo
-ok "done — OTA packages in build/"
-echo "    CFW:   $CFW_ZIP"
-echo "    stock: $STOCK_OUT_ZIP"
-echo "    pins:  build/pins.json"
-echo "    Experimental v21. Hardware validation is pending. See docs/SAFETY.md."
+ok "done — OTA packages and pins.json in build/"
+echo "    Experimental v${REVISION##*/}. Hardware validation is pending. See docs/SAFETY.md."

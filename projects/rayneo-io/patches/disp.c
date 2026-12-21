@@ -10,7 +10,7 @@
  * the glasses reports what each pattern looks like.
  *
  * Offsets below are the lv_rayneo_fbdev driver data as lv_rayneo_fbdev_set_file
- * and flush_cb lay it out in Strix OS 1.0.8.13 (nuttx_ap.bin): a NuttX
+ * and flush_cb lay it out in both stock images (bases.py): a NuttX
  * fb_videoinfo_s at +4, fb_planeinfo_s at +0xc, the mmap at +0x28.
  */
 #include "cfw.h"
@@ -38,13 +38,14 @@
 #define FBD_W          0x100u
 #define FBD_H          0x104u
 #define FBD_DSTRIDE    0x108u
-#define FBD_REFR_PASS  0x264u
+#define FBD_REFR_PASS  CFW_BASE_REFR_PASS
 /* fb driver ioctls flush_cb issues, in this order */
 #define FBIO_AREA      0xfau   /* {x u16, y u16, w u16, h u16}, y in virtual rows */
-#define FBIO_DEPTH     0x106u  /* 0x9c-byte depth layer group bounds; zeroed = none */
+#define FBIO_DEPTH     0x106u  /* depth layer group bounds; zeroed = none */
 #define FBIO_PAN       0x2818u /* FBIOPAN_DISPLAY(fb_planeinfo_s) */
 #define FBIO_COMMIT    0x107u
-#define DEPTH_BOUNDS_LEN 0x9cu
+#define FBIO_POWER     0x102u
+#define DEPTH_BOUNDS_LEN CFW_BASE_DEPTH_BOUNDS
 /* rayneo_lcdc per-eye 4-bit buffers: rayneo_lcdc_layer_dual_update_full(left)
  * pairs G4_LEFT with G4_RIGHT, 302-byte rows, 279 rows + 1 trailing row. */
 #define G4_LEFT        FWA_G4_LEFT
@@ -56,8 +57,11 @@
 #define G4_MARGIN      16u     /* rayneo_lcdc_visible_row_ptr: row + 16 - parallax byte shift */
 #define LCDC_STATE     FWA_LCDC_STATE
 #define LCDC_FRAME_PENDING FWA_LCDC_FRAME_PENDING
-#define LCDC_KIND      0xc4u   /* last update kind: 0 full 1 partial 2 dual full 3 dual partial */
-#define LCDC_COMPOSED  0xb2u   /* dual partial takes the pair (NULL) instead of 0x201f1d40 */
+#define LCDC_KIND      CFW_BASE_LCDC_KIND   /* last update kind: 0 full 1 partial 2 dual full 3 dual partial */
+#define LCDC_COMPOSED  CFW_BASE_LCDC_COMPOSED   /* dual partial takes the pair (NULL) instead of the shared buffer */
+#define DISP_POWER_REFUSED (-16)
+#define DISP_WAKE_MS 1000u
+#define DISP_POWER_MS 250u
 
 static uint8_t *disp_driver(void **disp_out) {
     void *disp = fw_display_default();
@@ -208,6 +212,35 @@ void cfw_disp_pass(int on) {
     if (d) d[FBD_REFR_PASS] = on ? 1 : 0;
 }
 
+/* UI thread. The stock powers the panel on only when its own screen state
+ * changes, so a page opened after the screen timeout would stay black. */
+int cfw_disp_wake(customCfwContext *ctx) {
+    if (fw_panel_power()) return 1;
+    uint32_t now = fw_tick();
+    if (ctx->disp_wake_tick && now - ctx->disp_wake_tick < DISP_WAKE_MS) return 0;
+    ctx->disp_wake_tick = now ? now : 1u;
+    if (fw_hall_folded() || fw_focus_mode()) return 0;
+    fw_display_screen_on();
+    if (!fw_panel_power() && fw_display_is_screen_on()) {
+        uint8_t *d = disp_driver(0);
+        int fd = d ? (int)ld32(d + FBD_FD) : -1;
+        if (fd >= 0) (void)fw_ioctl(fd, FBIO_POWER, (void *)(uintptr_t)1);
+    }
+    return fw_panel_power() != 0;
+}
+
+/* UI thread. A refused power-off leaves the framebuffer asking for a dark
+ * panel, and its display thread then drops every queued present. */
+void cfw_disp_keep_power(customCfwContext *ctx) {
+    if (!ctx->disp_own || fw_fb_get_power() || !fw_panel_power() || fw_hall_folded()) return;
+    uint32_t now = fw_tick();
+    if (ctx->disp_power_tick && now - ctx->disp_power_tick < DISP_POWER_MS) return;
+    ctx->disp_power_tick = now ? now : 1u;
+    uint8_t *d = disp_driver(0);
+    int fd = d ? (int)ld32(d + FBD_FD) : -1;
+    if (fd >= 0) (void)fw_ioctl(fd, FBIO_POWER, (void *)(uintptr_t)1);
+}
+
 /* UI thread: ask the display thread for a present. The pan request is what
  * flush_cb issues (minus the pixels): the display thread wakes, runs
  * rayneo_pandisp_exec and reaches cfw_lcdc_hook, which presents our buffers.
@@ -224,6 +257,7 @@ void cfw_page_present(customCfwContext *ctx) {
     uint32_t now = fw_tick();
     if (!ctx->activity_tick || now - ctx->activity_tick >= 1000u) { ctx->activity_tick = now; fw_report_activity(); }
     if (!ctx->disp_own) { ctx->present_gate |= GATE_NOT_OWN; return; }
+    if (!fw_fb_get_power() && !cfw_disp_wake(ctx)) { ctx->present_gate |= GATE_NO_POWER; return; }
     if (ctx->disp_pan_pending) { ctx->present_gate |= GATE_PENDING; return; }
     /* The framebuffer power flag reads 0 for most of a page's life (the stock
      * screen timeout runs out under it) yet the display thread still serves
@@ -248,10 +282,25 @@ void cfw_page_present(customCfwContext *ctx) {
 /* Display thread, in place of both rayneo_lcdc_layer_update calls inside
  * rayneo_pandisp_exec (build.py LCDC_SITES). While the module holds a frame
  * the stock conversion/compose is skipped and the module's eye buffers go
- * out as they are; otherwise the stock update runs unchanged. */
+ * out as they are; otherwise the stock update runs unchanged.
+ *
+ * `flag` asks for a panel power change, and only the stock update performs it.
+ * Up to revision 21 the hook ignored it: a panel that was off when the page
+ * opened never came on again, and each screen timeout stalled the UI for the
+ * stock's 10 s wait. Power-on goes to the stock. A page keeps the panel lit, so
+ * power-off is refused at once unless the glasses are folded. */
 void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth) {
     customCfwContext *ctx = cfw_ctx_peek();
+    if (ctx && ctx->disp_own && (!fw_panel_power() || (flag && !fw_fb_get_power() && fw_hall_folded()))) {
+        fw_lcdc_layer_update(src, area, c, flag, depth);
+        ctx->disp_clear = 1;
+        ctx->disp_dirty = 1;
+        ctx->disp_pan_pending = 0;
+        if (flag) cfw_post_wake(ctx);
+        return;
+    }
     if (ctx && ctx->disp_own) {
+        if (flag && !fw_fb_get_power()) fw_fb_power_done(0, DISP_POWER_REFUSED);
         /* compose here, on the display thread, so no stock compose can be in
          * flight on the same buffers (the LVGL-thread fill glitched the first
          * frames on hardware) */
@@ -292,7 +341,7 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
 /* DISP [19][mode][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8]
  *      [fbmem u32][fblen u32][stride u16][display u8][bpp u8][xres_v u32][yres_v u32][xoff u32][yoff u32]
  *      [map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][dstride u32][refr_pass u8]
- *      [left_parallax i32][right_parallax i32][depth_mode i32][disp_mode i32][lcdc c5 c6 c7 c8] */
+ *      [left_parallax i32][right_parallax i32][depth_mode i32][disp_mode i32][four LCDC column offsets] */
 void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     void *disp = 0;
     uint8_t *d = disp_driver(&disp);
@@ -359,7 +408,7 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     cfw_put32(p, (uint32_t)fw_fb_depth_mode()); p += 4;
     cfw_put32(p, (uint32_t)fw_fb_disp_mode()); p += 4;
     const uint8_t *lcdc = (const uint8_t *)LCDC_STATE;
-    *p++ = lcdc[0xc5]; *p++ = lcdc[0xc6]; *p++ = lcdc[0xc7]; *p++ = lcdc[0xc8];
+    for (unsigned i = 0; i < 4; i++) *p++ = lcdc[CFW_BASE_LCDC_COL_OFFSETS + i];
     /* page / wake state (revision 6): fb power, page open, own, dirty, pan pending, takeover, screen cb, screen on */
     *p++ = (uint8_t)(fw_fb_get_power() != 0);
     *p++ = ctx->page_open; *p++ = ctx->disp_own; *p++ = ctx->disp_dirty; *p++ = ctx->disp_pan_pending;
@@ -367,5 +416,7 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     *p++ = (uint8_t)(fw_display_is_screen_on() != 0);
     *p++ = disp_lit_eyes(ctx);
     *p++ = ctx->eyes_blank;
+    *p++ = (uint8_t)fw_panel_power();
+    *p++ = (uint8_t)fw_hall_folded();
     cfw_uplink_push(ctx, b, (uint8_t)(p - b));
 }

@@ -77,7 +77,7 @@ final class Suite {
             let version = json["OsVersion"] as? String ?? ""
             let state = (json["OtaValidationState"] as? String ?? "").lowercased()
             let confirmed = RayNeoIOJson.bool(json["OtaValidationConfirmed"]) ?? false
-            guard version.contains(RayNeoIOFirmwareCatalog.stockVersion) else { throw SuiteError.failed("OsVersion \(version)") }
+            guard version.contains(RayNeoIOFirmwareCatalog.stockVersion) || RayNeoIOUpdateLayout.isLegacyCfw(osVersion: version) else { throw SuiteError.failed("OsVersion \(version)") }
             guard confirmed, state == "idle" else { throw SuiteError.failed("state \(state) confirmed \(confirmed)") }
             return "\(version), confirmed, idle"
         },

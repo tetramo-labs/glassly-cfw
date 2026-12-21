@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic (un)packer for the RayNeo iO Strix OS 1.0.8.13 OTA archive.
+Deterministic (un)packer for the RayNeo iO Strix OS OTA archives in bases.py.
 
 "Deterministic" means the same inputs always produce the same output bytes on
 one machine: members are deflated at zlib level 9, timestamps are fixed to the
@@ -18,13 +18,16 @@ Usage:
 
 `verify` checks every member against its manifest Size/Md5 and prints hashes.
 `repack-stock` re-emits the archive deterministically (unchanged content).
-`repack-cfw` replaces the AP and updates its manifest row.
+`repack-cfw` replaces the AP, keeps the companion images on the AP's version, and
+updates their manifest rows. It refuses a package its own updater would refuse.
 All three print the output/AP SHA-256 and the AP MD5.
 """
 import sys, os, json, hashlib, zipfile, io, struct
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "patches"))
-from firmware_version import has_stock_version
+from apply_patches import apply_ops
+from bases import BASES, LEGACY
+from firmware_version import has_version, version_ops
 
 AP_NAME = "nuttx_ap.bin"
 COMPANIONS = ("nuttx_bth.bin", "nuttx_apc1.bin")
@@ -103,25 +106,45 @@ def write_archive(order, members, out_path):
             z.writestr(info, members[name], compress_type=zipfile.ZIP_DEFLATED, compresslevel=DEFLATE_LEVEL)
 
 
+def source_base(members, manifest):
+    base = next((b for b in BASES if has_version(members.get(AP_NAME, b""), b.stock_os, b.stock_build)), None)
+    if base is None or not all(has_version(members.get(name, b""), base.stock_os, base.stock_build) for name in COMPANIONS):
+        raise OtaError("unexpected Strix OS version in source archive")
+    check_layout(manifest, base)
+    return base
+
+
+def check_layout(manifest, base):
+    """The 1.0.4.12 updater takes paths relative to its resource folder and refuses
+    absolute ones; the 1.0.8.13 updater takes absolute NAND paths and a recovery."""
+    paths = [row.get("BurnPath", "") for row in manifest if row.get("BurnMode") == 3]
+    relative = not base.resource_root
+    recovery = [row.get("BurnMode") for row in manifest if row["Name"] == "nuttx_ota.bin"]
+    if (len(manifest) != base.manifest_rows or len(paths) != base.resource_rows or len(set(paths)) != len(paths)
+            or not all(path and path.startswith(base.resource_root) and ".." not in path for path in paths)
+            or relative and any(path.startswith("/") for path in paths)
+            or recovery != ([] if relative else [1])):
+        raise OtaError(f"expected the {base.version} OTA layout")
+
+
 def repack(in_path, out_path, patched_ap=None):
     """Build a stock archive or a CFW archive with matching Strix versions."""
     order, members, manifest = read_archive(in_path)
     verify_members(order, members, manifest)  # refuse to repack a tampered input
 
     if patched_ap is not None:
-        paths = [row.get("BurnPath", "") for row in manifest if row.get("BurnMode") == 3]
-        if (len(manifest) != 23 or len(paths) != 18 or len(set(paths)) != 18
-                or not all(path.startswith("/mnt/nand_") for path in paths)
-                or "nuttx_ota.bin" not in members or manifest_row(manifest, "nuttx_ota.bin").get("BurnMode") != 1):
-            raise OtaError("expected the 1.0.8.13 OTA layout")
-        if not all(has_stock_version(members.get(name, b"")) for name in (AP_NAME, *COMPANIONS)):
-            raise OtaError("unexpected Strix OS version in source archive")
-        if not has_stock_version(patched_ap):
+        base = source_base(members, manifest)
+        if not has_version(patched_ap, base.cfw_os, base.cfw_build):
             raise OtaError("patched AP has the wrong Strix OS version")
         members[AP_NAME] = patched_ap
-        row = manifest_row(manifest, AP_NAME)
-        row["Size"] = len(patched_ap)
-        row["Md5"] = _md5(patched_ap)
+        for name in COMPANIONS:
+            members[name] = apply_ops(members[name], version_ops(members[name], base))
+        for name in (AP_NAME, *COMPANIONS):
+            row = manifest_row(manifest, name)
+            row["Size"] = len(members[name])
+            row["Md5"] = _md5(members[name])
+    if patched_ap is not None or members[AP_NAME].count(LEGACY.stock_os):
+        # the published 1.0.4.12 stock package has a re-serialized manifest
         members[MANIFEST] = serialize_manifest(manifest)
 
     write_archive(order, members, out_path)

@@ -21,7 +21,7 @@ static inline void cfw_put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] =
 
 /* ---- firmware call wrappers ------------------------------------------------
  * Each firmware entry point is an absolute Thumb function-pointer constant whose
- * address came from the verified symbol table (fw_syms.h). The low bit is the
+ * address came from the verified bindings (fw_syms.h). The low bit is the
  * Thumb state bit (addresses in the table already carry it). */
 #define FW(sig, addr) ((sig)(uintptr_t)(addr))
 
@@ -45,7 +45,7 @@ static inline int fw_msg_send(uint32_t module, const void *msg) {
 static inline int fw_msg_register(uint32_t module, void *handler, void *user) {
     return FW(int (*)(uint32_t, void *, void *), FWA_message_processor_register_c_handler)(module, handler, user);
 }
-/* rnlink_if_register_callback(cbs, sub, business): copies the 32-byte callback
+/* rnlink_if_register_callback(cbs, sub, business): copies the 36-byte callback
  * table into RNLink's 24-entry registry keyed by (sub, business byte). */
 static inline int fw_rnlink_register(const void *cbs, uint32_t sub, uint32_t business) {
     return FW(int (*)(const void *, uint32_t, uint32_t), FWA_rnlink_if_register_callback)(cbs, sub, business);
@@ -95,8 +95,13 @@ static inline void fw_apply_wakeup(void *monitor) {
 static inline void fw_headup_screen_on(void *monitor) {
     FW(void (*)(void *), FWA_sysstate_headup_screen_on)(monitor);
 }
-static inline void fw_neck_debug_head_up(void) { FW(void (*)(void), FWA_neck_debug_head_up)(); }
-static inline void fw_neck_debug_head_down(void) { FW(void (*)(void), FWA_neck_debug_head_down)(); }
+#if defined(__arm__)
+typedef void (__attribute__((pcs("aapcs-vfp"))) *cfw_neck_debug_fn)(float, float);
+#else
+typedef void (*cfw_neck_debug_fn)(float, float);
+#endif
+static inline void fw_neck_debug_head_up(void) { FW(cfw_neck_debug_fn, FWA_neck_debug_head_up)(0.0f, 0.0f); }
+static inline void fw_neck_debug_head_down(void) { FW(cfw_neck_debug_fn, FWA_neck_debug_head_down)(0.0f, 0.0f); }
 static inline int fw_focus_mode(void) {
     void *fm = FW(void *(*)(void), FWA_focus_mode_instance)();
     return fm ? FW(int (*)(void *), FWA_focus_mode_enabled)(fm) == 1 : 0;
@@ -147,11 +152,16 @@ static inline void *fw_event_user(void *e) { return FW(void *(*)(void *), FWA_lv
  * SCREEN_TIMEOUT, 1 USER_REQ, 2 SYSTEM_EVENT (rayneo_display_manager). */
 static inline void fw_screen_force_off(void) { FW(void (*)(void), FWA_screen_power_force_off)(); }
 static inline int fw_display_is_screen_on(void) { return FW(int (*)(void), FWA_display_is_screen_on)(); }
-/* Sensor hub (sensor_rpmsg): the synchronized IMU+magnetometer stream, one
- * handler slot; start/stop block briefly for the BTH core's ack. */
-static inline void fw_sensor_register_sync_imu_mag(void *cb) { FW(void (*)(void *), FWA_sensor_register_sync_imu_mag)(cb); }
-static inline int fw_sensor_start_sync_imu_mag(void) { return FW(int (*)(void), FWA_sensor_start_sync_imu_mag)(); }
-static inline int fw_sensor_stop_sync_imu_mag(void) { return FW(int (*)(void), FWA_sensor_stop_sync_imu_mag)(); }
+static inline int fw_sensor_register_sync_imu_mag(void *cb, uint64_t *handle) {
+    return FW(int (*)(void *, uint64_t *), FWA_sensor_register_sync_imu_mag)(cb, handle);
+}
+static inline int fw_sensor_start_sync_imu_mag(uint64_t handle) {
+    return FW(int (*)(uint64_t), FWA_sensor_start_sync_imu_mag)(handle);
+}
+static inline int fw_sensor_unregister_sync_imu_mag(uint64_t handle) {
+    return FW(int (*)(uint64_t), FWA_sensor_unregister_sync_imu_mag)(handle);
+}
+
 static inline int fw_screen_state_register(void *cb, const char *name, int priority, void *user) {
     return FW(int (*)(void *, const char *, int, void *), FWA_display_reg_screen_cb)(cb, name, priority, user);
 }
@@ -222,9 +232,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 
 /* ---- CFW link wire protocol (business 0xF0) -------------------------------- */
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 20u
-#define REV_TEXT  "20"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
-#define REV_STRING "GLASSLYCFW-IO/20"
+#define REV_MAJOR 21u
+#define REV_TEXT  "21"                /* keep with REV_MAJOR: shown on the connect screen (hint.c) */
+#define REV_STRING "GLASSLYCFW-IO/21"
 #define MAX_CHUNK 240u
 /* The store is the largest of 256/192/128/96/64 KiB the heap grants at context
  * creation (ctx.c); IDENT, STATE and DIAG report the size obtained. */
@@ -238,10 +248,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define IDENT_FLAG_CONTEXT  0x04u
 #define IDENT_FLAG_STEREO   0x08u  /* two lens scenes: records carry a lens mask (revision 5) */
 #define IDENT_FLAG_RASTER   0x10u  /* the direct-framebuffer family (modes 3/6/8/9/11/15/19/20/36, raster.c; revision 7) */
-#define IDENT_FLAG_MIC      0x20u  /* the assistant's remote audio stream is allowed: business 13 type 58 {"rc":1|2} opens/closes it, Opus frames arrive as type 59 (revision 10) */
 #define IDENT_FLAG_HEAD     0x40u  /* real head events + angle control (revision 12) */
 #define IDENT_FLAG_IMU      0x80u
-#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_MIC | IDENT_FLAG_HEAD | IDENT_FLAG_IMU)
+#define IDENT_FLAGS         (IDENT_FLAG_ZLIB | IDENT_FLAG_RAW_0XF0 | IDENT_FLAG_STEREO | IDENT_FLAG_RASTER | IDENT_FLAG_HEAD | IDENT_FLAG_IMU)
 #define RAW_MAX_BYTES 4096u        /* one frame payload: [opt][stream][chunk <= MAX_CHUNK] */
 #define CFW_STORE_MAX_BYTES (STORE_KIB_MAX * 1024u)
 
@@ -469,14 +478,14 @@ typedef struct {
 #define BTN_EV_RELEASED     12
 /* interceptor list head (rayneo_intercept_btn_event's literal; build.py asserts it):
  * nodes {name, cb, result, next}, walked in order until a cb returns nonzero */
-#define BTN_LIST_HEAD 0x1980fcd8u
-#define NECK_MANAGER_FLAGS 0x1973b3a8u
-#define NECK_HEAD_UP_HANDLER 0x1973b340u
-#define NECK_HEAD_DOWN_HANDLER 0x1973b33cu
-#define NECK_THRESHOLD 0x1973b348u
-#define NECK_THRESHOLD_PENDING 0x1973b34cu
-#define NECK_BOUND 0x1973b34du
-#define SM_STATE 0x199264fau
+#define BTN_LIST_HEAD FWA_BTN_LIST_HEAD
+#define NECK_MANAGER_FLAGS FWA_NECK_MANAGER_FLAGS
+#define NECK_HEAD_UP_HANDLER FWA_NECK_HEAD_UP_HANDLER
+#define NECK_HEAD_DOWN_HANDLER FWA_NECK_HEAD_DOWN_HANDLER
+#define NECK_THRESHOLD FWA_NECK_THRESHOLD
+#define NECK_THRESHOLD_PENDING FWA_NECK_THRESHOLD_PENDING
+#define NECK_BOUND FWA_NECK_BOUND
+#define SM_STATE FWA_SM_STATE
 #define HEAD_PROBE_MS 1500u
 static inline uint8_t cfw_ram8(uint32_t a) { return *(volatile const uint8_t *)(uintptr_t)a; }
 static inline uint32_t cfw_ram32(uint32_t a) { return *(volatile const uint32_t *)(uintptr_t)a; }
@@ -683,6 +692,7 @@ typedef struct {
     int32_t compass_avg_m[3], compass_avg_a[3];
     volatile int16_t compass_raw[9];
 
+    uint64_t sensor_handle;
     uint8_t sensor_users;
     uint8_t sensor_started;
     int8_t sensor_rc;
@@ -865,10 +875,10 @@ void cfw_head_hook(void *handler, const TIONativeMessage *message);
 /* ancs.c: retargeted from NotificationMessageHandler::handleMessage (build.py) */
 void cfw_ancs_hook(void *self, const TIONativeMessage *m);
 
-/* RNLink per-business callback table (8 slots, copied by the registrar):
+/* RNLink per-business callback table (9 slots, copied by the registrar):
  * 0 data(bus, data, len)  1 conn state  2 multipoint  3 bond  4 device info
  * 5 send done  6 file received  7 data_ex(bus, data, len, flag) */
-typedef struct { void *slot[8]; } cfw_rn_callbacks;
+typedef struct { void *slot[9]; } cfw_rn_callbacks;
 /* The module's table (link.c); its slot 0 identifies our registry entry (ctx.c). */
 extern const cfw_rn_callbacks cfw_rn_cbs;
 

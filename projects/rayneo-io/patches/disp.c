@@ -10,7 +10,7 @@
  * the glasses reports what each pattern looks like.
  *
  * Offsets below are the lv_rayneo_fbdev driver data as lv_rayneo_fbdev_set_file
- * and flush_cb lay it out in Strix OS 1.0.4.12 (nuttx_ap.bin): a NuttX
+ * and flush_cb lay it out in Strix OS 1.0.8.13 (nuttx_ap.bin): a NuttX
  * fb_videoinfo_s at +4, fb_planeinfo_s at +0xc, the mmap at +0x28.
  */
 #include "cfw.h"
@@ -38,26 +38,26 @@
 #define FBD_W          0x100u
 #define FBD_H          0x104u
 #define FBD_DSTRIDE    0x108u
-#define FBD_REFR_PASS  0x238u
+#define FBD_REFR_PASS  0x264u
 /* fb driver ioctls flush_cb issues, in this order */
 #define FBIO_AREA      0xfau   /* {x u16, y u16, w u16, h u16}, y in virtual rows */
-#define FBIO_DEPTH     0x106u  /* 0x8c-byte depth layer group bounds; zeroed = none */
+#define FBIO_DEPTH     0x106u  /* 0x9c-byte depth layer group bounds; zeroed = none */
 #define FBIO_PAN       0x2818u /* FBIOPAN_DISPLAY(fb_planeinfo_s) */
 #define FBIO_COMMIT    0x107u
-#define DEPTH_BOUNDS_LEN 0x8cu
+#define DEPTH_BOUNDS_LEN 0x9cu
 /* rayneo_lcdc per-eye 4-bit buffers: rayneo_lcdc_layer_dual_update_full(left)
  * pairs G4_LEFT with G4_RIGHT, 302-byte rows, 279 rows + 1 trailing row. */
-#define G4_LEFT        0x202802c0u
-#define G4_RIGHT       0x2026b840u
+#define G4_LEFT        FWA_G4_LEFT
+#define G4_RIGHT       FWA_G4_RIGHT
 #define G4_STRIDE      0x12eu
 #define G4_ROWS        280u
 #define G4_SIZE        0x14a50u
 #define G4_PX_BYTES    270u    /* 540 px at 4 bpp */
 #define G4_MARGIN      16u     /* rayneo_lcdc_visible_row_ptr: row + 16 - parallax byte shift */
-#define LCDC_STATE     0x1832d4f8u /* rayneo_lcdc state; +0xb5..+0xb8 col offsets */
-#define LCDC_FRAME_PENDING 0x1832d5bau /* byte the stock sets (stlb) before waiting for frame done */
-#define LCDC_KIND      0xb4u   /* last update kind: 0 full 1 partial 2 dual full 3 dual partial */
-#define LCDC_COMPOSED  0xa2u   /* dual partial takes the pair (NULL) instead of 0x201e1fc0 */
+#define LCDC_STATE     FWA_LCDC_STATE
+#define LCDC_FRAME_PENDING FWA_LCDC_FRAME_PENDING
+#define LCDC_KIND      0xc4u   /* last update kind: 0 full 1 partial 2 dual full 3 dual partial */
+#define LCDC_COMPOSED  0xb2u   /* dual partial takes the pair (NULL) instead of 0x201f1d40 */
 
 static uint8_t *disp_driver(void **disp_out) {
     void *disp = fw_display_default();
@@ -292,7 +292,7 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
 /* DISP [19][mode][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8]
  *      [fbmem u32][fblen u32][stride u16][display u8][bpp u8][xres_v u32][yres_v u32][xoff u32][yoff u32]
  *      [map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][dstride u32][refr_pass u8]
- *      [left_parallax i32][right_parallax i32][depth_mode i32][disp_mode i32][lcdc b5 b6 b7 b8] */
+ *      [left_parallax i32][right_parallax i32][depth_mode i32][disp_mode i32][lcdc c5 c6 c7 c8] */
 void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     void *disp = 0;
     uint8_t *d = disp_driver(&disp);
@@ -359,7 +359,7 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     cfw_put32(p, (uint32_t)fw_fb_depth_mode()); p += 4;
     cfw_put32(p, (uint32_t)fw_fb_disp_mode()); p += 4;
     const uint8_t *lcdc = (const uint8_t *)LCDC_STATE;
-    *p++ = lcdc[0xb5]; *p++ = lcdc[0xb6]; *p++ = lcdc[0xb7]; *p++ = lcdc[0xb8];
+    *p++ = lcdc[0xc5]; *p++ = lcdc[0xc6]; *p++ = lcdc[0xc7]; *p++ = lcdc[0xc8];
     /* page / wake state (revision 6): fb power, page open, own, dirty, pan pending, takeover, screen cb, screen on */
     *p++ = (uint8_t)(fw_fb_get_power() != 0);
     *p++ = ctx->page_open; *p++ = ctx->disp_own; *p++ = ctx->disp_dirty; *p++ = ctx->disp_pan_pending;

@@ -27,14 +27,13 @@
 set -euo pipefail
 
 # ---- pinned config ----------------------------------------------------------
-STOCK_URL="https://github.com/Turbo1123/Turbo-IO/releases/download/stock-strix-1.0.4.12-archive/StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip"  # stock payload archive
-STOCK_ZIP="cache/StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip"
-STOCK_ZIP_SHA256="54eb155b1b9980c0334005c2051720879204b6b5448180ee594eb735b92e905a"
-AP_STOCK_SHA256="53afdf5298815849eafca6f315a70606d2a605aff2e563f79050f797d615a988"
-AP_CFW_SHA256="c2d675595a4f0d047ec3dbb2ddc1c539c80ada97fa2c385c80da4c5eb64dff68"
+STOCK_URL="https://file-tdp-ffalcon-asia-o.api.leiniao.com/res/528dade0/thirdapk_41bae08e06232d2872abb68ba5d10d17.zip"  # stock payload archive
+STOCK_ZIP="cache/Strix-OS-1.0.8.13-original.zip"
+STOCK_ZIP_SHA256="a5ec3bfdae446fdb7bdcdae1c1def7e13c3b76e903258297c02e8510741dccce"
+AP_CFW_SHA256="de488cf5a3941d6174390a0cad11e92138ca73773343b2a2da5b1d572ecbb284"
 PATCH_JSON="patches/cfw_patches.json"
 CFW_AP="build/nuttx_ap.cfw.bin"
-STOCK_OUT_ZIP="build/rayneo-io-stock-1.0.4.12.ota.zip"
+STOCK_OUT_ZIP="build/rayneo-io-stock-1.0.8.13.ota.zip"
 REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")   # pins.json: the module's IDENT name
 CFW_ZIP="build/rayneo-io-glassly-cfw-${REVISION##*/}.ota.zip"
 
@@ -159,4 +158,4 @@ ok "done — OTA packages in build/"
 echo "    CFW:   $CFW_ZIP"
 echo "    stock: $STOCK_OUT_ZIP"
 echo "    pins:  build/pins.json"
-echo "    Flash via the Glassly App or the SDK Mac harness, then run tools/suite; see docs/SAFETY.md."
+echo "    Experimental v21. Hardware validation is pending. See docs/SAFETY.md."

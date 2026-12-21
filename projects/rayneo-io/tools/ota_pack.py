@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic (un)packer for the RayNeo iO Strix OS 1.0.4.12 OTA archive.
-
-The OTA archive is a zip of `OtaFileInfo.json` (a 14-row manifest) plus 14
-payload files. CFW replaces the AP and updates the matching version fields
-in BTH and APC1. All three manifest rows reflect the final payload bytes.
+Deterministic (un)packer for the RayNeo iO Strix OS 1.0.8.13 OTA archive.
 
 "Deterministic" means the same inputs always produce the same output bytes on
 one machine: members are deflated at zlib level 9, timestamps are fixed to the
@@ -22,14 +18,13 @@ Usage:
 
 `verify` checks every member against its manifest Size/Md5 and prints hashes.
 `repack-stock` re-emits the archive deterministically (unchanged content).
-`repack-cfw` replaces the AP and updates the companion images.
+`repack-cfw` replaces the AP and updates its manifest row.
 All three print the output/AP SHA-256 and the AP MD5.
 """
 import sys, os, json, hashlib, zipfile, io, struct
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "patches"))
-from apply_patches import apply_ops
-from firmware_version import CFW_OS, CFW_BUILD, has_version, version_ops
+from firmware_version import has_stock_version
 
 AP_NAME = "nuttx_ap.bin"
 COMPANIONS = ("nuttx_bth.bin", "nuttx_apc1.bin")
@@ -78,7 +73,7 @@ def verify_members(order, members, manifest):
     the first mismatch. OtaFileInfo.json itself has no manifest row."""
     names = [n for n in order if n != MANIFEST]
     rows = {row["Name"] for row in manifest}
-    if set(names) != rows:
+    if order.count(MANIFEST) != 1 or len(names) != len(rows) or len(rows) != len(manifest) or set(names) != rows:
         raise OtaError(f"payload set {sorted(names)} != manifest set {sorted(rows)}")
     for name in names:
         row = manifest_row(manifest, name)
@@ -114,16 +109,20 @@ def repack(in_path, out_path, patched_ap=None):
     verify_members(order, members, manifest)  # refuse to repack a tampered input
 
     if patched_ap is not None:
-        if not has_version(patched_ap, CFW_OS, CFW_BUILD):
+        paths = [row.get("BurnPath", "") for row in manifest if row.get("BurnMode") == 3]
+        if (len(manifest) != 23 or len(paths) != 18 or len(set(paths)) != 18
+                or not all(path.startswith("/mnt/nand_") for path in paths)
+                or "nuttx_ota.bin" not in members or manifest_row(manifest, "nuttx_ota.bin").get("BurnMode") != 1):
+            raise OtaError("expected the 1.0.8.13 OTA layout")
+        if not all(has_stock_version(members.get(name, b"")) for name in (AP_NAME, *COMPANIONS)):
+            raise OtaError("unexpected Strix OS version in source archive")
+        if not has_stock_version(patched_ap):
             raise OtaError("patched AP has the wrong Strix OS version")
         members[AP_NAME] = patched_ap
-        for name in COMPANIONS:
-            members[name] = apply_ops(members[name], version_ops(members[name]))
-        for name in (AP_NAME, *COMPANIONS):
-            row = manifest_row(manifest, name)
-            row["Size"] = len(members[name])
-            row["Md5"] = _md5(members[name])
-    members[MANIFEST] = serialize_manifest(manifest)
+        row = manifest_row(manifest, AP_NAME)
+        row["Size"] = len(patched_ap)
+        row["Md5"] = _md5(patched_ap)
+        members[MANIFEST] = serialize_manifest(manifest)
 
     write_archive(order, members, out_path)
 

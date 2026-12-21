@@ -20,13 +20,21 @@ int cfw_uplink_push(customCfwContext *c, const uint8_t *data, uint8_t len) {
     return 1;
 }
 static uint32_t t_tick(void) { return now; }
-static void t_register(void *cb) { handler = cb; }
-static int t_start(void) { starts++; return start_rc; }
-static int t_stop(void) { stops++; return 0; }
+static int register_rc;
+static const uint64_t token = UINT64_C(0x1234567800000042);
+static int t_register(void *cb, uint64_t *handle) {
+    assert(!handler);
+    if (register_rc) return register_rc;
+    handler = cb;
+    *handle = token;
+    return 0;
+}
+static int t_start(uint64_t handle) { assert(handle == token && handler); starts++; return start_rc; }
+static int t_stop(uint64_t handle) { assert(handle == token && handler); handler = NULL; stops++; return 0; }
 #define fw_tick t_tick
 #define fw_sensor_register_sync_imu_mag t_register
 #define fw_sensor_start_sync_imu_mag t_start
-#define fw_sensor_stop_sync_imu_mag t_stop
+#define fw_sensor_unregister_sync_imu_mag t_stop
 #include "compass.c"
 #include "imu.c"
 
@@ -45,9 +53,14 @@ static int16_t rd(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
 
 int main(void) {
     puts("one stream for every user");
+    register_rc = -28;
+    cfw_sensor_acquire(&ctx, SENSOR_HEAD);
+    assert(!starts && !stops && !ctx.sensor_started && ctx.sensor_rc == -28);
+    register_rc = 0;
     start_rc = -5;
     cfw_sensor_acquire(&ctx, SENSOR_HEAD);
     assert(starts == 1 && !ctx.sensor_started && ctx.sensor_rc == -5 && ctx.sensor_users == SENSOR_HEAD);
+    assert(!handler && stops == 1);
     start_rc = 0;
     cfw_sensor_acquire(&ctx, SENSOR_IMU);
     assert(starts == 2 && ctx.sensor_started && handler == (void *)cfw_sensor_cb);
@@ -55,9 +68,9 @@ int main(void) {
     assert(starts == 2 && ctx.compass_started && ctx.sensor_users == (SENSOR_HEAD | SENSOR_IMU | SENSOR_COMPASS));
     cfw_compass_control(&ctx, 0);
     cfw_sensor_release(&ctx, SENSOR_IMU);
-    assert(stops == 0 && ctx.sensor_users == SENSOR_HEAD);
+    assert(stops == 1 && ctx.sensor_users == SENSOR_HEAD);
     cfw_sensor_release(&ctx, SENSOR_HEAD);
-    assert(stops == 1 && !ctx.sensor_started && !ctx.sensor_users);
+    assert(stops == 2 && !handler && !ctx.sensor_started && !ctx.sensor_users);
     feed(0, 9.8, 0);
     assert(!ctx.head_avg_valid);
 

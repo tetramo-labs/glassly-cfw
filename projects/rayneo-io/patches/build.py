@@ -8,16 +8,6 @@ relocations, and splice it into the stock `nuttx_ap.bin`.
 This is the clang half of the build. It is imported by gen_patches.py, which
 turns its output into the committed, compiler-free patches/cfw_patches.json.
 
-Honesty contract
-----------------
-Every firmware address the patch code calls is resolved BY NAME from the AP's
-own symbol table (patches/symbols.json: pairs of (name_ptr, address) stored at a
-tableOffset in the image) and then verified byte-for-byte against the stock
-image: the (name_ptr, address) pair must be present at tableOffset, and the name
-string must be present at the address name_ptr maps to. A mismatch fails the
-build. The resolved addresses are emitted into generated/fw_syms.h, which the C
-includes; the C never hardcodes a firmware address.
-
 Linking model
 -------------
 The module is appended after the stock image, 32-byte aligned, and absolutely
@@ -32,8 +22,6 @@ through absolute function-pointer constants, never linked.
 """
 import os, sys, json, struct, subprocess, hashlib
 
-from firmware_version import version_ops
-
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN_DIR = os.path.join(HERE, "generated")
 OBJ_DIR = os.path.join(os.path.dirname(HERE), "obj")
@@ -42,185 +30,146 @@ BASE = 0x10190000
 CAPACITY = 0x9F0000
 SIZE_LIMIT = 9_600_000            # decimal 9.6 MB user ceiling
 FOOTER = bytes.fromhex("1d3457be00001930")
-AP_SHA = "53afdf5298815849eafca6f315a70606d2a605aff2e563f79050f797d615a988"
+AP_SHA = "3715502086e5f3289497989ae5242dca63d0195ca6438b86054415a30a303ea2"
 
-# ---- firmware API: (alias, symbol name, expected address or None) -----------
-# alias -> generated macro FWA_<alias>. `expected` disambiguates names that occur
-# more than once in the table (e.g. two zlib copies); the chosen zlib cluster is
-# 0x10835xxx (inflateInit2_ / inflate / inflateEnd sit together there).
-FW_SYMBOLS = [
-    ("launcher_handle_head", "rayneo::service::launcher::LauncherThreadMsgHandler::handleHeadUpDownEvent", 0x106EB4DD),
-    ("monitor_manager_sysstate", "rayneo::service::launcher::MonitorManager::getSysStateMonitor", 0x106E8471),
-    ("sysstate_apply_wakeup", "rayneo::service::launcher::SysStateMonitor::applyWakeupConfig", 0x106DCC2D),
-    ("sysstate_headup_screen_on", "rayneo::service::launcher::SysStateMonitor::headupScreenOn", 0x106DC531),
-    ("focus_mode_instance", "rayneo::service::launcher::FocusModeManager::getInstance", 0x106E6AD1),
-    ("focus_mode_enabled", "rayneo::service::launcher::FocusModeManager::isFocusModeEnabled", 0x106E6B11),
-    ("neck_debug_head_up", "neck_monitor_rpmsg_debug_head_up", 0x106B0979),
-    ("neck_debug_head_down", "neck_monitor_rpmsg_debug_head_down", 0x106B09C5),
-    ("preference_read", "preference_read", 0x107D6C91),
-    ("preference_write", "preference_write", 0x107D6C21),
-    ("memalign", "memalign", None),
-    ("free", "free", None),
-    ("rnlink_if_send_payload", "rnlink_if_send_payload", None),
-    ("rnlink_if_register_callback", "rnlink_if_register_callback", None),
-    ("message_processor_send", "message_processor_send", None),
-    ("message_processor_register_c_handler", "message_processor_register_c_handler", None),
-    ("os_get_tick_count", "os_get_tick_count", None),
-    ("lv_timer_create", "lv_timer_create", None),
-    ("lv_timer_delete", "lv_timer_delete", None),
-    ("lv_display_get_default", "lv_display_get_default", None),
-    ("lv_display_get_screen_active", "lv_display_get_screen_active", None),
-    ("lv_obj_create_ex", "lv_obj_create_ex", None),
-    ("lv_obj_delete", "lv_obj_delete", None),
-    ("lv_obj_set_size", "lv_obj_set_size", None),
-    ("lv_obj_set_pos", "lv_obj_set_pos", None),
-    ("lv_obj_add_flag", "lv_obj_add_flag", None),
-    ("lv_obj_remove_flag", "lv_obj_remove_flag", None),
-    ("lv_obj_remove_style_all", "lv_obj_remove_style_all", None),
-    ("lv_obj_set_scrollbar_mode", "lv_obj_set_scrollbar_mode", None),
-    ("lv_obj_invalidate", "lv_obj_invalidate", None),
-    ("lv_obj_align", "lv_obj_align", None),
-    ("lv_obj_set_style_bg_color", "lv_obj_set_style_bg_color", None),
-    ("lv_obj_set_style_bg_opa", "lv_obj_set_style_bg_opa", None),
-    ("lv_canvas_create", "lv_canvas_create", None),
-    ("lv_canvas_set_buffer", "lv_canvas_set_buffer", None),
-    ("lv_draw_buf_width_to_stride", "lv_draw_buf_width_to_stride", None),
-    ("lv_label_create", "lv_label_create", None),
-    ("lv_label_set_text", "lv_label_set_text", None),
-    ("lv_obj_set_style_text_color", "lv_obj_set_style_text_color", None),
-    ("lv_obj_add_event_cb", "lv_obj_add_event_cb", None),
-    ("lv_event_get_code", "lv_event_get_code", None),
-    ("lv_event_get_key", "lv_event_get_key", None),
-    ("lv_event_get_user_data", "lv_event_get_user_data", None),
-    ("inflateInit2_", "inflateInit2_", 0x10835AD1),
-    ("inflate", "inflate", 0x10835B6D),
-    ("inflateEnd", "inflateEnd", 0x10836B4D),
-    ("launcher_is_business_idle", "rayneo::service::launcher::LauncherAPI::isBussinessIdle", None),
-    ("monitor_manager_instance", "rayneo::service::launcher::MonitorManager::getInstance", None),
-    ("monitor_manager_input", "rayneo::service::launcher::MonitorManager::getInputEventMonitor", None),
-    ("monitor_manager_link", "rayneo::service::launcher::MonitorManager::getLinkMonitor", 0x106E8469),
-    ("applist_show", "rayneo::app::launcher::AppListView::show", 0x1079A785),
-    ("board_show", "rayneo::app::launcher::BoardView::show", 0x1083BAC5),
-    ("input_register_wheel", "rayneo::service::launcher::InputEventMonitor::registerRawWheelListener", None),
-    ("input_unregister_wheel", "rayneo::service::launcher::InputEventMonitor::unregisterRawWheelListener", None),
-    ("btn_register", "rayneo_register_btn_event_interceptor", None),
-    ("display_reg_screen_cb", "rayneo_dispay_register_screen_state_callback", None),   # sic
-    ("screen_power_force_off", "screen_power_force_off", None),   # ignores wakelocks (the phone link holds one)
-    ("sensor_register_sync_imu_mag", "sensor_rpmsg_register_sync_imu_mag_data_handler", None),
-    ("sensor_start_sync_imu_mag", "sensor_rpmsg_start_report_sync_imu_mag", None),
-    ("sensor_stop_sync_imu_mag", "sensor_rpmsg_stop_report_sync_imu_mag", None),
-    ("display_is_screen_on", "rayneo_display_is_screen_on", None),
-    ("i18n_get_text", "rayneo::manager::I18nManager::GetText", 0x107D9FF1),   # (this, key) overload
-    ("i18n_text_for_language", "rayneo::manager::I18nManager::GetTextForLanguage", None),
-    ("ancs_notification_handler",
-     "rayneo::service::notification::NotificationMessageHandler::handleAncsNotificationReceived", 0x107029D1),
-    ("rnlink_paired_status", "real_get_rnlink_paired_status", None),
-    ("display_report_activity", "lv_rayneo_display_report_activity", None),
-    # revision 5 display probe (disp.c): the fbdev driver data, the fb device
-    # ioctls flush_cb issues (libc ioctl, not the fb driver's own `ioctl` op at
-    # 0x107566fd), the LCDC dual update and the parallax/depth getters.
-    ("lv_display_get_driver_data", "lv_display_get_driver_data", None),
-    ("ioctl", "ioctl", 0x108630EB),
-    ("lcdc_dual_update_full", "rayneo_lcdc_layer_dual_update_full", None),
-    ("lcdc_cache_sync", "bes_lcdc_cache_sync", None),
-    ("lcdc_layer_update", "rayneo_lcdc_layer_update", None),
-    ("lcdc_trywaitforirq_timeout", "rayneo_lcdc_trywaitforirq_timeout", None),
-    ("lcdc_update_self", "rayneo_lcdc_update_self", None),
-    ("fb_get_power", "rayneo_fb_get_power", None),
-    ("fb_power_done", "rayneo_fb_power_done", None),
-    ("fb_left_parallax", "rayneo_fb_get_left_parallax", None),
-    ("fb_right_parallax", "rayneo_fb_get_right_parallax", None),
-    ("fb_depth_mode", "rayneo_fb_get_depth_mode", None),
-    ("fb_disp_mode", "rayneo_fb_get_disp_mode", None),
-    ("fb_pan_yoffset", "rayneo_fb_get_pan_yoffset", None),
-    ("lcdc_clear_display", "rayneo_lcdc_clear_display", None),
-    ("lcdc_update_depth_col_offset", "rayneo_lcdc_update_depth_col_offset", None),
-    ("logger_log", "logger_log", None),
-    # heap report in DIAG (ident.c): the libc wrapper that passes the user heap global
-    # to mm_mallinfo (0x105D92AD, the kernel entry that needs the heap pointer)
-    ("mallinfo", "mallinfo", 0x108C501D),
-]
-
-# ---- hook site (byte-verified against the stock image) ----------------------
-# LinkMonitor::registerLinkCallback is hooked where it fills the launcher's
-# RNLink callback table, so the module can register its own table for business
-# 0xF0 through the same rnlink_if_register_callback (the interface vtable slot
-# +8 at 0x182d33f4 is that very function).
-SHIM_SITE = 0x106D9D1A           # 10-byte inline sequence -> bl cfw_register_shim
-SHIM_STOCK = bytes.fromhex("00241f48204b84610360")
-# Pointer constants the shim relies on; verified so a rebase that moves them fails.
-# Launcher UI-thread head event dispatch, preserving the stock handler.
-HEAD_SITE = 0x106EBCAE
-HEAD_STOCK_TARGET = 0x106EB4DD
-# Launcher home (revision 14): the one `bl AppListView::show` inside
-# ViewManager::onEnterState (after ensureAppListView) -> bl cfw_applist_show
-# (launcher.c), which keeps the app list hidden while a phone is linked.
-APPLIST_SITE = 0x107A1B76
-APPLIST_STOCK_TARGET = 0x1079A785
-# ...and the one `bl BoardView::show` in the same function -> bl cfw_board_show.
-BOARD_SITE = 0x107A1AB4
-BOARD_STOCK_TARGET = 0x1083BAC5
-# ANCS relay: the one `bl handleAncsNotificationReceived` inside
-# NotificationMessageHandler::handleMessage -> bl cfw_ancs_hook (ancs.c).
-ANCS_SITE = 0x10702E7E
-ANCS_STOCK_TARGET = 0x107029D1
-# Display present: the two `bl rayneo_lcdc_layer_update` inside rayneo_pandisp_exec
-# (the display thread's refresh step) -> bl cfw_lcdc_hook (disp.c), which owns the
-# present while the module holds a frame and forwards to the stock otherwise.
-LCDC_SITES = [0x10755DB2, 0x10755E68]
-LCDC_STOCK_TARGET = 0x10754035
-# Connect screen (hint.c): inside DisconnectView::ensureHintLabel, the
-# `bl I18nManager::GetText` that fetches the hint text and the
-# `bl I18nManager::RegisterLabel` that would let a language change rewrite it.
-I18N_GET_TEXT = 0x107D9FF1
-I18N_REGISTER_LABEL = 0x107DA601
+FUNCTION_CALLS = {
+    "launcher_handle_head": (0x10592499, 0x10592D6E),
+    "monitor_manager_sysstate": (0x105918B1, 0x105761F0),
+    "sysstate_apply_wakeup": (0x1058045D, 0x105804E4),
+    "sysstate_headup_screen_on": (0x1057FA25, 0x10580E7C),
+    "focus_mode_instance": (0x1058FD59, 0x10554E02),
+    "focus_mode_enabled": (0x1058FD99, 0x10554E06),
+    "neck_debug_head_up": (0x1062B405, 0x105257A0),
+    "neck_debug_head_down": (0x1062B451, 0x10525718),
+    "preference_read": (0x106F5579, 0x10794AAA),
+    "preference_write": (0x106F5509, 0x1079580C),
+    "memalign": (0x104B17C9, 0x1060D6F0),
+    "free": (0x104B0361, 0x10453576),
+    "message_processor_send": (0x106F1F8D, 0x10559F88),
+    "message_processor_register_c_handler": (0x106F1DA1, 0x105DEB86),
+    "os_get_tick_count": (0x106F48FD, 0x1059CCAC),
+    "lv_timer_create": (0x104D3B31, 0x104CE5F8),
+    "lv_timer_delete": (0x104D3C09, 0x104D3DBE),
+    "lv_display_get_default": (0x105405AD, 0x104D70E4),
+    "lv_display_get_screen_active": (0x10540A21, 0x1053A35A),
+    "lv_obj_create_ex": (0x10538421, 0x104E224C),
+    "lv_obj_delete": (0x1053E88D, 0x104DEF1A),
+    "lv_obj_set_size": (0x10539ECF, 0x104DC1B0),
+    "lv_obj_set_pos": (0x10539E51, 0x10539FC6),
+    "lv_obj_add_flag": (0x10538943, 0x104D94AC),
+    "lv_obj_remove_flag": (0x1053847D, 0x104D94B6),
+    "lv_obj_remove_style_all": (0x1053D365, 0x105388FC),
+    "lv_obj_set_scrollbar_mode": (0x1053B3B7, 0x104E8772),
+    "lv_obj_invalidate": (0x1053A493, 0x104D96B8),
+    "lv_obj_align": (0x10539FB1, 0x104DFB32),
+    "lv_obj_set_style_bg_color": (0x1053DD07, 0x105410D8),
+    "lv_obj_set_style_bg_opa": (0x1053DD27, 0x10592624),
+    "lv_canvas_create": (0x107CCC89, 0x1060D358),
+    "lv_canvas_set_buffer": (0x107CCCA5, 0x1060D36A),
+    "lv_draw_buf_width_to_stride": (0x104C6361, 0x104C618C),
+    "lv_label_create": (0x104E0DC9, 0x104DC17A),
+    "lv_label_set_text": (0x104E0DE5, 0x104E101C),
+    "lv_obj_set_style_text_color": (0x1053E129, 0x105926AC),
+    "lv_obj_add_event_cb": (0x1053964D, 0x104DBED4),
+    "lv_event_get_code": (0x104D0C99, 0x10459188),
+    "lv_event_get_key": (0x105399A9, 0x104D9CC8),
+    "lv_event_get_user_data": (0x104D0CAD, 0x104DC316),
+    "inflateInit2_": (0x108370C5, 0x10836C72),
+    "inflate": (0x10837161, 0x1083684E),
+    "inflateEnd": (0x10838141, 0x10836906),
+    "launcher_is_business_idle": (0x10576631, 0x108136F6),
+    "monitor_manager_instance": (0x10590EB5, 0x1056FBC4),
+    "monitor_manager_input": (0x105918A1, 0x1056FBC8),
+    "monitor_manager_link": (0x105918A9, 0x10576240),
+    "applist_show": (0x106AD63B, 0x106AAF48),
+    "board_show": (0x106B2159, 0x106AAE82),
+    "input_register_wheel": (0x10578C09, 0x106B94D2),
+    "input_unregister_wheel": (0x10578CD1, 0x106B950A),
+    "btn_register": (0x10844785, 0x1084292E),
+    "display_reg_screen_cb": (0x108423ED, 0x1060FD64),
+    "screen_power_force_off": (0x108438C1, 0x108421C2),
+    "sensor_register_sync_imu_mag": (0x10630B17, 0x1069CEEA),
+    "sensor_start_sync_imu_mag": (0x10630B35, 0x1069CEF2),
+    "sensor_unregister_sync_imu_mag": (0x10630B27, 0x1069CEE2),
+    "display_is_screen_on": (0x108421DB, 0x1060FC9E),
+    "i18n_get_text": (0x106FB709, 0x1055D812),
+    "i18n_text_for_language": (0x106FB9A9, 0x106B78EA),
+    "ancs_notification_handler": (0x10807289, 0x10807AF4),
+    "display_report_activity": (0x1060FD55, 0x106174C0),
+    "lv_display_get_driver_data": (0x105417D5, 0x106112C4),
+    "ioctl": (0x1093192B, 0x104A7C1A),
+    "lcdc_dual_update_full": (0x1061EB7D, 0x1061F9BE),
+    "lcdc_cache_sync": (0x1045551D, 0x1061DC92),
+    "lcdc_layer_update": (0x1061EE19, 0x10620F76),
+    "lcdc_trywaitforirq_timeout": (0x1061E5C9, 0x10617AEC),
+    "lcdc_update_self": (0x1061F945, 0x108493A4),
+    "fb_get_power": (0x10621D7D, 0x1061EE3A),
+    "fb_power_done": (0x10620CF5, 0x1062120E),
+    "fb_left_parallax": (0x1062162D, 0x10529938),
+    "fb_right_parallax": (0x1062163D, 0x10529944),
+    "fb_depth_mode": (0x1062160D, 0x1061F060),
+    "fb_disp_mode": (0x10621249, 0x1061EED0),
+    "fb_pan_yoffset": (0x106216C9, 0x1061EFE8),
+    "lcdc_clear_display": (0x1061ED79, 0x1061F030),
+    "lcdc_update_depth_col_offset": (0x1061E405, 0x1061ED26),
+    "logger_log": (0x105374C5, 0x1054D206),
+    "mallinfo": (0x1098F695, 0x1097F81E),
+}
+FUNCTION_POINTERS = {
+    "rnlink_if_register_callback": (0x1068DE8D, 0x103B5AF4),
+    "rnlink_if_send_payload": (0x1068E901, 0x103B5AFC),
+    "rnlink_paired_status": (0x10625051, 0x1041C494),
+}
+DATA_LITERALS = {
+    "BTN_LIST_HEAD": (0x19D8B18C, 0x10844778),
+    "NECK_MANAGER_FLAGS": (0x19711210, 0x1062BB6C),
+    "NECK_HEAD_UP_HANDLER": (0x197111A8, 0x1062A8C0),
+    "NECK_HEAD_DOWN_HANDLER": (0x197111A4, 0x1062A908),
+    "NECK_THRESHOLD": (0x197111B0, 0x1062A9F4),
+    "NECK_THRESHOLD_PENDING": (0x197111B4, 0x1062A9F0),
+    "NECK_BOUND": (0x197111B5, 0x1062A9E8),
+    "SM_STATE": (0x1970E2C2, 0x10624AD0),
+    "G4_LEFT": (0x20290040, 0x1061ECA4),
+    "G4_RIGHT": (0x2027B5C0, 0x1061ECA8),
+    "LCDC_STATE": (0x1824A7E0, 0x1061F0EC),
+    "LCDC_FRAME_PENDING": (0x1824A8B2, 0x1061F0F0),
+    "launcher_table": (0x195E51B0, 0x1057CD7C),
+    "launcher_callback": (0x1057C4DD, 0x1057CD80),
+    "rnlink_registry": (0x1978E418, 0x1068DF3C),
+}
+SHIM_SITE = 0x1057CCEA
+SHIM_STOCK = bytes.fromhex("00242348244b84610360")
+HEAD_SITE = 0x10592D6E
+HEAD_STOCK_TARGET = 0x10592499
+APPLIST_SITE = 0x106AAF48
+APPLIST_STOCK_TARGET = 0x106AD63B
+BOARD_SITE = 0x106AAE82
+BOARD_STOCK_TARGET = 0x106B2159
+ANCS_SITE = 0x10807AF4
+ANCS_STOCK_TARGET = 0x10807289
+LCDC_SITES = [0x10620F76, 0x1062102C]
+LCDC_STOCK_TARGET = 0x1061EE19
+I18N_GET_TEXT = 0x106FB709
+I18N_REGISTER_LABEL = 0x106FBCDD
 HINT_SITES = [
-    (0x10794C2A, I18N_GET_TEXT, "cfw_disconnect_hint", "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"),
-    (0x10794C7E, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"),
+    (0x1069ED62, I18N_GET_TEXT, "cfw_disconnect_hint", "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"),
+    (0x1069EDB6, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"),
     # SetupView::init: the pairing screen's four labels (hint1, hint2, hint3, disconnect)
-    (0x10841EE6, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"),
-    (0x10841F42, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
-    (0x10841FE4, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"),
-    (0x1084203C, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
-    (0x10842050, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"),
-    (0x108420A8, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
-    (0x1084216A, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"),
-    (0x108421C4, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
+    (0x106BB5EE, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"),
+    (0x106BB64A, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
+    (0x106BB6EC, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"),
+    (0x106BB744, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
+    (0x106BB758, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"),
+    (0x106BB7B0, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
+    (0x106BB872, I18N_GET_TEXT, "cfw_disconnect_hint", "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"),
+    (0x106BB8CC, I18N_REGISTER_LABEL, "cfw_hint_unregistered", "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"),
     # BondView: the pairing screen's title shows the Bluetooth name; both label updates become ours
-    (0x1083F87C, 0x10600D01, "cfw_bond_name_label", "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"),
-    (0x1083F83C, 0x10600D01, "cfw_bond_name_label", "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"),
+    (0x106B784C, 0x104E0DE5, "cfw_bond_name_label", "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"),
+    (0x106B7804, 0x104E0DE5, "cfw_bond_name_label", "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"),
     # BondView::getLocalizedText: no carousel language, English Glassly texts
-    (0x1083F904, 0x1083F8BD, "cfw_bond_language", "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"),
-    (0x1083F910, I18N_GET_TEXT, "cfw_bond_text", "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"),
+    (0x106B78D4, 0x106B788D, "cfw_bond_language", "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"),
+    (0x106B78E0, I18N_GET_TEXT, "cfw_bond_text", "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"),
 ]
-# Mic (revision 10): StateMonitorAdapter::isRemoteAudioStreamAllowed is a stock
-# stub that returns 0, so the phone's AUDIO_STREAM_CONTROL (business 13 type 58
-# {"rc":1}) is always "rejected by current conflict" and the glasses mic only
-# streams inside a voice-assistant session. Flip the stub to return 1: the
-# remote stream (type 59 Opus frames, no assistant UI) then opens whenever no
-# session, call, SCO link or recording holds the recorder. The site is resolved
-# by name and its whole 8-byte body is asserted before the 2-byte change.
-MIC_ALLOW_SYMBOL = "rayneo::service::assistant::StateMonitorAdapter::isRemoteAudioStreamAllowed"
-MIC_ALLOW_STOCK = bytes.fromhex("80b5" "0020" "00af" "80bd")   # push {r7,lr}; movs r0,#0; add r7,sp,#0; pop {r7,pc}
-MIC_ALLOW_NEW = bytes.fromhex("0120")                           # movs r0,#1
-SHIM_ASSERTS = [
-    (0x1075D03C, 0x1980FCD8),    # rayneo_intercept_btn_event's literal: the button interceptor list head (cfw.h BTN_LIST_HEAD)
-    (0x106D9D9C, 0x19750D2C),    # &launcher business-15 callback table
-    (0x106D9DA0, 0x106D97F1),    # its stock slot-0 data callback (preserved at [0])
-    (0x106B10E4, 0x1973B3A8),
-    (0x106AFE34, 0x1973B340),
-    (0x106AFE7C, 0x1973B33C),
-    (0x106AFF5C, 0x1973B34D),
-    (0x106AFF64, 0x1973B34C),
-    (0x106AFF68, 0x1973B348),
-    (0x1077F62C, 0x199264FA),
-]
-# RNLink callback registry (24 entries x 0x2c): the literal loaded by both
-# rnlink_if_register_callback (0x107763dc: ldr r3,[pc,#0x80]) and
-# rnlink_if_on_data_recv (0x10776384: ldr r4,[pc,#0x50]). The module keeps its
-# heap-context pointer in the `sub` word (+0x20) of its own entry (ctx.c).
-RN_REGISTRY = 0x1987C780
-RN_REGISTRY_LITERALS = [0x10776460, 0x107763D8]
 
 
 class BuildError(Exception):
@@ -231,71 +180,35 @@ def _sha256(b):
     return hashlib.sha256(b).hexdigest()
 
 
-# ========================= symbol resolution / verify =========================
-def load_symbols():
-    s = json.load(open(os.path.join(HERE, "symbols.json")))
-    by_name = {}
-    for e in s["entries"]:
-        by_name.setdefault(e["name"], []).append(e)
-    return s, by_name
-
-
-def _locate(segments, addr):
-    """Map a runtime address to a file offset in nuttx_ap.bin."""
-    for low, high, at in segments:
-        if low <= addr < high:
-            return at + addr - low
-    if BASE <= addr < BASE + SIZE_LIMIT + 0x100000:
-        return addr - BASE
-    return None
-
-
-def resolve_symbol(ap, segments, by_name, name, expected):
-    matches = [e for e in by_name.get(name, []) if expected is None or e["address"] == expected]
-    addrs = {e["address"] for e in matches}
-    if len(addrs) != 1:
-        raise BuildError(f"symbol {name!r}: expected exactly one address, got {sorted(hex(a) for a in addrs)}")
-    addr = next(iter(addrs))
-    if not (addr & 1):
-        raise BuildError(f"symbol {name!r} @ {addr:#x} is not a Thumb function (bit0 clear)")
-    for e in matches:
-        off = e["tableOffset"]
-        p, a = struct.unpack_from("<II", ap, off)
-        if a != e["address"]:
-            raise BuildError(f"symbol {name!r}: table address {a:#x} != {e['address']:#x} at offset {off}")
-        nat = _locate(segments, p)
-        if nat is None or ap[nat:nat + len(name) + 1] != name.encode() + b"\0":
-            raise BuildError(f"symbol {name!r}: name string absent at name_ptr {p:#x} (file {nat})")
-    return addr
-
-
 def resolve_all(ap):
-    s, by_name = load_symbols()
-    segments = s["segments"]
     resolved = []
-    for alias, name, expected in FW_SYMBOLS:
-        addr = resolve_symbol(ap, segments, by_name, name, expected)
-        resolved.append({"alias": alias, "name": name, "address": addr})
+    for alias, (address, site) in FUNCTION_CALLS.items():
+        if not address & 1 or ap[site - BASE:site - BASE + 4] != _branch_bytes(site, address, True):
+            raise BuildError(f"{alias}: unexpected Thumb call at {site:#x}")
+        resolved.append({"alias": alias, "address": address})
+    for alias, (address, site) in {**FUNCTION_POINTERS, **DATA_LITERALS}.items():
+        if struct.unpack_from("<I", ap, site - BASE)[0] != address:
+            raise BuildError(f"{alias}: unexpected pointer at {site:#x}")
+        if alias in FUNCTION_POINTERS:
+            if not address & 1:
+                raise BuildError(f"{alias}: expected a Thumb function")
+            resolved.append({"alias": alias, "address": address})
+    if struct.unpack_from("<I", ap, 0x1068DE88 - BASE)[0] != DATA_LITERALS["rnlink_registry"][0]:
+        raise BuildError("RNLink acquire and registration use different registries")
     return resolved
 
 
 def write_fw_header(resolved):
     os.makedirs(GEN_DIR, exist_ok=True)
-    lines = [
-        "/* GENERATED by patches/build.py — do not edit.",
-        " * RayNeo iO Strix OS 1.0.4.12 AP firmware addresses, resolved by name from",
-        " * the AP symbol table and verified byte-for-byte against the stock image.",
-        " */",
-        "#pragma once",
-    ]
+    lines = ["#pragma once"]
     for r in resolved:
         lines.append(f"#define FWA_{r['alias']} 0x{r['address']:08x}u")
-    lines.append("/* data: RNLink callback registry (24 x 0x2c), literal-verified in build_ap */")
-    lines.append(f"#define FWA_rnlink_registry 0x{RN_REGISTRY:08x}u")
-    open(os.path.join(GEN_DIR, "fw_syms.h"), "w").write("\n".join(lines) + "\n")
+    for alias, (address, _) in DATA_LITERALS.items():
+        lines.append(f"#define FWA_{alias} 0x{address:08x}")
+    with open(os.path.join(GEN_DIR, "fw_syms.h"), "w") as f:
+        f.write("\n".join(lines) + "\n")
 
 
-# ============================== ELF32 LE parser ==============================
 R_ARM_ABS32 = 2
 R_ARM_THM_CALL = 10
 R_ARM_THM_JUMP24 = 30
@@ -507,7 +420,7 @@ def build_ap(ap, src=None):
     reproduces it from the stock image. `ap` is the stock nuttx_ap.bin bytes."""
     if _sha256(ap) != AP_SHA:
         raise BuildError("stock nuttx_ap.bin sha256 mismatch")
-    if len(ap) != 9466560 or ap[-8:] != FOOTER:
+    if len(ap) != 9381736 or ap[-8:] != FOOTER:
         raise BuildError("stock AP length/footer unexpected")
     if src is None:
         src = os.path.join(HERE, "patches_main.c")
@@ -516,7 +429,7 @@ def build_ap(ap, src=None):
     write_fw_header(resolved)
 
     footer_at = len(ap) - 8
-    module_at = (footer_at + 31) & ~31
+    module_at = (len(ap) + 31) & ~31
     module_va = BASE + module_at
 
     blob, funcs = compile_blob(src, module_va)
@@ -530,19 +443,9 @@ def build_ap(ap, src=None):
     def off(va):
         return va - BASE
 
-    # 1. The RNLink registry address the C relies on (FWA_rnlink_registry).
-    for va in RN_REGISTRY_LITERALS:
-        got = struct.unpack_from("<I", ap, off(va))[0]
-        if got != RN_REGISTRY:
-            raise BuildError(f"RNLink registry literal at {va:#x} is {got:#x}, expected {RN_REGISTRY:#x}")
-
     # 2. Launcher registration shim: inline sequence -> bl cfw_register_shim.
     if ap[off(SHIM_SITE):off(SHIM_SITE) + len(SHIM_STOCK)] != SHIM_STOCK:
         raise BuildError("registration shim stock bytes mismatch")
-    for va, want in SHIM_ASSERTS:
-        got = struct.unpack_from("<I", ap, off(va))[0]
-        if got != want:
-            raise BuildError(f"shim pointer constant at {va:#x} is {got:#x}, expected {want:#x}")
     shim_va = (module_va + funcs["cfw_register_shim"]) | 1
     shim_new = _branch_bytes(SHIM_SITE, shim_va, link=True) + bytes.fromhex("00bf") * 3
     # The RNLink callback table must hold the Thumb address of cfw_rx_data; an
@@ -602,28 +505,15 @@ def build_ap(ap, src=None):
         ops.append({"offset": off(site), "old": stock.hex(), "new": new.hex(), "desc": desc})
         lcdc_hooks.append({"site": hex(site), "len": 4, "old": stock.hex(), "new": new.hex(), "purpose": desc})
 
-    # 2e. Mic: open the remote audio stream gate (a stock `return 0` stub).
-    syms, by_name = load_symbols()
-    mic_fn = resolve_symbol(ap, syms["segments"], by_name, MIC_ALLOW_SYMBOL, None) & ~1
-    if ap[off(mic_fn):off(mic_fn) + len(MIC_ALLOW_STOCK)] != MIC_ALLOW_STOCK:
-        raise BuildError("isRemoteAudioStreamAllowed is not the expected `return 0` stub")
-    mic_site = mic_fn + 2
-    ops.append({"offset": off(mic_site), "old": MIC_ALLOW_STOCK[2:4].hex(), "new": MIC_ALLOW_NEW.hex(),
-                "desc": "StateMonitorAdapter::isRemoteAudioStreamAllowed: movs r0,#0 -> movs r0,#1 (remote mic stream allowed)"})
-    lcdc_hooks.append({"site": hex(mic_site), "len": 2, "old": MIC_ALLOW_STOCK[2:4].hex(), "new": MIC_ALLOW_NEW.hex(),
-                       "purpose": "isRemoteAudioStreamAllowed returns 1: business 13 type 58 {\"rc\":1} opens the Opus remote audio stream (type 59)"})
-
-    ops.extend(version_ops(ap))
-
     # 3. Relocate the build-info footer and append the module 32-byte aligned.
-    pad = module_at - footer_at           # old footer bytes become zero padding
-    ops.append({"offset": footer_at, "old": FOOTER.hex(), "new": ("00" * pad),
+    pad = module_at - len(ap)
+    ops.append({"offset": footer_at, "old": FOOTER.hex(), "new": ("00" * len(FOOTER)),
                 "desc": "zero the old build-info footer slot before the appended module"})
-    tail = bytearray(blob)
+    tail = bytearray(pad) + blob
     while len(tail) % 4:
         tail.append(0)
     tail += FOOTER
-    ops.append({"offset": module_at, "old": "", "new": bytes(tail).hex(),
+    ops.append({"offset": len(ap), "old": "", "new": bytes(tail).hex(),
                 "desc": f"append CFW module ({len(blob)} B) 32-aligned at {module_va:#x} + relocated footer"})
 
     # --- materialize the patched image and sanity-check it ---

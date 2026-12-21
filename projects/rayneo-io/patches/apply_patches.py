@@ -14,7 +14,7 @@ Usage:
   apply_patches.py <base_ap> <out_ap>   # apply to an explicit stock AP
 
 By default the stock AP is extracted from the cached OTA archive
-(cache/StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip). The patch JSON schema:
+(cache/Strix-OS-1.0.8.13-original.zip). The patch JSON schema:
 
   {"base": "nuttx_ap.bin", "base_sha256": "...", "output_sha256": "...",
    "patches": [{"offset": int, "old": "hex", "new": "hex", "desc": "..."}, ...]}
@@ -28,7 +28,7 @@ import sys, os, json, hashlib, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 PATCH_JSON = os.path.join(HERE, "cfw_patches.json")
-CACHE_ZIP = os.path.join(REPO, "cache", "StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip")
+CACHE_ZIP = os.path.join(REPO, "cache", "Strix-OS-1.0.8.13-original.zip")
 AP_MEMBER = "nuttx_ap.bin"
 
 

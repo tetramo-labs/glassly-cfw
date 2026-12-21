@@ -8,7 +8,7 @@
  * listener unregistered) and the screen stays black until the Glassly page
  * takes it. Unlinked they show as stock, so the disconnected, setup and pairing
  * views (other states, other views) are untouched.
- * Verified by disassembly of Strix OS 1.0.4.12; byte-checked by build.py. */
+ * Verified by disassembly of Strix OS 1.0.8.13; byte-checked by build.py. */
 #include "cfw.h"
 
 int cfw_link_up(void) {

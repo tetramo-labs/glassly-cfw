@@ -1,21 +1,27 @@
 # Glassly CFW for RayNeo iO
 
 Custom firmware ("Glassly CFW") for the **RayNeo iO** smart glasses
-(Bestechnic BES2800, NuttX-based Strix OS 1.0.4.12). It patches the stock
+(Bestechnic BES2800, NuttX-based Strix OS 1.0.8.13). It patches the stock
 application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE business
 `0xF0` that drives a 540×220 on-glass page from the phone (the Glassly App) and
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Revision: `GLASSLYCFW-IO/20`**. On 2026-12-20 an iPhone installed v20
+**Experimental build `GLASSLYCFW-IO/21`** uses the stock 1.0.8.13 layout.
+It passed the offline OTA layout check that rejected v20. Installation,
+boot and rollback remain unverified. The Glassly App 0.5.3 development branch offers v21.
+See the [v21 port and validation notes](docs/V21.md).
+
+On 2026-12-20 an iPhone installed v20
 over stock Strix OS 1.0.7.22. The glasses rebooted, reconnected and answered
 IDENT and DIAG. See the [v20 hardware notes](docs/V20.md).
 
-Revision 20 updates the version fields in the AP, BTH and APC1 images.
+Revision 20 updated the version fields in the AP, BTH and APC1 images.
 The phone offered Strix OS `2.0.0.0`. After reboot the glasses reported
 `2.0.0.12` and identified as `GLASSLYCFW-IO/20`. The firmware base and
-stock restore package remain 1.0.4.12. Upgrading from 1.0.8.13 and restoring
-stock after v20 are still unverified. The cause of OTA error 5 remains open.
+stock restore package for v20 use 1.0.4.12. The stock 1.0.8.13 OTA handler rejects
+both packages in [offline testing](docs/V20.md#ota-error-5-on-stock-10813).
+Avoid retrying either package on 1.0.8.13. Rollback after v20 remains unverified.
 
 Revision 19 adds an EYES control that turns one eye's picture off while the
 other keeps showing the page, for the app's Mono Display settings. Untested on
@@ -75,12 +81,11 @@ See [v11 validation and performance findings](docs/V11.md).
   asset formats the G2 Glassly CFW uses) plus a small control channel
   (QUERY/IDENT, PAGE_OPEN/CLOSE, KEEPALIVE), both over business `0xF0` in each
   direction. The module registers its own RNLink receive table for business
-  0xF0 and advertises IDENT `flags = 0x07` (zlib yes, raw 0xF0 yes, context
-  present). Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
+  0xF0 and advertises IDENT `flags = 0xDF` with a valid context. Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
 * Object cache (RESET/PUT/SHOW/HIDE) with image/string/font assets, 4bpp RLE,
   the 13 geometry records (lines, rounded rects, circles, triangles, quads,
   beziers, arcs, pies: the G2 rasterizer, `geom.c`) and IMAGE/TEXT_CACHED/
-  TEXT_INLINE, rendered into a 540×180 L8 canvas (1-bit panel: gray ≥ 8 → on)
+  TEXT_INLINE, rendered into a 540×220 L8 canvas (1-bit panel: gray ≥ 8 → on)
   plus positioned `lv_label`s for text. Revision 4 adds the G2 SHOW ops
   (`anim.c`: GLIDE, TWEEN, MOVE, VISIBLE, FREEZE, FINISH; KEEP/TAG/FREEZE
   flags; SETTLED reports; 33 ms frame timer). No SVG paths or rotation.
@@ -101,8 +106,7 @@ See [v11 validation and performance findings](docs/V11.md).
   accepted.
 
 See [`docs/PROTOCOL.md`](docs/PROTOCOL.md) for the wire format and
-[`docs/HOOKS.md`](docs/HOOKS.md) for every patched address, the zlib decision,
-the transport/demux decision, and the explicitly **unverified** assumptions.
+[`patches/hooks.json`](patches/hooks.json) for the v21 hook addresses.
 
 ## Build
 
@@ -112,15 +116,15 @@ the transport/demux decision, and the explicitly **unverified** assumptions.
 
 This creates `./venv`, downloads and verifies the pinned stock OTA archive into
 `./cache`, applies the committed patch set (`patches/cfw_patches.json`) to
-`nuttx_ap.bin`, verifies the patched-AP hash, sets the companion versions,
+`nuttx_ap.bin`, verifies the patched-AP hash, keeps the stock companions,
 repacks both OTA archives deterministically, and writes `build/pins.json`.
 
 Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-20.ota.zip` | the flashable Glassly CFW OTA package |
-| `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA, repacked by the same tool |
+| `rayneo-io-glassly-cfw-21.ota.zip` | the experimental Glassly CFW OTA package |
+| `rayneo-io-stock-1.0.8.13.ota.zip` | the stock OTA, repacked by the same tool |
 | `pins.json` | sizes + SHA-256 of both packages, the AP SHA-256/MD5, the revision |
 
 The patch set is committed as JSON and applied with **pure-stdlib Python**
@@ -130,8 +134,7 @@ regenerates the patch set and checks it still matches the committed one. Running
 the build twice on one machine produces byte-identical archives (deflate level
 9, fixed timestamps, original member order). Deflate output can differ between
 zlib versions, so **the pins are the ones `./build_cfw.sh` produces on the
-release machine**; regenerate `build/pins.json` there and copy the values into
-the app's firmware catalog.
+release machine**. Use the published ZIP hashes for the app downloads.
 
 ### Regenerate the patch set after editing the C
 
@@ -142,13 +145,12 @@ the app's firmware catalog.
 `patches/build.py` compiles the single-TU module, resolves its internal
 relocations with no cross linker (absolute `MOVW/MOVT`, `ABS32`, intra-module
 `BL/B.W`), appends it 32-byte aligned after the stock image, and relocates the
-build-info footer. Every firmware address is resolved by name from the AP symbol
-table (`patches/symbols.json`) and verified against the stock bytes; a mismatch
-fails the build.
+build-info footer. The build verifies the stock AP hash and checks each firmware
+binding against a stock call or pointer. See [v21](docs/V21.md).
 
 ## Flash
 
-Flash through the **Glassly App → Settings → Custom firmware** screen, which runs
+The 0.5.3 development build offers v21 through the **Glassly App → Settings → Custom firmware** screen, which runs
 the OTA flow (business 9) and downloads the pinned CFW and stock ZIPs
 from the `app-assets` release. Do not flash by hand.
 
@@ -189,14 +191,14 @@ patches/
   page.c input.c ident.c  page lifecycle/lease, gesture capture, IDENT/DIAG/PAGE replies
   ancs.c                ANCS relay hook (notification JSON -> 0xF0 ANCS records)
   launcher.c            launcher home hooks (no app list or board while a phone is linked)
-  symbols.json          AP symbol table (name_ptr, address, tableOffset)
+  symbols.json          historical 1.0.4.12 symbol table
   build.py              clang -> single blob, no-linker reloc resolver, AP splice
   gen_patches.py        build.py -> committed cfw_patches.json
   apply_patches.py      pure-stdlib replay of cfw_patches.json (+ --verify)
   cfw_patches.json      committed patch set (the source of truth)
   hooks.json            every patched address, length, displaced bytes, purpose
 tools/
-  ota_pack.py           deterministic OTA (un)packer; updates the three NuttX manifest rows
+  ota_pack.py           deterministic OTA (un)packer; updates the AP manifest row
   probe.py              bleak: scan, version exchange, QUERY -> IDENT, test frame
   test_protocol.py      pytest: CRCs, AA55 frame, RLE, packet/record/cache model
   suite/                Swift: the on-device acceptance suite (needs a glassly checkout beside the flasher monorepo)

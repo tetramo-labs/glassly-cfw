@@ -16,14 +16,14 @@ Usage:
   gen_patches.py <base_ap>    # explicit stock AP
   gen_patches.py <base_ap> <out.json>
 """
-import sys, os, json, hashlib, zipfile
+import sys, os, json, hashlib, zipfile, re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import build  # noqa: E402
 
 REPO = os.path.dirname(HERE)
-CACHE_ZIP = os.path.join(REPO, "cache", "StrixOS-1.0.4.12-STOCK-PAYLOADS-REPACK.zip")
+CACHE_ZIP = os.path.join(REPO, "cache", "Strix-OS-1.0.8.13-original.zip")
 DEFAULT_OUT = os.path.join(HERE, "cfw_patches.json")
 
 
@@ -50,6 +50,25 @@ def main(argv):
     with open(out_path, "w") as f:
         json.dump(spec, f, indent=2)
         f.write("\n")
+
+    if out_path == DEFAULT_OUT:
+        with open(os.path.join(HERE, "cfw.h")) as f:
+            revision = re.search(r'^#define REV_STRING "([^"]+)"', f.read(), re.MULTILINE).group(1)
+        hooks = {
+            "base": "nuttx_ap.bin (Strix OS 1.0.8.13)",
+            "revision": revision,
+            "ap_load_base": hex(build.BASE),
+            "partition_capacity": hex(build.CAPACITY),
+            "size_ceiling_bytes": build.SIZE_LIMIT,
+            "build_info_footer": build.FOOTER.hex(),
+            "module_va": spec["module_va"],
+            "module_bytes": spec["module_bytes"],
+            "ap_sha256": spec["output_sha256"],
+            "hooks": info["hooks"],
+        }
+        with open(os.path.join(HERE, "hooks.json"), "w") as f:
+            json.dump(hooks, f, indent=2)
+            f.write("\n")
 
     total = sum(len(bytes.fromhex(op["new"])) for op in ops)
     print(f"wrote {out_path}: {len(ops)} patches, {total} bytes changed/appended")

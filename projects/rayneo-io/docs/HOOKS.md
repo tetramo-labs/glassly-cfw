@@ -1,4 +1,8 @@
-# HOOKS — every patched address and why
+# Firmware hooks
+
+For Strix OS 1.0.8.13 use the [v21 notes](V21.md) and [current hook list](../patches/hooks.json).
+
+## Historical 1.0.4.12 analysis
 
 The Glassly CFW module is appended after the stock `nuttx_ap.bin`, 32-byte
 aligned, absolutely linked at `module_va = 0x10a972c0`, with the 8-byte
@@ -8,7 +12,7 @@ is 9,473,400 bytes (stock 9,466,560; ceiling 9,600,000; partition capacity
 AP symbol table and verified byte-for-byte against the stock image at build time
 (`patches/build.py`); the resolved set is written to `patches/generated/fw_syms.h`.
 
-The machine-readable list is `patches/hooks.json`. Only `nuttx_ap.bin` changes.
+Only `nuttx_ap.bin` changed in this early build.
 
 ## Verified patch sites (byte-for-byte against stock)
 

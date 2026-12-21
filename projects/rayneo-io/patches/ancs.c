@@ -11,8 +11,8 @@
  * JSON only travels in-glasses, through the message processor to
  * NotificationService (on-glass popup, whitelist). This taps it on the way.
  *
- * STOCK SEAM (1.0.4.12). NotificationMessageHandler::handleMessage calls
- * handleAncsNotificationReceived(this, msg) once, at 0x10702e7e; `msg` is a
+ * STOCK SEAM (1.0.8.13). NotificationMessageHandler::handleMessage calls
+ * handleAncsNotificationReceived(this, msg) once, at 0x10807af4; `msg` is a
  * TIONativeMessage whose data/bytes are the JSON text. build.py retargets
  * that one `bl` to cfw_ancs_hook, which queues the JSON and tail-calls the
  * stock handler, so stock behaviour is unchanged.

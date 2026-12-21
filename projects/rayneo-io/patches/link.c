@@ -367,9 +367,9 @@ void cfw_post_wake(customCfwContext *ctx) {
     if (fw_msg_send(ctx->ui_module, &msg) != 0) { ctx->wake_posted = 0; fw_free(tag); }
 }
 
-/* Registered by the boot shim; RNLink copies the 32 bytes. Only slot 0 is used.
+/* Registered by the boot shim; RNLink copies the 36 bytes. Only slot 0 is used.
  * Its address identifies the module's registry entry (ctx.c). */
-const cfw_rn_callbacks cfw_rn_cbs = { { (void *)cfw_rx_data, 0, 0, 0, 0, 0, 0, 0 } };
+const cfw_rn_callbacks cfw_rn_cbs = { { (void *)cfw_rx_data } };
 
 __attribute__((used)) void cfw_boot_register(void) {
     if (cfw_rn_entry()) return;   /* registerLinkCallback ran again: keep the one entry */
@@ -382,14 +382,16 @@ __attribute__((used)) void cfw_boot_register(void) {
  * registers the 0xF0 table first, then reproduces the displaced instructions
  * (r0 and r4 are live afterwards). Byte-verified by build.py. */
 #if defined(__arm__)   /* Thumb only: the host suites compile the rest of this file */
+#define CFW_STRINGIFY_INNER(x) #x
+#define CFW_STRINGIFY(x) CFW_STRINGIFY_INNER(x)
 __attribute__((naked, used)) void cfw_register_shim(void) {
     __asm volatile(
         "push {r4, lr}\n"
         "bl cfw_boot_register\n"
         "pop {r4, lr}\n"
         "movs r4, #0\n"
-        "ldr r0, =0x19750d2c\n"
-        "ldr r3, =0x106d97f1\n"
+        "ldr r0, =" CFW_STRINGIFY(FWA_launcher_table) "\n"
+        "ldr r3, =" CFW_STRINGIFY(FWA_launcher_callback) "\n"
         "str r4, [r0, #0x18]\n"
         "str r3, [r0]\n"
         "bx lr\n"

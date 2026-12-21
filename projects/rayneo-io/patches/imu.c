@@ -95,8 +95,11 @@ void cfw_sensor_cb(uint32_t ts_lo, uint32_t ts_hi, uint32_t unused,
 void cfw_sensor_acquire(customCfwContext *ctx, uint8_t user) {
     ctx->sensor_users |= user;
     if (ctx->sensor_started) return;
-    fw_sensor_register_sync_imu_mag(cfw_sensor_cb);
-    int rc = fw_sensor_start_sync_imu_mag();
+    int rc = fw_sensor_register_sync_imu_mag(cfw_sensor_cb, &ctx->sensor_handle);
+    if (rc == 0) {
+        rc = fw_sensor_start_sync_imu_mag(ctx->sensor_handle);
+        if (rc != 0) fw_sensor_unregister_sync_imu_mag(ctx->sensor_handle);
+    }
     ctx->sensor_started = rc == 0;
     ctx->sensor_rc = (int8_t)rc;
 }
@@ -104,7 +107,7 @@ void cfw_sensor_acquire(customCfwContext *ctx, uint8_t user) {
 void cfw_sensor_release(customCfwContext *ctx, uint8_t user) {
     ctx->sensor_users &= (uint8_t)~user;
     if (ctx->sensor_users || !ctx->sensor_started) return;
-    fw_sensor_stop_sync_imu_mag();
+    fw_sensor_unregister_sync_imu_mag(ctx->sensor_handle);
     ctx->sensor_started = 0;
     ctx->head_avg_valid = 0;
     ctx->head_gravity = 0;

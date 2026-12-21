@@ -49,6 +49,8 @@ def main():
         flags = ["-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                  "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *DEFINES,
                  f"-DGLASSLY_CFW_REVISION={args.revision}", "-I" + str(NIMO), "-I" + str(PORTABLE)]
+        if args.revision >= 17:
+            flags.extend(["-DNIMO_1164", "-DMM_SMALL_STORE_FALLBACK"])
         binary = out / "test_session"
         run("build", [args.cc, *flags, *SOURCES, "-o", binary])
         stdout = run("session", [binary])
@@ -56,7 +58,7 @@ def main():
         identity = json.loads(lines["IDENTITY"])
         status = json.loads(lines["STATUS"])
         expected = {"version": f"GLASSLYCFW/{args.revision}", "revision": args.revision, "platform": "nimo",
-                    "max_message": 0x3000 - 4, "owned": 0}
+                    "base": "1.1.6.4" if args.revision >= 17 else "1.1.5.1", "max_message": 0x3000 - 4, "owned": 0}
         if any(identity.get(k) != v for k, v in expected.items()) or identity["canvas"] != \
                 {"width": 540, "height": 280, "stride": 270, "format": "gray4"}:
             raise RuntimeError(f"identity JSON differs: {identity}")

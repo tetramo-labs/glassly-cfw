@@ -77,6 +77,13 @@ def locate_table(data):
     return candidates[0]
 
 
+def release_checksum(data, table_crc_offset):
+    """Stock 1.1.6.4 combines the table and compressed-stream CRCs at file offset 30."""
+    table_crc = struct.unpack_from("<I", data, table_crc_offset)[0]
+    stream_crc = struct.unpack_from("<I", data, len(data) - 4)[0]
+    return table_crc ^ stream_crc ^ 0x46533133
+
+
 def unpack_ota(data):
     require(len(data) >= ROWS_START + 32 + 4 + 13 + 4, "Container too short")
     require(data[2:6] == bytes.fromhex("02011001"), "Unsupported envelope profile")
@@ -87,6 +94,10 @@ def unpack_ota(data):
     count = rows - 1
     require(struct.unpack_from("<I", data, len(data) - 4)[0] == crc(data[stream_start:-4]),
             "Compressed stream CRC32 mismatch")
+    mask, combined = struct.unpack_from("<II", data, 26)
+    if combined != 0xffffffff:
+        require(mask == 0x7f and rows == 7, "Unexpected release table layout")
+        require(combined == release_checksum(data, header_crc), "Release checksum mismatch")
     entries = [struct.unpack_from("<IIII", data, ROWS_START + i * 16) for i in range(rows)]
     meta_rows = [i for i, entry in enumerate(entries) if entry[2:] == META_RANGE]
     require(len(meta_rows) == 1, "No unique partition-metadata row")
@@ -158,6 +169,8 @@ def unpack_ota(data):
               "limitations": ["Uninterpreted header words are retained, not assigned invented semantics.",
                               "CRC validity does not prove modified firmware is accepted or safe to boot.",
                               "No standalone signature block is identified; enforcement remains unknown."]}
+    if combined != 0xffffffff:
+        report["checksums"]["release_checksum"] = "verified"
     return report, streams
 
 
@@ -169,6 +182,10 @@ def rebuild(data, streams, stream_start, header_crc):
     struct.pack_into("<I", header, header_crc, crc(header[ROWS_START:header_crc]))
     packed = b"".join(s["packed"] for s in streams)
     result = header + packed + struct.pack("<I", crc(packed))
+    if struct.unpack_from("<I", data, 30)[0] != 0xffffffff:
+        combined = release_checksum(result, header_crc)
+        require(combined != 0xffffffff, "Reserved release checksum")
+        struct.pack_into("<I", result, 30, combined)
     struct.pack_into(">I", result, 6, len(result) - OUTER_SIZE)
     struct.pack_into(">I", result, 14, crc(result[OUTER_SIZE:]))
     return bytes(result)

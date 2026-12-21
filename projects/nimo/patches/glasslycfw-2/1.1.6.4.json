@@ -1,0 +1,79 @@
+{
+  "name": "1.1.6.4 string edits (build input only)",
+  "purpose": "String edits for 1.1.6.4. The runtime builder sets the final revision.",
+  "source": {
+    "file": "ota-1.1.6.4-20261211221840-db4148.bin",
+    "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0",
+    "provenance": "NIMO release supplied via Google Drive, 2026-12-20"
+  },
+  "output": "ota-1.1.6.4-strings-only.bin",
+  "partition_type": 32,
+  "edits": [
+    {
+      "what": "Build tag after FW-VERSION-, read back by getVersionDetail",
+      "offset": "0x2b2467",
+      "old": "v1.1.6.4-20261211221840-db4148-Release",
+      "new": "v1.1.6.4-strings-test"
+    },
+    {
+      "what": "English welcome (first pair)",
+      "offset": "0x20e1a8",
+      "old": "Welcome to NIMO\nPair glasses in the app",
+      "new": "Welcome to Glassly\nOpen the Glassly App"
+    },
+    {
+      "what": "English waiting for the app",
+      "offset": "0x20e1d0",
+      "old": "Waiting for the NIMO app...",
+      "new": "Waiting for the Glassly App"
+    },
+    {
+      "what": "English end of the touch tutorial",
+      "offset": "0x20e22c",
+      "old": "Basics complete\nContinue in the NIMO app",
+      "new": "Basics done\nContinue in the Glassly App"
+    },
+    {
+      "what": "English no-phone widget title",
+      "offset": "0x20e568",
+      "old": "Phone not connected",
+      "new": "Glassly: no phone"
+    },
+    {
+      "what": "English app-lost hint",
+      "offset": "0x20e8fc",
+      "old": "Reopen the NIMO app\nAllow background activity",
+      "new": "Reopen the Glassly App\nAllow background use"
+    },
+    {
+      "what": "Chinese welcome (first pair)",
+      "offset": "0x20ea54",
+      "old": "欢迎来到Nimo，请在手机App上完成眼镜配对",
+      "new": "欢迎使用Glassly，请在Glassly App中配对眼镜"
+    },
+    {
+      "what": "Chinese waiting for the app",
+      "offset": "0x20ea8c",
+      "old": "等待NIMO App连接...",
+      "new": "等待Glassly App连接"
+    },
+    {
+      "what": "Chinese end of the touch tutorial",
+      "offset": "0x20eb0c",
+      "old": "你已经学会了基础操作，请回到手机APP继续",
+      "new": "你已学会基础操作，请回到Glassly App继续"
+    },
+    {
+      "what": "Chinese no-phone widget title",
+      "offset": "0x20ee2c",
+      "old": "未连接手机",
+      "new": "Glassly 就绪"
+    },
+    {
+      "what": "Chinese waiting for the app (short form)",
+      "offset": "0x20f060",
+      "old": "等待App连接...",
+      "new": "等待Glassly..."
+    }
+  ]
+}

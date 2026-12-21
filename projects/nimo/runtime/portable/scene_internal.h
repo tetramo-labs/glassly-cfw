@@ -192,7 +192,7 @@ static int cfw_texture_string_valid(const uint8_t *s, uint32_t len);
 #define CFW_CACHE_ASSETS         256u
 #endif
 #define CFW_CACHE_STORE_BYTES    CFW_TEXTURE_CACHE_SIZE   /* the store's maximum; the heap decides (scene.c) */
-#define CFW_CACHE_STORE_MIN      (64u * 1024u)
+#define CFW_CACHE_STORE_MIN      MM_SCENE_MIN_STORE
 #define CFW_CACHE_GRANULE        16u
 #define CFW_CACHE_GRANULES       (CFW_CACHE_STORE_BYTES / CFW_CACHE_GRANULE)
 #define CFW_CACHE_JOURNAL        64u

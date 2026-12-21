@@ -30,7 +30,11 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-STOCK = ROOT / "captures/firmware/ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin"
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_runtime  # noqa: E402
+
+STOCK_1151 = ROOT / "captures/firmware/ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin"
+STOCK_1164 = ROOT / "captures/firmware/ota-1.1.6.4-20261211221840-db4148.bin"
 SKIPPED = 77
 
 
@@ -56,29 +60,35 @@ def main():
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
+    stock = STOCK_1164 if args.revision >= 17 else STOCK_1151
+    filename = f"nimo-glassly-cfw-{args.revision}-ota2.bin"
     py = sys.executable
     build = out / "03_runtime_build"
     build_dir = build / "build" / f"glasslycfw-{args.revision}"
+    rvcc = build_runtime.tool("gcc")
     stages = [
         ("01_container", True, "Container parse/repack/replace_body", None,
          [[py, "-I", "scripts/test_nimo_ota.py"]]),
         ("02_cfw_string_builds", False, "String-edit manifests rebuilt from the stock images", None,
          [[py, "-I", "tests/check_cfw_builds.py", "--output", out / "02_cfw_string_builds" / "images"]]),
         ("03_runtime_build", True, f"GLASSLYCFW/{args.revision} runtime image built and checked",
-         None if STOCK.is_file() else "skipped: image absent",
-         [[py, "-I", "scripts/build_runtime.py", STOCK, str(args.revision), "--out", build / "build",
-           "--image", build / f"nimo-glassly-cfw-{args.revision}-ota2.bin"]]),
+         None if stock.is_file() else "skipped: image absent",
+         [[py, "-I", "scripts/build_runtime.py", stock, str(args.revision), "--out", build / "build",
+           "--image", build / filename]]),
         ("04_portable_host", True, "Portable scene core vs the pinned G2 reference (ASan/UBSan)", None,
-         [[py, "-I", "runtime/portable/tests/run_tests.py", "--g2-source", args.g2_source, "--output", out / "04_portable_host" / "geometry"],
-          [py, "-I", "runtime/portable/tests/run_scene_tests.py", "--g2-source", args.g2_source, "--output", out / "04_portable_host" / "scene"]]),
+         [[py, "-I", "runtime/portable/tests/run_tests.py", "--g2-source", args.g2_source, "--rvcc", rvcc, "--output", out / "04_portable_host" / "geometry"],
+          [py, "-I", "runtime/portable/tests/run_scene_tests.py", "--g2-source", args.g2_source, "--rvcc", rvcc, "--output", out / "04_portable_host" / "scene"]]),
         ("05_session_host", True, "NIMO adapter, scene session, demo scenes and breadcrumbs (ASan/UBSan)", None,
          [[py, "-I", "runtime/nimo/tests/run_session_tests.py", "--revision", str(args.revision),
            "--output", out / "05_session_host" / "session"]]),
         ("06_rv32_emulator", False, "Linked RV32 blob, gates and hardware steps under a strict Unicorn core",
          None if args.rv32_python.is_file() else "skipped: Unicorn venv absent",
          [[args.rv32_python, "-I", "tests/rv32/runtime_emulator_test.py", "--build", build_dir,
+           "--image", build / filename,
            "--report", out / "06_rv32_emulator" / "report.json"]]),
     ]
+    if args.revision >= 17 and STOCK_1151.is_file():
+        stages[-1][-1].append([args.rv32_python, "-I", "tests/rv32/stock_ota_test.py", build / filename])
     started = datetime.now(timezone.utc).isoformat()
     before = source_snapshot()
     (out / "source-sha256.json").write_text(json.dumps(before, indent=2) + "\n")

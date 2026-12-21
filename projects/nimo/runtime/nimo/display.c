@@ -317,8 +317,18 @@ static nimo_session *session_create(uint8_t *canvas)
     mm_raster raster = { s->shadow, NIMO_FRAME_BYTES, NIMO_PANEL_W, NIMO_PANEL_H, NIMO_PANEL_STRIDE };
     mm_scene_session_hooks hooks = { s, allocate, deallocate, free_bytes, now_ms, active, present, settled, mark,
                                       nimo_builtin_text };
+    uint32_t store_limit = 64u * 1024u;
+#ifdef MM_SMALL_STORE_FALLBACK
+    /* Leave room for the RV32 descriptor cache (23 KB), vector workspace
+     * (11 KB) and a small transaction snapshot (25 KB) before sizing the
+     * store. Each later allocation still checks the live free heap. */
+    uint32_t available = nimo_heap_free();
+    uint32_t reserve = MM_SCENE_SESSION_HEADROOM + 58u * 1024u;
+    if (available < reserve + store_limit)
+        store_limit = available > reserve + MM_SCENE_MIN_STORE ? available - reserve : MM_SCENE_MIN_STORE;
+#endif
     if (mm_scene_session_init(&s->scene, &hooks, &raster, MM_SCENE_SESSION_BUDGET,
-                              MM_SCENE_SESSION_HEADROOM, MM_SCENE_MIN_STORE) != 0) {
+                              MM_SCENE_SESSION_HEADROOM, store_limit) != 0) {
         nimo_free(s);
         return 0;
     }

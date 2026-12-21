@@ -1,4 +1,4 @@
-/* The runtime's fixed RAM. GLASSLYCFW/6 carves 0x0209be74..0x0209cf74 off the
+/* The runtime's fixed RAM on 1.1.5.1. GLASSLYCFW/6 carves 0x0209be74..0x0209cf74 off the
  * start of the only heap region (heap table entry 0x04414f5c: the region now
  * starts at 0x0209cf74) and widens the boot .bss clear (lui at 0x041c3b96) to
  * 0x0209ce74. So the 4 KB block is zero after every boot, the 256 breadcrumb
@@ -9,20 +9,30 @@
 #ifndef NIMO_RAM_H
 #define NIMO_RAM_H
 
+#ifdef NIMO_1164
+#define NIMO_BASE_VERSION "1.1.6.4"
+#define NIMO_RAM_BASE 0x020ac6c4
+#define NIMO_CRUMB_BASE 0x020ad6c4
+#define NIMO_LIT_FLAG 0x02012154
+#define NIMO_BLANK_TICKS 0x02013554
+#else
+#define NIMO_BASE_VERSION "1.1.5.1"
 #define NIMO_RAM_BASE 0x0209be74
-#define NIMO_RAM_BYTES 0x1000
-#define NIMO_RAM_OWNED 8         /* u8: read by the flush gate */
-#define NIMO_RAM_GATE_SKIPS 12   /* u32: bumped by the flush and kick gates */
-#define NIMO_RAM_DARK 0x7f
 #define NIMO_CRUMB_BASE 0x0209ce74
-#define NIMO_CRUMB_BYTES 0x100
-#define NIMO_IMU_RING 64u
 
 /* Stock auto-off state, refreshed while the runtime owns the panel: the lit
  * flag (u8, 1 = the canvas shows something) and the black-tick counter (u32;
  * three ticks of a black canvas turn the display off). */
 #define NIMO_LIT_FLAG 0x02011a3a
 #define NIMO_BLANK_TICKS 0x02012a38
+#endif
+
+#define NIMO_RAM_BYTES 0x1000
+#define NIMO_RAM_OWNED 8         /* u8: read by the flush gate */
+#define NIMO_RAM_GATE_SKIPS 12   /* u32: bumped by the flush and kick gates */
+#define NIMO_RAM_DARK 0x7f
+#define NIMO_CRUMB_BYTES 0x100
+#define NIMO_IMU_RING 64u
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>

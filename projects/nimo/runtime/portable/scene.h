@@ -9,7 +9,11 @@
 #endif
 #define MM_SCENE_MAGIC 0xc0ffee72u
 #define MM_SCENE_MAX_STORE (256u*1024u)
+#ifdef MM_SMALL_STORE_FALLBACK
+#define MM_SCENE_MIN_STORE (16u*1024u)
+#else
 #define MM_SCENE_MIN_STORE (64u*1024u)
+#endif
 #define MM_SCENE_RECT_MAX 16u
 #define MM_SCENE_MAX_MESSAGE 65535u
 #define MM_SCENE_PERSISTENT 0u

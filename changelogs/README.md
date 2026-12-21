@@ -41,6 +41,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [NIMO](../projects/nimo/README.md)
 
+- [v17 · Experimental support for NIMO 1.1.6.4](nimo/17.md)
 - [v16 · Fewer display checks while idle](nimo/16.md) ([`ee825d67`](https://github.com/tetramo-labs/glassly-cfw/commit/ee825d67f088d9d412d482dad4c3a163817a4e78), [`d11b5d89`](https://github.com/tetramo-labs/glassly-cfw/commit/d11b5d89eda2ccfb6a100a21b004cb9e2dcd4837))
 - [v15 · Monocular mode](nimo/15.md) ([`d72b2f29`](https://github.com/tetramo-labs/glassly-cfw/commit/d72b2f29dd79403ad8b3c730d04cace48c252756))
 - [v14 · Display sleep and recovery](nimo/14.md) ([`e45efd99`](https://github.com/tetramo-labs/glassly-cfw/commit/e45efd99795bb6063c8bc9fdff016ccf2f423cb8))

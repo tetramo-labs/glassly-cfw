@@ -1,6 +1,9 @@
 # NIMO runtime (GLASSLYCFW/3 and later)
 
-Target: the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
+Revision 17 targets 1.1.6.4. Its [memory map, hook changes and tests](release-cfw17.md)
+supersede the addresses below for that base.
+
+Revisions 3 through 16 target the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
 the firmware Nimo-4026 runs. Same approach as the MemoMind CFW: a freestanding
 RV32 blob appended to the application partition, entered from byte-guarded
 patches of stock call sites, binding stock functions by address.
@@ -67,7 +70,7 @@ the listing (fails on any instruction outside RV32IMC, on a multi-byte load or
 store through a pointer derived from packet bytes, or on a UI-task frame chain
 over 8 KiB; records the chains in `build.json`), applies the data patches
 and code hooks after checking their witness bytes, appends the blob with
-`nimo_ota.replace_body`, applies the [2.1.5.1 OTA label](firmware-format.md#update-eligibility-and-the-2151-experiment)
+`nimo_ota.replace_body`, applies the [OTA label for the base version](firmware-format.md#update-eligibility-and-the-2151-experiment)
 and writes `captures/firmware/nimo-glassly-cfw-<revision>-ota2.bin` (or `--image`) plus
 `captures/build/glasslycfw-<revision>/build.json` (or `--out`). It fails when
 the blob exceeds the room after the stock body. The checks it makes on the

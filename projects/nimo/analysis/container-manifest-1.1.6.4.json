@@ -1,0 +1,334 @@
+{
+  "source_sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0",
+  "source_size": 2140172,
+  "profile": "WuQi-ADK-update-container",
+  "outer_magic": "0000",
+  "inner_header_words": [
+    "0x1",
+    "0x7f",
+    "0xe493386b",
+    "0x1c0c"
+  ],
+  "component_count": 6,
+  "metadata_row": 3,
+  "table_crc_offset": 146,
+  "stream_start": 150,
+  "metadata_header_words": [
+    0,
+    16,
+    0,
+    33980416,
+    0,
+    65536
+  ],
+  "partitions": [
+    {
+      "index": 0,
+      "type": 48,
+      "flash_start": 65536,
+      "load_address": 335609888,
+      "body_size": 960596,
+      "allocation_size": 1097728
+    },
+    {
+      "index": 1,
+      "type": 112,
+      "flash_start": 1163264,
+      "load_address": 637534208,
+      "body_size": 489428,
+      "allocation_size": 622592
+    },
+    {
+      "index": 2,
+      "type": 32,
+      "flash_start": 1785856,
+      "load_address": 68894752,
+      "body_size": 2841980,
+      "allocation_size": 2850816
+    },
+    {
+      "index": 3,
+      "type": 144,
+      "flash_start": 4636672,
+      "load_address": 0,
+      "body_size": 1416,
+      "allocation_size": 4096
+    },
+    {
+      "index": 4,
+      "type": 145,
+      "flash_start": 4640768,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 4096
+    },
+    {
+      "index": 5,
+      "type": 160,
+      "flash_start": 4644864,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 458752
+    },
+    {
+      "index": 6,
+      "type": 4,
+      "flash_start": 5103616,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 2408448
+    },
+    {
+      "index": 7,
+      "type": 200,
+      "flash_start": 7512064,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 786432
+    },
+    {
+      "index": 8,
+      "type": 196,
+      "flash_start": 8298496,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 8192
+    },
+    {
+      "index": 9,
+      "type": 195,
+      "flash_start": 8306688,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 8192
+    },
+    {
+      "index": 10,
+      "type": 194,
+      "flash_start": 8314880,
+      "load_address": 0,
+      "body_size": 7148,
+      "allocation_size": 8192
+    },
+    {
+      "index": 11,
+      "type": 193,
+      "flash_start": 8323072,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 8192
+    },
+    {
+      "index": 12,
+      "type": 192,
+      "flash_start": 8331264,
+      "load_address": 0,
+      "body_size": 3016,
+      "allocation_size": 8192
+    },
+    {
+      "index": 13,
+      "type": 7,
+      "flash_start": 8339456,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 32768
+    },
+    {
+      "index": 14,
+      "type": 8,
+      "flash_start": 8372224,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 8192
+    },
+    {
+      "index": 15,
+      "type": 2,
+      "flash_start": 8380416,
+      "load_address": 0,
+      "body_size": 0,
+      "allocation_size": 4096
+    }
+  ],
+  "streams": [
+    {
+      "index": 0,
+      "offset": 150,
+      "packed_size": 746,
+      "unpacked_size": 7180,
+      "packed_sha256": "2be424f1dfe133927f28bc99070c6c69a0e8626b7ea97380dd18a5e807fae3e5",
+      "unpacked_sha256": "322623fafadeed4321719d07a4aa8ce9854eb4d6e2bed50b7c3b5d287be2db2b",
+      "flash_start": 8314880,
+      "flash_end": 8323072,
+      "image_header_words": [
+        2766445079,
+        7148,
+        0,
+        0,
+        1235162134,
+        0,
+        0,
+        0
+      ],
+      "body_sha256": "53e913d9a898afd0a35387a16c5ed901dbdaa7a42dd875002892c49299c16c29",
+      "body_crc32": 1235162134,
+      "load_address_candidate": 0,
+      "auxiliary_address_unknown": 0,
+      "partition_index": 10,
+      "partition_type": 194
+    },
+    {
+      "index": 1,
+      "offset": 896,
+      "packed_size": 1237,
+      "unpacked_size": 3048,
+      "packed_sha256": "daa223ed3b78a31619b98bfb46dbe7d979d078c174b625c8dc8947a4df805216",
+      "unpacked_sha256": "c6a98a733b53e109b2e66b3b10339537df2bfc7753ed2610410e42fb6db0e49f",
+      "flash_start": 8331264,
+      "flash_end": 8339456,
+      "image_header_words": [
+        2766445079,
+        3016,
+        0,
+        0,
+        1887331268,
+        0,
+        0,
+        0
+      ],
+      "body_sha256": "06e04964a0a466e2d034c296131e36a50851d4e97687999f2504f9606942ff86",
+      "body_crc32": 1887331268,
+      "load_address_candidate": 0,
+      "auxiliary_address_unknown": 0,
+      "partition_index": 12,
+      "partition_type": 192
+    },
+    {
+      "index": 2,
+      "offset": 2133,
+      "packed_size": 1355,
+      "unpacked_size": 1448,
+      "packed_sha256": "3c4f63814c1f8f44837ec454b3b192f625c39462f0eae6f421c1e0b8e12a2d8d",
+      "unpacked_sha256": "1b10441344cd7b806c91a46db673a58160ad518cf9db7e1e4a67676bd7d6de97",
+      "flash_start": 4636672,
+      "flash_end": 4640768,
+      "image_header_words": [
+        2766445079,
+        1416,
+        0,
+        0,
+        2688660134,
+        0,
+        0,
+        0
+      ],
+      "body_sha256": "8dac10e760169edbd0ff8dd38312be67e77c640d8896447aba78dbcac8c22e06",
+      "body_crc32": 2688660134,
+      "load_address_candidate": 0,
+      "auxiliary_address_unknown": 0,
+      "partition_index": 3,
+      "partition_type": 144
+    },
+    {
+      "index": 3,
+      "offset": 3488,
+      "packed_size": 161,
+      "unpacked_size": 364,
+      "packed_sha256": "ddee82c0971849d14b82a2a831ed336c13aed25b243a8bcb8b20b7cfe0525c9e",
+      "unpacked_sha256": "7c0f78946194a969e7373910b157b02c0542b3d993a5841b5ef85674939a37f5",
+      "metadata": true
+    },
+    {
+      "index": 4,
+      "offset": 3649,
+      "packed_size": 317784,
+      "unpacked_size": 489460,
+      "packed_sha256": "c347ba3da9d6380aeab8d39de5cb76c8921e8ffdc58c9d7111187bdc4d2bb611",
+      "unpacked_sha256": "d279fd780121b66818975765cc845c826873a769443f3f087214ace38327d7db",
+      "flash_start": 1163264,
+      "flash_end": 1785856,
+      "image_header_words": [
+        2766445079,
+        489428,
+        135659524,
+        637534208,
+        3292639284,
+        0,
+        642250752,
+        0
+      ],
+      "body_sha256": "deb301f959f32810b40875442ebd120406489a02d73e4ddce07adbfe09c308f7",
+      "body_crc32": 3292639284,
+      "load_address_candidate": 637534208,
+      "auxiliary_address_unknown": 642250752,
+      "partition_index": 1,
+      "partition_type": 112
+    },
+    {
+      "index": 5,
+      "offset": 321433,
+      "packed_size": 511639,
+      "unpacked_size": 960628,
+      "packed_sha256": "2b150a9652671472dfbc7751cef7761a709a37ea3d26934b0c5703a4c8b28323",
+      "unpacked_sha256": "64d67bc56f8531f91c34566fbe20303de289015812ef0e631a4e29f763820fc5",
+      "flash_start": 65536,
+      "flash_end": 1163264,
+      "image_header_words": [
+        2766445079,
+        960596,
+        135659524,
+        335609888,
+        903357915,
+        0,
+        270921728,
+        0
+      ],
+      "body_sha256": "46567d07e6f8a271350e28d8e250b60da31e8125fd1eb54f49d7047ec736310a",
+      "body_crc32": 903357915,
+      "load_address_candidate": 335609888,
+      "auxiliary_address_unknown": 270921728,
+      "partition_index": 0,
+      "partition_type": 48
+    },
+    {
+      "index": 6,
+      "offset": 833072,
+      "packed_size": 1307096,
+      "unpacked_size": 2842012,
+      "packed_sha256": "6384366aa85ae580648752fe35c04f2fceb18084ae2ab699a4302b8ebda76af0",
+      "unpacked_sha256": "87a81781ebc705806304a271dbdce196d3ecdd0e3dc3e45b6f4f97836532d9c4",
+      "flash_start": 1785856,
+      "flash_end": 4636672,
+      "image_header_words": [
+        2766445079,
+        2841980,
+        135659524,
+        68894752,
+        2110666325,
+        0,
+        34598912,
+        0
+      ],
+      "body_sha256": "252dd5dfa22921749224734216c5f07e32ebe307336e2230d477c64083e0527c",
+      "body_crc32": 2110666325,
+      "load_address_candidate": 68894752,
+      "auxiliary_address_unknown": 34598912,
+      "partition_index": 2,
+      "partition_type": 32
+    }
+  ],
+  "checksums": {
+    "outer_payload_crc32": "verified",
+    "compression_table_crc32": "verified",
+    "packed_streams_crc32": "verified",
+    "component_body_crc32": "verified-all-6",
+    "release_checksum": "verified"
+  },
+  "unaccounted_bytes": 0,
+  "limitations": [
+    "Uninterpreted header words are retained, not assigned invented semantics.",
+    "CRC validity does not prove modified firmware is accepted or safe to boot.",
+    "No standalone signature block is identified; enforcement remains unknown."
+  ]
+}

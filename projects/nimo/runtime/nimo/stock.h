@@ -1,5 +1,5 @@
-/* Stock 1.1.5.1 app entry points the runtime calls (XIP addresses, app load
- * 0x041b4020). Found in Ghidra; see docs/runtime.md. Rebuild against another
+/* Stock app entry points the runtime calls (XIP addresses, app load
+ * 0x041b4020). Addresses in comments refer to 1.1.5.1. Rebuild against another
  * firmware only after re-finding every one. With NIMO_HOST the same names are
  * plain functions and variables a host test provides. */
 #ifndef NIMO_STOCK_H
@@ -95,19 +95,24 @@ extern volatile uint8_t nimo_host_fb_back, nimo_host_fb_front;
 #define NIMO_BLANK nimo_host_blank_ticks
 #define NIMO_PANEL_BRIGHTNESS nimo_host_panel_brightness
 #else
+#ifdef NIMO_1164
+#define NIMO_ADDR(v1151, v1164) v1164
+#else
+#define NIMO_ADDR(v1151, v1164) v1151
+#endif
 /* send_response(cmd, key, data, len): frames [cmd][key][len LE16][data] on the
  * 0xBF channel; data[0] is the status byte. The slave arm skips the send. */
 typedef int (*nimo_send_response_fn)(uint32_t cmd, uint32_t key, const void *data, uint32_t len);
-#define nimo_send_response ((nimo_send_response_fn)0x0426e2d6u)
+#define nimo_send_response ((nimo_send_response_fn)NIMO_ADDR(0x0426e2d6u, 0x0428c88cu))
 
 /* Copies a UI message (up to 512 bytes) through the stock inter-arm transport. */
 typedef int (*nimo_peer_ui_fn)(uint32_t id, const void *data, uint32_t len);
-#define nimo_peer_ui ((nimo_peer_ui_fn)0x041fc078u)
+#define nimo_peer_ui ((nimo_peer_ui_fn)NIMO_ADDR(0x041fc078u, 0x0420c0c6u))
 
 /* Zeroes the head task's stillness time, which enters wake-on-motion (and
  * stops the accelerometer FIFO) after 120 s without movement. */
 typedef void (*nimo_still_reset_fn)(void);
-#define nimo_still_reset ((nimo_still_reset_fn)0x04277b18u)
+#define nimo_still_reset ((nimo_still_reset_fn)NIMO_ADDR(0x04277b18u, 0x042a02f8u))
 
 /* Ambient light sensor: a TI OPT3001 at I2C 0x45, on the left arm only, in
  * continuous 100 ms conversions while powered. read(&lux): 0 and whole lux
@@ -116,17 +121,17 @@ typedef void (*nimo_still_reset_fn)(void);
  * nothing), else the bus refused. */
 typedef int (*nimo_light_read_fn)(uint16_t *lux);
 typedef int (*nimo_light_power_fn)(uint32_t on);
-#define nimo_light_read ((nimo_light_read_fn)0x041ff79cu)
-#define nimo_light_power ((nimo_light_power_fn)0x041faf7eu)
+#define nimo_light_read ((nimo_light_read_fn)NIMO_ADDR(0x041ff79cu, 0x0420aa80u))
+#define nimo_light_power ((nimo_light_power_fn)NIMO_ADDR(0x041faf7eu, 0x0420a930u))
 
 /* Nonzero on the arm that talks to the phone. */
 typedef int (*nimo_is_master_fn)(void);
-#define nimo_is_master ((nimo_is_master_fn)0x041fc24eu)
+#define nimo_is_master ((nimo_is_master_fn)NIMO_ADDR(0x041fc24eu, 0x0420c296u))
 
 /* gui_post_async(fn, arg): run fn(arg) on the UI (LVGL) task; nonzero when queued
  * (48-entry ring, no copy). Safe from the router context. */
 typedef int (*nimo_gui_post_async_fn)(nimo_ui_fn fn, void *arg);
-#define nimo_gui_post_async ((nimo_gui_post_async_fn)0x04206cf2u)
+#define nimo_gui_post_async ((nimo_gui_post_async_fn)NIMO_ADDR(0x04206cf2u, 0x042198bcu))
 
 /* Heap (wq_heap_caps_malloc behind a thunk); malloc returns 0 on failure.
  * heap_free sums the free bytes of every registered region and heap_largest
@@ -136,64 +141,64 @@ typedef void *(*nimo_malloc_fn)(uint32_t size);
 typedef void (*nimo_free_fn)(void *ptr);
 typedef uint32_t (*nimo_heap_free_fn)(void);
 typedef uint32_t (*nimo_heap_largest_fn)(uint32_t caps);
-#define nimo_malloc ((nimo_malloc_fn)0x041fa772u)
-#define nimo_free ((nimo_free_fn)0x041fa784u)
-#define nimo_heap_free ((nimo_heap_free_fn)0x042f7aeau)
-#define nimo_heap_largest ((nimo_heap_largest_fn)0x042f7a38u)
+#define nimo_malloc ((nimo_malloc_fn)NIMO_ADDR(0x041fa772u, 0x04209522u))
+#define nimo_free ((nimo_free_fn)NIMO_ADDR(0x041fa784u, 0x04209534u))
+#define nimo_heap_free ((nimo_heap_free_fn)NIMO_ADDR(0x042f7aeau, 0x0433b49au))
+#define nimo_heap_largest ((nimo_heap_largest_fn)NIMO_ADDR(0x042f7a38u, 0x0433b3e8u))
 
 /* Milliseconds: the FreeRTOS tick count (1 kHz), the clock the GUI task times
  * lv_timer_handler with. */
 typedef uint32_t (*nimo_now_fn)(void);
-#define nimo_now_ms ((nimo_now_fn)0x041fa73cu)
+#define nimo_now_ms ((nimo_now_fn)NIMO_ADDR(0x041fa73cu, 0x042094ecu))
 
 /* Display mutex (created on first use) and the OS lock wrappers. os_lock waits
  * up to 60 s and asserts (resets) on failure or from an interrupt. */
 typedef void *(*nimo_display_mutex_fn)(void);
 typedef void (*nimo_lock_fn)(void *mutex);
-#define nimo_display_mutex ((nimo_display_mutex_fn)0x041fc706u)
-#define nimo_os_lock ((nimo_lock_fn)0x0200ed06u)
-#define nimo_os_unlock ((nimo_lock_fn)0x0200ed7eu)
+#define nimo_display_mutex ((nimo_display_mutex_fn)NIMO_ADDR(0x041fc706u, 0x0420c8d2u))
+#define nimo_os_lock ((nimo_lock_fn)NIMO_ADDR(0x0200ed06u, 0x0420c91eu))
+#define nimo_os_unlock ((nimo_lock_fn)NIMO_ADDR(0x0200ed7eu, 0x0420c946u))
 
 /* Panel: 540x280, 4-bit gray, 270-byte rows, high nibble = even x.
  * flush(fb, x, row0, w, nrows) sends rows row0.. of the full-frame buffer fb over
  * SPI (DMA, blocking); x and w are ignored. 0 = sent, 1 = panel down. */
 typedef int (*nimo_panel_flush_fn)(const uint8_t *fb, uint32_t x, uint32_t row0, uint32_t w, uint32_t nrows);
-#define nimo_panel_flush ((nimo_panel_flush_fn)0x04200db2u)
+#define nimo_panel_flush ((nimo_panel_flush_fn)NIMO_ADDR(0x04200db2u, 0x042126aau))
 
 /* Brightness 0..32, not persisted; takes the display mutex itself. Returns the
  * panel op's result (0x04202646): 0 set, 1 panel down or level out of range;
  * 3/7 when the panel has no op. The op keeps the level it set (u16 below). */
 typedef int (*nimo_set_brightness_fn)(uint32_t level);
-#define nimo_set_brightness ((nimo_set_brightness_fn)0x041fec90u)
+#define nimo_set_brightness ((nimo_set_brightness_fn)NIMO_ADDR(0x041fec90u, 0x0420fb50u))
 
 /* Marks every stock framebuffer row dirty so the next stock frame resends all. */
 typedef void (*nimo_void_fn)(void);
-#define nimo_repaint_all ((nimo_void_fn)0x041fe71au)
+#define nimo_repaint_all ((nimo_void_fn)NIMO_ADDR(0x041fe71au, 0x0420f470u))
 
 /* Cancels an armed display auto-off (reason 2 is the quiet one). */
 typedef void (*nimo_cancel_auto_off_fn)(uint32_t reason);
-#define nimo_cancel_auto_off ((nimo_cancel_auto_off_fn)0x04268164u)
+#define nimo_cancel_auto_off ((nimo_cancel_auto_off_fn)NIMO_ADDR(0x04268164u, 0x042843e0u))
 
 typedef int (*nimo_display_wake_fn)(void);
-#define nimo_display_wake ((nimo_display_wake_fn)0x04269de2u)
+#define nimo_display_wake ((nimo_display_wake_fn)NIMO_ADDR(0x04269de2u, 0x04286138u))
 
 /* LVGL 9.3: lv_screen_active, lv_obj_invalidate, lv_timer_create(cb, period,
  * user_data) (asserts forever on out of memory), lv_timer_delete. UI task only. */
 typedef void *(*nimo_screen_fn)(void);
 typedef void (*nimo_obj_fn)(void *obj);
 typedef void *(*nimo_timer_create_fn)(nimo_timer_fn fn, uint32_t period_ms, void *user);
-#define nimo_lv_screen_active ((nimo_screen_fn)0x0424143cu)
-#define nimo_lv_obj_invalidate ((nimo_obj_fn)0x04233f3au)
-#define nimo_lv_timer_create ((nimo_timer_create_fn)0x0423f7f8u)
-#define nimo_lv_timer_delete ((nimo_obj_fn)0x0423f89eu)
+#define nimo_lv_screen_active ((nimo_screen_fn)NIMO_ADDR(0x0424143cu, 0x0426275cu))
+#define nimo_lv_obj_invalidate ((nimo_obj_fn)NIMO_ADDR(0x04233f3au, 0x04253f8eu))
+#define nimo_lv_timer_create ((nimo_timer_create_fn)NIMO_ADDR(0x0423f7f8u, 0x04260b18u))
+#define nimo_lv_timer_delete ((nimo_obj_fn)NIMO_ADDR(0x0423f89eu, 0x04260bbeu))
 
 /* Critical section: masks interrupts (csrrci mstatus, MIE) with a nesting
  * count; the OS wrappers the GUI task guards its own async ring with
  * (0x041fa74e -> 0x0200a432, 0x041fa760 -> 0x0200a45c). The core has no A
  * extension: shared read-modify-writes go through these, never AMOs. Keep
  * sections a few instructions long, with no call inside. */
-#define nimo_critical_enter ((nimo_void_fn)0x041fa74eu)
-#define nimo_critical_exit ((nimo_void_fn)0x041fa760u)
+#define nimo_critical_enter ((nimo_void_fn)NIMO_ADDR(0x041fa74eu, 0x042094feu))
+#define nimo_critical_exit ((nimo_void_fn)NIMO_ADDR(0x041fa760u, 0x04209510u))
 
 /* LVGL's default face, Montserrat 16 (lv_font_montserrat_16 layout): 4 bpp,
  * 18 px line, baseline 3, U+0020..U+007E, U+00B0, U+2022 and the LVGL symbol
@@ -201,25 +206,25 @@ typedef void *(*nimo_timer_create_fn)(nimo_timer_fn fn, uint32_t period_ms, void
  * reads the font's const tables and writes dsc; with next = 0 it skips kerning
  * and the advance is the glyph's own, rounded to whole pixels. */
 typedef int (*nimo_font_glyph_fn)(const nimo_font *font, nimo_glyph_dsc *dsc, uint32_t letter, uint32_t next);
-#define nimo_font_glyph ((nimo_font_glyph_fn)0x04243e8au)
-#define NIMO_TEXT_FONT ((const nimo_font *)0x0431ee44u)
+#define nimo_font_glyph ((nimo_font_glyph_fn)NIMO_ADDR(0x04243e8au, 0x042651aau))
+#define NIMO_TEXT_FONT ((const nimo_font *)NIMO_ADDR(0x0431ee44u, 0x04363574u))
 _Static_assert(__builtin_offsetof(nimo_font, line_height) == 12 && __builtin_offsetof(nimo_font, dsc) == 24,
                "lv_font_t layout");
 _Static_assert(__builtin_offsetof(nimo_glyph_dsc, adv_w) == 4 && __builtin_offsetof(nimo_glyph_dsc, format) == 16 &&
                __builtin_offsetof(nimo_glyph_dsc, gid) == 28, "lv_font_glyph_dsc_t layout");
 _Static_assert(sizeof(nimo_glyph_record) == 8, "lv_font_fmt_txt_glyph_dsc_t layout");
 
-#define NIMO_PANEL_UP (*(volatile const uint8_t *)0x020121beu)
-#define NIMO_IS_LEFT (*(volatile const uint8_t *)0x02011b18u)
-#define NIMO_DISPLAY_ON (*(volatile const uint8_t *)0x02011fa6u)
+#define NIMO_PANEL_UP (*(volatile const uint8_t *)NIMO_ADDR(0x020121beu, 0x02012ba2u))
+#define NIMO_IS_LEFT (*(volatile const uint8_t *)NIMO_ADDR(0x02011b18u, 0x02012258u))
+#define NIMO_DISPLAY_ON (*(volatile const uint8_t *)NIMO_ADDR(0x02011fa6u, 0x0201288au))
 #define NIMO_LIT (*(volatile uint8_t *)NIMO_LIT_FLAG)
 #define NIMO_BLANK (*(volatile uint32_t *)NIMO_BLANK_TICKS)
-#define NIMO_PANEL_BRIGHTNESS (*(volatile const uint16_t *)0x0201198eu)
+#define NIMO_PANEL_BRIGHTNESS (*(volatile const uint16_t *)NIMO_ADDR(0x0201198eu, 0x020120aau))
 /* The light sensor's driver flag (1 = configured and converting), the power
  * the stock auto-brightness last asked for and the factory lux stream flag. */
-#define NIMO_LIGHT_POWERED (*(volatile const uint8_t *)0x0201221fu)
-#define NIMO_LIGHT_WANTED (*(volatile const uint8_t *)0x02012a77u)
-#define NIMO_LIGHT_FACTORY (*(volatile const uint8_t *)0x02012e5au)
+#define NIMO_LIGHT_POWERED (*(volatile const uint8_t *)NIMO_ADDR(0x0201221fu, 0x02012c07u))
+#define NIMO_LIGHT_WANTED (*(volatile const uint8_t *)NIMO_ADDR(0x02012a77u, 0x02013593u))
+#define NIMO_LIGHT_FACTORY (*(volatile const uint8_t *)NIMO_ADDR(0x02012e5au, 0x02013aaeu))
 
 /* The two stock framebuffers, 75,600 bytes each (540x280 GRAY4, stride 270).
  * LVGL's flush, the frame task, the scroller and the clear routine write the
@@ -227,9 +232,9 @@ _Static_assert(sizeof(nimo_glyph_record) == 8, "lv_font_fmt_txt_glyph_dsc_t layo
  * front (index 0x0201198a) and is the only code that writes either index. It
  * runs only through the frame kick 0x041f703c, which the kick gate skips while
  * the runtime owns the panel. The build re-checks both claims. */
-#define NIMO_FB(i) ((uint8_t *)(0x0202f064u + (uint32_t)(i) * 0x12750u))
-#define NIMO_FB_BACK (*(volatile uint8_t *)0x020120fbu)
-#define NIMO_FB_FRONT (*(volatile uint8_t *)0x0201198au)
+#define NIMO_FB(i) ((uint8_t *)(NIMO_ADDR(0x0202f064u, 0x020358c4u) + (uint32_t)(i) * 0x12750u))
+#define NIMO_FB_BACK (*(volatile uint8_t *)NIMO_ADDR(0x020120fbu, 0x02012a77u))
+#define NIMO_FB_FRONT (*(volatile uint8_t *)NIMO_ADDR(0x0201198au, 0x020120a6u))
 #endif
 
 #endif

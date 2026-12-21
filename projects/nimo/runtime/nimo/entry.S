@@ -1,5 +1,29 @@
 #include "ram.h"
 
+/* Addresses in the comments describe 1.1.5.1. See stock_1164.py for the
+ * 1.1.6.4 witnesses, register changes and new return sites. */
+#ifdef NIMO_1164
+#define KICK_OFFSET 1889
+#define KICK_REJOIN 0x042059e0
+#define KICK_TAIL 0x042059f8
+#define ANCS_INTAKE 0x042d0b7c
+#define ANCS_REJOIN 0x0429eafa
+#define HEAD_CALLBACK 0x0420a128
+#define STILL_RESET 0x042a02f8
+#define IMU_COPY 0x0424b214
+#define IMU_COUNT -564
+#else
+#define KICK_OFFSET 1157
+#define KICK_REJOIN 0x041f7044
+#define KICK_TAIL 0x041f705c
+#define ANCS_INTAKE 0x0428c846
+#define ANCS_REJOIN 0x042767d8
+#define HEAD_CALLBACK 0x041faeca
+#define STILL_RESET 0x04277b18
+#define IMU_COPY 0x0422c3a4
+#define IMU_COUNT -556
+#endif
+
 /* Router gate. The stock command router (0x0426dfa8) jumps here from its
  * unrouted branch (0x0426e02e) with s1=cmd, s2=key, s5=payload, s4=len live.
  * The runtime gets first look; anything it leaves goes on to the stock
@@ -15,6 +39,14 @@ glassly_router_gate:
     call    glassly_command
     bnez    a0, 1f
     /* the 8 bytes the hook replaced, then the stock unrouted path */
+#ifdef NIMO_1164
+    lui     a2, 0x43bc
+    lui     a1, 0x43bc
+    li      t1, 0x0428c5b4
+    jr      t1
+1:  li      t1, 0x0428c68c
+    jr      t1
+#else
     lui     a2, 0x4378
     mv      a4, s2
     mv      a5, s4
@@ -23,6 +55,7 @@ glassly_router_gate:
 1:  /* handled: leave through the router's own epilogue */
     li      t1, 0x0426e112
     jr      t1
+#endif
 
 /* Flush gate. The frame task's only panel write (0x041fd63c) calls here with
  * `auipc ra; jalr ra` in place of `c.mv a4,s2; c.li s3,0; c.lw a5,16(a5);
@@ -34,8 +67,13 @@ glassly_router_gate:
     .balign 4
     .globl glassly_flush_gate
 glassly_flush_gate:
+#ifdef NIMO_1164
+    mv      a4, s1
+    mv      a3, s4
+#else
     mv      a4, s2
     li      s3, 0
+#endif
     li      t0, NIMO_RAM_BASE
     lbu     t1, NIMO_RAM_OWNED(t0)
     bnez    t1, 2f
@@ -67,12 +105,12 @@ glassly_kick_gate:
     li      t0, NIMO_RAM_BASE
     lbu     t1, NIMO_RAM_OWNED(t0)
     bnez    t1, 4f
-    lbu     a5, 1157(gp)
+    lbu     a5, KICK_OFFSET(gp)
     beqz    a5, 3f
     addi    sp, sp, -32
-    li      t1, 0x041f7044
+    li      t1, KICK_REJOIN
     jr      t1
-3:  li      t1, 0x041f705c
+3:  li      t1, KICK_TAIL
     jr      t1
 4:  lw      t1, NIMO_RAM_GATE_SKIPS(t0)
     addi    t1, t1, 1
@@ -119,11 +157,19 @@ glassly_input_gate:
     addi    sp, sp, 16
     beqz    t0, 6f
     ret
-6:  addi    sp, sp, -128
+6:
+#ifdef NIMO_1164
+    addi    sp, sp, -416
+    sw      s0, 408(sp)
+    sw      s1, 404(sp)
+    li      t1, 0x0421c386
+#else
+    addi    sp, sp, -128
     sw      s0, 120(sp)
     sw      s1, 116(sp)
     sw      s3, 108(sp)
     li      t1, 0x04208dda
+#endif
     jr      t1
 
 /* Notification intake gate. The stock ANCS attribute handler (0x04273e38)
@@ -141,7 +187,7 @@ glassly_ancs_intake_gate:
     call    glassly_ancs_intake
     bnez    a0, 9f
     lw      a0, 8(sp)
-    li      t1, 0x0428c846
+    li      t1, ANCS_INTAKE
     jalr    ra, t1, 0
 9:  lw      ra, 12(sp)
     addi    sp, sp, 16
@@ -172,7 +218,7 @@ glassly_ancs_whitelist_gate:
     sw      s0, 8(sp)
     sw      s1, 4(sp)
     sw      ra, 12(sp)
-    li      t1, 0x042767d8
+    li      t1, ANCS_REJOIN
     jr      t1
 
 /* Head gate. The head detector's result call in the accelerometer drain
@@ -187,9 +233,9 @@ glassly_head_gate:
     sw      a0, 8(sp)
     call    glassly_head_event
     lw      a0, 8(sp)
-    li      t1, 0x041faeca
+    li      t1, HEAD_CALLBACK
     jalr    ra, t1, 0
-    li      t1, 0x04277b18
+    li      t1, STILL_RESET
     jalr    ra, t1, 0
     lw      ra, 12(sp)
     addi    sp, sp, 16
@@ -207,13 +253,13 @@ glassly_imu_gate:
     sw      ra, 12(sp)
     sw      a0, 8(sp)
     sw      a1, 4(sp)
-    li      t1, 0x0422c3a4
+    li      t1, IMU_COPY
     jalr    ra, t1, 0
     lw      a0, 8(sp)
     lw      a1, 4(sp)
     call    glassly_imu_batch
     lw      ra, 12(sp)
     addi    sp, sp, 16
-    lhu     a1, -556(s0)
+    lhu     a1, IMU_COUNT(s0)
     ret
 

@@ -113,7 +113,7 @@ static uint32_t identity(uint8_t *out)
     out[n++] = STATUS_OK;
     n = append(out, n, "{\"version\":\"GLASSLYCFW/" STR(GLASSLY_CFW_REVISION)
                        "\",\"revision\":" STR(GLASSLY_CFW_REVISION)
-                       ",\"platform\":\"nimo\",\"base\":\"1.1.5.1\",\"arm\":\"");
+                       ",\"platform\":\"nimo\",\"base\":\"" NIMO_BASE_VERSION "\",\"arm\":\"");
     n = append(out, n, nimo_is_master() ? "master" : "slave");
     n = append(out, n, "\",\"eye\":\"");
     n = append(out, n, NIMO_IS_LEFT ? "left" : "right");

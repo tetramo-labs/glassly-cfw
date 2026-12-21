@@ -7,13 +7,18 @@ smart glasses (BitFantasy, vendor project `focus01`). The sibling projects are
 MemoMind One, so that project's container tooling and appended-runtime
 approach are the starting point here.
 
+The latest development build is **GLASSLYCFW/17** for the 1.1.6.4 Release
+image (db4148). It keeps the vendor's new partition layout and includes all
+revision 16 features. See the [build and verification record](docs/release-cfw17.md).
+Boot, upgrade, rollback and physical behavior on this base remain unverified.
+The Glassly dev app offers this build and stock 1.1.6.4. The desktop flasher does not.
+
 Nimo-4026 runs GLASSLYCFW/10, flashed from the Glassly repo's
 `mobile/modules/bluetooth-sdk/tools/nimo-mac` harness. Boot verification and
 the full 35-step hardware suite passed, including physical touch input, and the
 wearer confirmed both eyes look correct. Live iPhone notification delivery remains
 unverified. See [the flash record](docs/hardware-cfw10-2026-11-16.md) and
-`docs/runtime.md` for the revision details. The claims below are offline
-evidence from the two vendor OTA images.
+`docs/runtime.md` for the revision details. The early findings below describe the initial 0.1.x images.
 
 GLASSLYCFW/11 is prepared and verified offline, with matching app fixes; see
 [the v11 release record](docs/release-cfw11.md). It has not been flashed.
@@ -65,10 +70,19 @@ keeps revision 16 and the same seven streams. Offline only.
 | `docs/stock-dynamic-layout.md` | the 0xFD page in our own words and how the Glassly App uses it |
 | `docs/plan.md` | phases from the stock renderer to a flashable CFW |
 | `docs/vendor-sources.md` | where the proprietary vendor material lives locally |
-| `analysis/container-manifest-*.json` | inspect reports (sizes and hashes) for both vendor images |
+| `analysis/container-manifest-*.json` | inspect reports (sizes and hashes) for the vendor images |
 | `captures/`, `analysis/extracted/` | local only: vendor images and their extracted segments |
 
 ## Reproduce
+
+For revision 17, place the exact stock image in `captures/firmware/` and see
+[the release record](docs/release-cfw17.md) for the pinned test inputs.
+
+```sh
+python3 scripts/build_runtime.py captures/firmware/ota-1.1.6.4-20261211221840-db4148.bin 17
+```
+
+For the earlier Dynamic Layout investigation:
 
 ```sh
 python3 scripts/nimo_ota.py inspect captures/firmware/ota-0.1.1.1-20260827164351-537cf1-dirty-dynamic-v1.bin

@@ -12,9 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_cfw  # noqa: E402
 import build_runtime  # noqa: E402
 import nimo_ota  # noqa: E402
+import stock_1164  # noqa: E402
 
 FIRMWARE = Path(__file__).resolve().parents[1] / "captures" / "firmware"
 IMAGES = {
+    "ota-1.1.6.4-20261211221840-db4148.bin": (
+        "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0", 6),
     "ota-0.1.0.15-20260724160441-bd9806-mentros.bin": (
         "8eb058b4fd5bc467f33e3c257a7a744fb48484227854a8a2d09210ce7f173612", 4),
     "ota-0.1.1.1-20260827164351-537cf1-dirty-dynamic-v1.bin": (
@@ -82,6 +85,10 @@ class SyntheticContainerTests(unittest.TestCase):
         self.assertEqual(result[18:22], source[18:22])
         self.assertEqual(result[26:], source[26:])
         self.assertNotEqual(result[14:18], source[14:18])
+        release = build_runtime.label_cfw(source, build_runtime.profile_for(17))
+        report, _ = nimo_ota.unpack_ota(release)
+        self.assertEqual(report["inner_header_words"][0], "0x20206004")
+        self.assertEqual(release[26:], source[26:])
 
     def test_cfw_label_refuses_corruption_and_unexpected_headers(self):
         source = synthetic(6, meta_row=3)
@@ -107,6 +114,19 @@ class SyntheticContainerTests(unittest.TestCase):
         self.assertEqual(rebuilt[4]["raw"][32:], body)
         with self.assertRaises(ValueError):
             nimo_ota.repack(data, {3: bytes(10)})
+
+    def test_release_checksum_tracks_repacked_streams(self):
+        data = bytearray(synthetic(6, meta_row=3))
+        struct.pack_into("<II", data, 26, 0x7f, 0)
+        struct.pack_into("<I", data, 30, nimo_ota.release_checksum(data, 146))
+        struct.pack_into(">I", data, 14, zlib.crc32(data[18:]))
+        rebuilt = bytearray(nimo_ota.repack(bytes(data), {0: bytes(64)}))
+        self.assertNotEqual(data[30:34], rebuilt[30:34])
+        nimo_ota.unpack_ota(rebuilt)
+        rebuilt[30:34] = data[30:34]
+        struct.pack_into(">I", rebuilt, 14, zlib.crc32(rebuilt[18:]))
+        with self.assertRaisesRegex(ValueError, "Release checksum mismatch"):
+            nimo_ota.unpack_ota(rebuilt)
 
     def test_unchanged_repack_is_identical(self):
         data = synthetic(4)
@@ -185,6 +205,11 @@ class BuildCfwTests(unittest.TestCase):
             build_cfw.apply_edits(body, [dict(edit, old="Phon")])
         with self.assertRaises(ValueError):
             build_cfw.apply_edits(body, [dict(edit, new="Glassly")])
+
+    def test_1164_rejects_out_of_range_bitmap_delta(self):
+        records = struct.pack("<4I", 0, 0, 256, 0)
+        with self.assertRaisesRegex(ValueError, "bitmap delta"):
+            stock_1164.pack_records(records)
 
     def test_glasslycfw_1_builds_from_the_vendor_images(self):
         expected = {

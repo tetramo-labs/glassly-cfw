@@ -1,6 +1,6 @@
 # NIMO OTA container
 
-Both vendor images parse with `scripts/nimo_ota.py`, which validates every
+All four vendor images parse with `scripts/nimo_ota.py`, which validates every
 checksum layer and accounts for every byte. This is container evidence only;
 it says nothing about what the updater or bootloader accept.
 
@@ -9,10 +9,10 @@ it says nothing about what the updater or bootloader accept.
 The container is the WuQi ADK update format also used by the MemoMind One
 (`glassly-memomind-one-cfw/analysis/firmware-format.md`), with two
 differences: the outer magic is two zero bytes instead of `ME`, and the
-component count is not fixed (4 in 0.1.0.15, 6 in 0.1.1.1 and 1.1.5.1). The
+component count is not fixed (4 in 0.1.0.15, 6 in the three later images). The
 parser derives the row count from the table CRC and the first stream's header,
 and finds the partition-metadata row by its flash range (2, 0): 0.1.x images
-put it first, 1.1.5.1 fourth.
+put it first, 1.1.x images fourth.
 
 | Field | Offset | Content |
 |---|---:|---|
@@ -21,7 +21,7 @@ put it first, 1.1.5.1 fourth.
 | Reserved | 10 | zero |
 | Outer CRC32 | 14 | BE32 over bytes 18..EOF |
 | Inner magic | 18 | LE32 `0xabcd6543` |
-| Inner words | 22, 26, 30 | Stock LE32 `1`, row mask (`0x1f` or `0x7f`), `0xffffffff` |
+| Inner words | 22, 26, 30 | Stock LE32 `1`, `0x1f` (0.1.0.15) / `0x7f` (later images), `0xffffffff` or the combined checksum (1.1.6.4) |
 | Stream table | 34 | (N+1) × 16 bytes: unpacked size, packed size, flash start, flash end; one row is the partition metadata, flash range (2, 0) |
 | Table CRC32 | 50 + 16N | LE32 over bytes 34 .. 50+16N |
 | Streams | 54 + 16N | LZMA-alone (`5d 00 80 00 00`, 32 KiB dictionary) with an explicit LE64 size, one per table row in table order |
@@ -42,9 +42,9 @@ device state. The success path sets verdict 3 at `0x041de4fa`. A refusal here
 precedes the first transfer of the inner header. Record the verdict and phase
 when investigating a failed install.
 
-MemoMind One stores its packed firmware version at offset 22. The three
+MemoMind One stores its packed firmware version at offset 22. The four
 NIMO stock builds examined here all put `1` there, including 1.1.5.1 whose
-GET_VERSION routine at `0x043009d2` returns `0x10205001`. The NIMO runtime
+GET_VERSION routine at `0x043009d2` returns `0x10205001`. For 1.1.5.1 the NIMO runtime
 builder writes the full word `0x20205001` (2.1.5.1 in that 4/7/9/12-bit
 format) and refreshes the outer CRC. Changing only the major nibble of
 `1` would encode 2.0.0.1. The installed version and all component headers
@@ -75,7 +75,32 @@ needs a full install on a developer pair running newer stock, checks of
 both arms after reboot, the hardware suite and a stock restore. The original
 asset remains available for clients pinned to its digest.
 
-## Partition map (shared by both images)
+Revision 17 uses 1.1.6.4 and labels the OTA word `0x20206004` (2.1.6.4).
+
+## Command 232 and the 1.1.6.4 checksum
+
+In stock 1.1.6.4 the verifier at `0x0433f26c` first calls `0x042c340e`.
+With the partition service initialized, it checks the magic, seven-row mask,
+bounds and a combined checksum. The little-endian word at file offset 30
+must equal the table CRC32 at 146 XOR the compressed-stream CRC32 at EOF−4
+XOR `0x46533133`. The old sentinel `0xffffffff` fails. The caller returns 1
+on this failure. If the check passes, `0x0433ebe4` independently recomputes
+the CRCs. Neither stock verifier requires the major-version change at 22.
+
+The stage 2 completion path at `0x041e0bc6` calls the verifier and passes its
+result to `0x041e02aa`. An error there records 4 via `0x041e024e`. Command
+232 at `0x041def34` returns status 1, the request sequence and that code.
+Thus `01 df 04` is an error with sequence `df`. Other failures can also
+set code 4. A can-update refusal is a different, earlier operation.
+
+[The offline test](../tests/rv32/stock_ota_test.py) runs both stock verifiers
+with simulated staging memory. It reproduces `01df04` on the 1.1.6.4 code
+with stock 1.1.5.1, the revision 16 OTA and a stale checksum on revision 17.
+Stock 1.1.6.4 and the corrected revision 17 pass without a stage 2 error.
+It stops before the completion callback and exercises the error reply
+separately. It does not simulate radio delivery, the peer arm or boot.
+
+## Partition types
 
 | Type | Flash | Load | Role (inferred) |
 |---:|---|---|---|
@@ -96,9 +121,19 @@ Application image placement:
 | 0.1.0.15 | `0x254000..0x4ac000` | `0x04254020` | 2,161,680 | 2,457,600 | 295,888 |
 | 0.1.1.1 | `0x1b4000..0x42c000` | `0x041b4020` | 2,383,776 | 2,588,672 | 204,864 |
 | 1.1.5.1 | `0x1b4000..0x42c000` | `0x041b4020` | 2,505,140 | 2,588,672 | 83,532 |
+| 1.1.6.4 | `0x1b4000..0x46c000` | `0x041b4020` | 2,841,980 | 2,850,816 | 8,804 |
+
+1.1.6.4 (2026-12-11, db4148) uses the Release build of ADK 1.3.11.21.
+The application allocation grew by 256 KiB. Types 0x90 and 0x91 moved to
+`0x46c000` and `0x46d000`. Type 0xa0 now spans `0x46e000..0x4de000`, so
+its allocation shrank by the same 256 KiB. Staging still begins at
+`0x4de000`. Compared with 1.1.5.1 the application, Bluetooth/system and DSP
+bodies changed. All three small data bodies match. The word at file offset
+30 changed from all ones to `0xe493386b`. Repacking recalculates it after both CRCs.
+See the [container report](../analysis/container-manifest-1.1.6.4.json).
 
 1.1.5.1 (2026-10-27, commit 8e6f7a, built from `new_arch_0827/focus01-glass-dev`)
-is the vendor app's current update; it was rebuilt byte for byte from the
+was rebuilt byte for byte from the
 2026-11-09 capture. It keeps the 0.1.1.1 partition map and the WASM runtime
 but has no Dynamic Layout page.
 
@@ -137,9 +172,9 @@ carries:
   125 s. The iOS vendor app timed out at device info on the same glasses. From
   the Mac, the RFCOMM OTA service (SDP UUID 0x7034, channel 6) answered device
   info on 2026-11-09 as well; the Glassly flasher uses GATT on every platform.
-- 0.1.1.1 only (not 0.1.0.15 or 1.1.5.1): the Dynamic Layout screen (`[DYNAMIC_LAYOUT]`,
-  `cli_dynamic_layout`, "V1 Dynamic", preflight/render rejection logs) and a
-  WASM application runtime (WAMR-style interpreter strings, `csdk_*` host
+- Only 0.1.1.1 contains the known markers for the Dynamic Layout screen (`[DYNAMIC_LAYOUT]`,
+  `cli_dynamic_layout`, "V1 Dynamic", preflight/render rejection logs).
+  Both 1.1.x images and 0.1.1.1 contain markers for a WASM application runtime (WAMR-style interpreter strings, `csdk_*` host
   modules: `csdk_h_dash`, `csdk_h_disp`, `csdk_h_render`, `csdk_h_notif`,
   `csdk_h_ota`, `csdk_h_sys`, `csdk_h_time`, `csdk_perm`, `csdk_reg`,
   `csdk_framer`; `installed wasm app='%s' surfaces=%u caps=0x%x`,
@@ -155,4 +190,4 @@ python3 -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
 `analysis/container-manifest-*.json` are the inspect reports (hashes and sizes
-only) for both vendor images.
+only) for the original two images and 1.1.6.4.

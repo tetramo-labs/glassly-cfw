@@ -6,8 +6,7 @@ the router gate, glassly_command, the UI-task jobs, the scene pump and the
 flush gate. Every stock entry point the runtime binds is a hooked `ret` that a
 Python mock answers: the heap is a real arena, gui_post_async queues the job
 for a separate UI-task stack, the critical section, display mutex, panel,
-clock and LVGL timer are mocks too. The stock application body from the
-vendor image is mapped underneath: built-in text calls the stock font's
+clock and LVGL timer are mocks too. The repacked OTA application is mapped directly: built-in text calls the stock font's
 get_glyph_dsc, which runs for real over the stock font tables.
 
 Strict like the device (Unicorn itself would accept all of these):
@@ -22,8 +21,8 @@ A trap raises DeviceFault: on the glasses it is a reset. The run also records
 the peak stack depth per task and every multi-byte read of packet bytes.
 
 The hardware step list (tests/hardware/steps-<revision>.json) replays in
-order with the payloads the Mac harness sends and the heap the glasses
-reported (194,520 bytes free before the lease). This checks the compiled code
+order with the payloads the Mac harness sends and a constrained heap (measured on 1.1.5.1,
+estimated on 1.1.6.4). This checks the compiled code
 and the gates' register contracts, not the stock firmware or a device. Run
 with the Unicorn venv (~/dev/glassly-memomind-one-cfw/.tools/rv32-tests-venv).
 """
@@ -47,16 +46,8 @@ import runtime_scan  # noqa: E402
 import scene_packets  # noqa: E402
 
 TOOLS = ROOT / ".tools/riscv-toolchain/xpack-riscv-none-elf-gcc-15.2.0-1/bin"
-STOCK_IMAGE = ROOT / "captures/firmware/ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin"
 LOAD = 0x041B4020
-# Built-in text runs the stock get_glyph_dsc (0x04243e8a) for real over the
-# stock image's Montserrat 16 tables: cmaps, descriptor, bitmaps, glyph
-# descriptors, the font record and the sparse code list (runtime/nimo/stock.h).
-FONT = 0x0431EE44
-FONT_TABLES = (0x0431B0B8, 0x0431EEE4)
 RAM, RAM_SIZE = 0x02000000, 0x00100000
-LIT, BLANK, LEFT, DISPLAY_ON = 0x02011A3A, 0x02012A38, 0x02011B18, 0x02011FA6
-PANEL_UP, PANEL_BRIGHTNESS = 0x020121BE, 0x0201198E
 HEAP, HEAP_SIZE = 0x03000000, 0x00200000
 SCRATCH = 0x03E00000
 PAYLOAD_AREA = (SCRATCH, SCRATCH + 0x10000)
@@ -69,38 +60,87 @@ ROUTER_STACK = (0x03EF0000, 0x03F00000)  # size unknown on the device; 64 KiB wi
 STACK_TOP = ROUTER_STACK[1]
 RETURN = 0x05000000
 FAKE_FLUSH = 0x05001000
-ROUTER_UNROUTED, ROUTER_EPILOGUE = 0x0426E036, 0x0426E112
-KICK_REJOIN, KICK_TAIL = 0x041F7044, 0x041F705C   # the frame kick after the hooked bytes; its frame-task tail call
-KICK_FLAG = 0x02011FA5                             # 1157(gp): the byte the kick tests first
-UI_DISPATCH_REJOIN = 0x04208DDA                    # the stock UI dispatcher after the hooked prologue
-ANCS_WHITELIST_REJOIN = 0x042767D8                 # the stock whitelist check after the hooked prologue
-ANCS_INTAKE_RETURN = 0x0427400E                    # the ANCS attribute handler after the hooked call
-GP = 0x02011B20
-# The stock framebuffers and their index bytes (runtime/nimo/stock.h). The
-# machine starts flipped (front 0, back 1), so the lease's canvas is buffer 0.
-FB, FB_BYTES = 0x0202F064, 0x12750
-FB_BACK, FB_FRONT = 0x020120FB, 0x0201198A
-STOCK = {
-    "peer_ui": 0x041FC078, "send_response": 0x0426E2D6, "is_master": 0x041FC24E, "gui_post_async": 0x04206CF2,
-    "malloc": 0x041FA772, "free": 0x041FA784, "heap_free": 0x042F7AEA, "heap_largest": 0x042F7A38,
-    "now_ms": 0x041FA73C, "display_mutex": 0x041FC706, "os_lock": 0x0200ED06, "os_unlock": 0x0200ED7E,
-    "panel_flush": 0x04200DB2, "set_brightness": 0x041FEC90, "repaint_all": 0x041FE71A,
-    "cancel_auto_off": 0x04268164, "lv_screen_active": 0x0424143C, "lv_obj_invalidate": 0x04233F3A,
-    "lv_timer_create": 0x0423F7F8, "lv_timer_delete": 0x0423F89E,
-    "critical_enter": 0x041FA74E, "critical_exit": 0x041FA760, "ancs_intake": 0x0428C846,
-    "head_callback": 0x041FAECA, "still_reset": 0x04277B18, "imu_copy": 0x0422C3A4,
-    "light_read": 0x041FF79C, "light_power": 0x041FAF7E, "display_wake": 0x04269DE2,
-}
 MUTEX, SCREEN, TIMER, LIGHT_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300
 # The light sensor's driver flag, the stock auto-brightness's power request and the factory stream flag.
-LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x0201221F, 0x02012A77, 0x02012E5A
 LIGHT_RELAY = 0x7E2D
 W, H, STRIDE = 540, 280, 270
-HW_HEAP_FREE = 194_520                 # step 2 on the glasses, 2026-11-09
+FB_BYTES = 0x12750
 HW_LARGEST_GAP = 194_520 - 190_020
 STAGES = ["idle", "router", "posted", "dispatch", "render", "present", "reply", "done", "tick"]
 RESULTS = []
 EVIDENCE = {}
+
+
+class Debug1151:
+    IMAGE = "ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin"
+    IMU_OFFSET = 556
+    UI_FRAME = 128
+    UI_SAVES = ((120, 8), (116, 9), (108, 19))
+    # Built-in text runs the stock get_glyph_dsc (0x04243e8a) for real over the
+    # stock image's Montserrat 16 tables: cmaps, descriptor, bitmaps, glyph
+    # descriptors, the font record and the sparse code list (runtime/nimo/stock.h).
+    FONT = 0x0431EE44
+    FONT_TABLES = (0x0431B0B8, 0x0431EEE4)
+    LIT, BLANK, LEFT, DISPLAY_ON = 0x02011A3A, 0x02012A38, 0x02011B18, 0x02011FA6
+    PANEL_UP, PANEL_BRIGHTNESS = 0x020121BE, 0x0201198E
+    ROUTER_UNROUTED, ROUTER_EPILOGUE = 0x0426E036, 0x0426E112
+    KICK_REJOIN, KICK_TAIL = 0x041F7044, 0x041F705C   # the frame kick after the hooked bytes; its frame-task tail call
+    KICK_FLAG = 0x02011FA5                             # 1157(gp): the byte the kick tests first
+    UI_DISPATCH_REJOIN = 0x04208DDA                    # the stock UI dispatcher after the hooked prologue
+    ANCS_WHITELIST_REJOIN = 0x042767D8                 # the stock whitelist check after the hooked prologue
+    ANCS_INTAKE_RETURN = 0x0427400E                    # the ANCS attribute handler after the hooked call
+    GP = 0x02011B20
+    # The stock framebuffers and their index bytes (runtime/nimo/stock.h). The
+    # machine starts flipped (front 0, back 1), so the lease's canvas is buffer 0.
+    FB = 0x0202F064
+    FB_BACK, FB_FRONT = 0x020120FB, 0x0201198A
+    STOCK = {
+        "peer_ui": 0x041FC078, "send_response": 0x0426E2D6, "is_master": 0x041FC24E, "gui_post_async": 0x04206CF2,
+        "malloc": 0x041FA772, "free": 0x041FA784, "heap_free": 0x042F7AEA, "heap_largest": 0x042F7A38,
+        "now_ms": 0x041FA73C, "display_mutex": 0x041FC706, "os_lock": 0x0200ED06, "os_unlock": 0x0200ED7E,
+        "panel_flush": 0x04200DB2, "set_brightness": 0x041FEC90, "repaint_all": 0x041FE71A,
+        "cancel_auto_off": 0x04268164, "lv_screen_active": 0x0424143C, "lv_obj_invalidate": 0x04233F3A,
+        "lv_timer_create": 0x0423F7F8, "lv_timer_delete": 0x0423F89E,
+        "critical_enter": 0x041FA74E, "critical_exit": 0x041FA760, "ancs_intake": 0x0428C846,
+        "head_callback": 0x041FAECA, "still_reset": 0x04277B18, "imu_copy": 0x0422C3A4,
+        "light_read": 0x041FF79C, "light_power": 0x041FAF7E, "display_wake": 0x04269DE2,
+    }
+    LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x0201221F, 0x02012A77, 0x02012E5A
+    HW_HEAP_FREE = 194_520                 # step 2 on the glasses, 2026-11-09
+
+
+class Release1164:
+    IMAGE = "ota-1.1.6.4-20261211221840-db4148.bin"
+    IMU_OFFSET = 564
+    UI_FRAME = 416
+    UI_SAVES = ((408, 8), (404, 9))
+    FONT = 0x04363574
+    FONT_TABLES = (0x0435F7E8, 0x04363614)
+    LIT, BLANK, LEFT, DISPLAY_ON = 0x02012154, 0x02013554, 0x02012258, 0x0201288A
+    PANEL_UP, PANEL_BRIGHTNESS = 0x02012BA2, 0x020120AA
+    ROUTER_UNROUTED, ROUTER_EPILOGUE = 0x0428C5B4, 0x0428C68C
+    KICK_REJOIN, KICK_TAIL = 0x042059E0, 0x042059F8
+    KICK_FLAG = 0x02012889
+    UI_DISPATCH_REJOIN = 0x0421C386
+    ANCS_WHITELIST_REJOIN = 0x0429EAFA
+    ANCS_INTAKE_RETURN = 0x0429C33C
+    GP = 0x02012128
+    FB = 0x020358C4
+    FB_BACK, FB_FRONT = 0x02012A77, 0x020120A6
+    STOCK = {
+        "peer_ui": 0x0420C0C6, "send_response": 0x0428C88C, "is_master": 0x0420C296, "gui_post_async": 0x042198BC,
+        "malloc": 0x04209522, "free": 0x04209534, "heap_free": 0x0433B49A, "heap_largest": 0x0433B3E8,
+        "now_ms": 0x042094EC, "display_mutex": 0x0420C8D2, "os_lock": 0x0420C91E, "os_unlock": 0x0420C946,
+        "panel_flush": 0x042126AA, "set_brightness": 0x0420FB50, "repaint_all": 0x0420F470,
+        "cancel_auto_off": 0x042843E0, "lv_screen_active": 0x0426275C, "lv_obj_invalidate": 0x04253F8E,
+        "lv_timer_create": 0x04260B18, "lv_timer_delete": 0x04260BBE,
+        "critical_enter": 0x042094FE, "critical_exit": 0x04209510, "ancs_intake": 0x042D0B7C,
+        "head_callback": 0x0420A128, "still_reset": 0x042A02F8, "imu_copy": 0x0424B214,
+        "light_read": 0x0420AA80, "light_power": 0x0420A930, "display_wake": 0x04286138,
+    }
+    LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x02012C07, 0x02013593, 0x02013AAE
+    # Stress case: apply the entire reduction in the static heap to the 1.1.5.1 measurement.
+    HW_HEAP_FREE = 194_520 - 67_664
 
 
 class DeviceFault(Exception):
@@ -113,11 +153,21 @@ def check(condition, message):
 
 
 @functools.lru_cache(maxsize=1)
-def stock_body(path=STOCK_IMAGE):
+def stock_body():
+    path = ROOT / "captures/firmware" / hw.IMAGE
     check(path.is_file(), f"{path} is required: built-in text runs the stock glyph code over its font tables")
     _, streams = nimo_ota.unpack_ota(path.read_bytes())
     app = next(s for s in streams if s["info"].get("partition_type") == 0x20)
     return bytes(app["raw"][32:])
+
+
+@functools.lru_cache(maxsize=1)
+def application(build):
+    report = json.loads((build / "build.json").read_text())
+    image = image_path.read_bytes()
+    check(nimo_ota.sha(image) == report["output_sha256"], "OTA differs from build report")
+    _, streams = nimo_ota.unpack_ota(image)
+    return next(s["raw"][32:] for s in streams if s["info"].get("partition_type") == 0x20)
 
 
 def readelf(build):
@@ -144,20 +194,17 @@ class Machine:
         origin = int(report["runtime_origin"], 16)
         self.blob = (origin, origin + len(blob))
         self.uc = u.Uc(u.UC_ARCH_RISCV, u.UC_MODE_RISCV32)
-        base = origin & ~0xFFF
-        self.uc.mem_map(base, (origin + len(blob) - base + 0xFFF) & ~0xFFF, u.UC_PROT_READ | u.UC_PROT_EXEC)
-        # The stock application body, executable; the mocked entry points below become `ret`.
-        body = stock_body()
+        body = application(build)
         body_page = LOAD & ~0xFFF
-        check(LOAD + len(body) <= origin, "stock body overlaps the runtime")
-        self.uc.mem_map(body_page, base - body_page, u.UC_PROT_READ | u.UC_PROT_EXEC)
+        end_page = (LOAD + len(body) + 0xFFF) & ~0xFFF
+        check(body[origin - LOAD:origin - LOAD + len(blob)] == blob, "runtime differs from OTA")
+        self.uc.mem_map(body_page, end_page - body_page, u.UC_PROT_READ | u.UC_PROT_EXEC)
         self.uc.mem_write(LOAD, body)
-        self.uc.mem_write(origin, blob)
-        stops = [ROUTER_UNROUTED, ROUTER_EPILOGUE, KICK_REJOIN, KICK_TAIL, UI_DISPATCH_REJOIN, ANCS_WHITELIST_REJOIN,
-                 ANCS_INTAKE_RETURN]
-        pages = sorted({a & ~0xFFF for a in [*STOCK.values(), *stops]} - {RAM & ~0xFFF})
+        stops = [hw.ROUTER_UNROUTED, hw.ROUTER_EPILOGUE, hw.KICK_REJOIN, hw.KICK_TAIL, hw.UI_DISPATCH_REJOIN, hw.ANCS_WHITELIST_REJOIN,
+                 hw.ANCS_INTAKE_RETURN]
+        pages = sorted({a & ~0xFFF for a in [*hw.STOCK.values(), *stops]} - {RAM & ~0xFFF})
         for page in pages:
-            if not RAM <= page < RAM + RAM_SIZE and not body_page <= page < base:
+            if not RAM <= page < RAM + RAM_SIZE and not body_page <= page < end_page:
                 self.uc.mem_map(page, 0x1000, u.UC_PROT_READ | u.UC_PROT_EXEC)
         self.uc.mem_map(RAM, RAM_SIZE, u.UC_PROT_READ | u.UC_PROT_WRITE | u.UC_PROT_EXEC)
         self.uc.mem_map(HEAP, HEAP_SIZE, u.UC_PROT_READ | u.UC_PROT_WRITE)
@@ -165,19 +212,19 @@ class Machine:
         self.uc.mem_map(RETURN, 0x2000, u.UC_PROT_READ | u.UC_PROT_EXEC)
         ret = struct.pack("<I", 0x00008067)
         self.by_address = {}
-        for name, address in STOCK.items():
+        for name, address in hw.STOCK.items():
             self.uc.mem_write(address, ret)
             self.by_address[address] = name
         for address in (RETURN, FAKE_FLUSH, *stops):
             self.uc.mem_write(address, ret)
-        self.uc.mem_write(FB, bytes([0x3C]) * FB_BYTES + bytes([0x5A]) * FB_BYTES)
-        self.uc.mem_write(FB_FRONT, b"\x00")
-        self.uc.mem_write(FB_BACK, b"\x01")
-        self.uc.mem_write(LEFT, bytes([1 if left else 0]))
-        self.uc.mem_write(DISPLAY_ON, b"\x01")
-        self.uc.mem_write(PANEL_UP, b"\x01")
-        self.uc.mem_write(PANEL_BRIGHTNESS, struct.pack("<H", 4))   # Nimo-4026's level, 2026-11-10
-        self.uc.mem_write(BLANK, struct.pack("<I", 5))
+        self.uc.mem_write(hw.FB, bytes([0x3C]) * FB_BYTES + bytes([0x5A]) * FB_BYTES)
+        self.uc.mem_write(hw.FB_FRONT, b"\x00")
+        self.uc.mem_write(hw.FB_BACK, b"\x01")
+        self.uc.mem_write(hw.LEFT, bytes([1 if left else 0]))
+        self.uc.mem_write(hw.DISPLAY_ON, b"\x01")
+        self.uc.mem_write(hw.PANEL_UP, b"\x01")
+        self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", 4))   # Nimo-4026's level, 2026-11-10
+        self.uc.mem_write(hw.BLANK, struct.pack("<I", 5))
         if crumbs is not None:
             self.uc.mem_write(self.crumbs[0], crumbs)
         self.replies, self.queue, self.flushes, self.calls = [], [], [], []
@@ -193,15 +240,15 @@ class Machine:
         self.fault_hook = None
         self.allowed = [  # (lo, hi, writable) of stock RAM the runtime may touch
             (self.ram_block[0], self.ram_block[1], True), (self.crumbs[0], self.crumbs[1], True),
-            (LIT, LIT + 1, True), (BLANK, BLANK + 4, True), (LEFT, LEFT + 1, False),
-            (DISPLAY_ON, DISPLAY_ON + 1, False), (PANEL_UP, PANEL_UP + 1, False),
-            (PANEL_BRIGHTNESS, PANEL_BRIGHTNESS + 2, False), (KICK_FLAG, KICK_FLAG + 1, False),
-            (FB_BACK, FB_BACK + 1, True), (FB_FRONT, FB_FRONT + 1, True),
-            (LIGHT_POWERED, LIGHT_POWERED + 1, False), (LIGHT_WANTED, LIGHT_WANTED + 1, False),
-            (LIGHT_FACTORY, LIGHT_FACTORY + 1, False),
-            (FB, FB + FB_BYTES, True), (FB + FB_BYTES, FB + 2 * FB_BYTES, False)]
+            (hw.LIT, hw.LIT + 1, True), (hw.BLANK, hw.BLANK + 4, True), (hw.LEFT, hw.LEFT + 1, False),
+            (hw.DISPLAY_ON, hw.DISPLAY_ON + 1, False), (hw.PANEL_UP, hw.PANEL_UP + 1, False),
+            (hw.PANEL_BRIGHTNESS, hw.PANEL_BRIGHTNESS + 2, False), (hw.KICK_FLAG, hw.KICK_FLAG + 1, False),
+            (hw.FB_BACK, hw.FB_BACK + 1, True), (hw.FB_FRONT, hw.FB_FRONT + 1, True),
+            (hw.LIGHT_POWERED, hw.LIGHT_POWERED + 1, False), (hw.LIGHT_WANTED, hw.LIGHT_WANTED + 1, False),
+            (hw.LIGHT_FACTORY, hw.LIGHT_FACTORY + 1, False),
+            (hw.FB, hw.FB + FB_BYTES, True), (hw.FB + FB_BYTES, hw.FB + 2 * FB_BYTES, False)]
         self.tick_ms = 10
-        for address in [*STOCK.values(), RETURN, FAKE_FLUSH, *stops]:
+        for address in [*hw.STOCK.values(), RETURN, FAKE_FLUSH, *stops]:
             self.uc.hook_add(u.UC_HOOK_CODE, self.stub, begin=address, end=address)
         funcs = runtime_scan.parse_listing((build / "runtime.asm").read_text(),
                                            runtime_scan.code_ranges(readelf(build)))
@@ -284,7 +331,7 @@ class Machine:
                 self.fault("stack", f"{what} outside the {self.context} task's stack")
             if address < self.min_sp:
                 self.min_sp = address
-        elif not ((self.blob[0] <= address < self.blob[1] or FONT_TABLES[0] <= address and end <= FONT_TABLES[1])
+        elif not ((self.blob[0] <= address < self.blob[1] or hw.FONT_TABLES[0] <= address and end <= hw.FONT_TABLES[1])
                   and not write):
             self.fault("access fault", what)
 
@@ -293,7 +340,7 @@ class Machine:
         return max(0, self.heap_base_free - sum(n + 8 for n in self.allocations.values()))
 
     def stub(self, uc, address, size, data):
-        if address in (RETURN, ROUTER_UNROUTED, ROUTER_EPILOGUE, KICK_REJOIN, KICK_TAIL, UI_DISPATCH_REJOIN):
+        if address in (RETURN, hw.ROUTER_UNROUTED, hw.ROUTER_EPILOGUE, hw.KICK_REJOIN, hw.KICK_TAIL, hw.UI_DISPATCH_REJOIN):
             self.stopped_at = address
             uc.emu_stop()
             return
@@ -362,7 +409,7 @@ class Machine:
             self.flushes.append((a[2], a[4], a[0], rows))
         elif name == "set_brightness":
             if a[0] <= 32:
-                self.uc.mem_write(PANEL_BRIGHTNESS, struct.pack("<H", a[0]))
+                self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", a[0]))
             else:
                 result = 1
         elif name == "lv_screen_active":
@@ -388,7 +435,7 @@ class Machine:
         elif name == "light_read":
             lo, hi = self.stack_window()
             check(a[0] % 2 == 0 and lo <= a[0] < hi, f"lux pointer {a[0]:#x} is not an aligned stack slot")
-            if self.u8(LIGHT_POWERED) and not self.light_error:
+            if self.u8(hw.LIGHT_POWERED) and not self.light_error:
                 self.uc.mem_write(a[0], struct.pack("<H", self.lux))
             else:
                 result = 1
@@ -396,11 +443,11 @@ class Machine:
             if self.left and self.light_error:
                 result = 0xFFFFFFFF
             elif self.left:
-                self.uc.mem_write(LIGHT_POWERED, bytes([1 if a[0] else 0]))
+                self.uc.mem_write(hw.LIGHT_POWERED, bytes([1 if a[0] else 0]))
             self.stock_args.append((name, a[0], 0))
         elif name == "display_wake":
             check(self.context == "ui" and self.lock_depth == 0, "display wake off the UI task or under the display mutex")
-            self.uc.mem_write(DISPLAY_ON, b"\x01")
+            self.uc.mem_write(hw.DISPLAY_ON, b"\x01")
             self.wakes += 1
         elif name in ("head_callback", "imu_copy"):
             self.stock_args.append((name, a[0], a[1]))
@@ -424,8 +471,8 @@ class Machine:
         self.stopped_at = None
         self.uc.emu_start(function, until, count=50_000_000)
         pc = self.pc()
-        if pc in (RETURN, ROUTER_UNROUTED, ROUTER_EPILOGUE, KICK_REJOIN, KICK_TAIL, UI_DISPATCH_REJOIN,
-                  ANCS_WHITELIST_REJOIN, ANCS_INTAKE_RETURN):
+        if pc in (RETURN, hw.ROUTER_UNROUTED, hw.ROUTER_EPILOGUE, hw.KICK_REJOIN, hw.KICK_TAIL, hw.UI_DISPATCH_REJOIN,
+                  hw.ANCS_WHITELIST_REJOIN, hw.ANCS_INTAKE_RETURN):
             self.stopped_at = pc
         check(self.stopped_at is not None, f"call to {function:#x} did not return (pc {pc:#x})")
         check(self.critical == 0, "returned inside a critical section")
@@ -491,7 +538,7 @@ class Machine:
         records = b"".join(struct.pack("<7h", 100 * i, -50 * i, 8196, 1, 2, 3, 4) for i in range(count))
         self.uc.mem_write(PAYLOAD, records)
         frame = PAYLOAD + 0x800
-        self.uc.mem_write(frame - 556, struct.pack("<H", count))
+        self.uc.mem_write(frame - hw.IMU_OFFSET, struct.pack("<H", count))
         before = len(self.replies)
         self.call(self.symbols["glassly_imu_gate"], regs={10: PAYLOAD, 11: count, 8: frame}, label="imu")
         check(self.stopped_at == RETURN and self.reg(11) == count, "IMU gate replays the count reload")
@@ -504,7 +551,7 @@ class Machine:
         self.payload_len = len(param)
         before = len(self.replies)
         self.call(self.symbols["glassly_input_gate"], message, self.payload, len(param), context="ui",
-                  until=UI_DISPATCH_REJOIN)
+                  until=hw.UI_DISPATCH_REJOIN)
         self.payload_len = 0
         return self.stopped_at, self.replies[before:]
 
@@ -604,6 +651,7 @@ def test_plain(build):
     m = Machine(build)
     cmd, key, data = m.command(0x01)
     identity = json.loads(data[1:].decode())
+    check(identity["base"] == hw.IMAGE.split("-")[1], identity)
     check(data[0] == 0 and identity["version"] == f"GLASSLYCFW/{m.revision}" and identity["eye"] == "left", identity)
     check(m.command(0x02, b"abc")[2] == b"\0abc", "echo")
     chunk = bytes((i * 7 + 3) & 255 for i in range(1200))
@@ -619,11 +667,14 @@ def test_router_gate(build):
     gate = m.symbols["glassly_router_gate"]
     m.uc.mem_write(PAYLOAD, b"\0")
     saved = {x: 0x1000 + x for x in (8, 19, 22, 23, 24, 25, 26, 27)}
-    m.call(gate, regs={9: 0x7E, 18: 0x01, 21: PAYLOAD, 20: 0, **saved}, until=ROUTER_EPILOGUE)
-    check(m.stopped_at == ROUTER_EPILOGUE and m.replies and m.replies[-1][1] == 1, "handled path")
-    m.call(gate, regs={9: 0x05, 18: 0x33, 21: PAYLOAD, 20: 7, **saved}, until=ROUTER_UNROUTED)
-    check(m.stopped_at == ROUTER_UNROUTED, "unrouted path")
-    check(m.reg(12) == 0x04378000 and m.reg(14) == 0x33 and m.reg(15) == 7, "replayed lui a2 / mv a4,s2 / mv a5,s4")
+    m.call(gate, regs={9: 0x7E, 18: 0x01, 21: PAYLOAD, 20: 0, **saved}, until=hw.ROUTER_EPILOGUE)
+    check(m.stopped_at == hw.ROUTER_EPILOGUE and m.replies and m.replies[-1][1] == 1, "handled path")
+    m.call(gate, regs={9: 0x05, 18: 0x33, 21: PAYLOAD, 20: 7, **saved}, until=hw.ROUTER_UNROUTED)
+    check(m.stopped_at == hw.ROUTER_UNROUTED, "unrouted path")
+    if m.revision >= 17:
+        check(m.reg(12) == m.reg(11) == 0x043BC000, "replayed both lui instructions")
+    else:
+        check(m.reg(12) == 0x04378000 and m.reg(14) == 0x33 and m.reg(15) == 7, "replayed lui and moves")
     check(m.reg(9) == 0x05 and m.reg(18) == 0x33 and m.reg(20) == 7 and m.reg(21) == PAYLOAD, "cmd/key/len/payload kept")
     check(all(m.reg(x) == v for x, v in saved.items()), "callee-saved registers changed")
 
@@ -635,24 +686,27 @@ def test_flush_gate(build):
     ops = SCRATCH + 0x100
     m.uc.mem_write(ops + 16, struct.pack("<I", FAKE_FLUSH))
     saved = {x: 0x2000 + x for x in (8, 9, 18, 20, 21, 22, 23, 24, 25, 26, 27)}
-    regs = {10: 0x0202F064, 11: 0, 12: 12, 13: 540, 15: ops, 19: 0x77, **saved}
+    if m.revision >= 17:
+        saved[20] = 540
+    rows, s3 = (saved[9], 0x77) if m.revision >= 17 else (saved[18], 0)
+    regs = {10: hw.FB, 11: 0, 12: 12, 13: 0 if m.revision >= 17 else 540, 15: ops, 19: 0x77, **saved}
     m.call(gate, regs=regs)
-    check(m.fake_flush_calls == [[0x0202F064, 0, 12, 540, saved[18]]], f"stock flush args {m.fake_flush_calls}")
-    check(m.reg(10) == 0x55 and m.reg(19) == 0 and m.u32(m.ram_block[0] + 12) == 0, "stock result and s3 replay")
+    check(m.fake_flush_calls == [[hw.FB, 0, 12, 540, rows]], f"stock flush args {m.fake_flush_calls}")
+    check(m.reg(10) == 0x55 and m.reg(19) == s3 and m.u32(m.ram_block[0] + 12) == 0, "stock result and s3 replay")
     m.uc.mem_write(m.ram_block[0] + 8, b"\x01")
-    m.uc.mem_write(LIT, b"\x00")
-    m.uc.mem_write(BLANK, struct.pack("<I", 2))
+    m.uc.mem_write(hw.LIT, b"\x00")
+    m.uc.mem_write(hw.BLANK, struct.pack("<I", 2))
     m.call(gate, regs=regs)
-    check(len(m.fake_flush_calls) == 1 and m.reg(10) == 0 and m.reg(19) == 0 and m.reg(14) == saved[18],
+    check(len(m.fake_flush_calls) == 1 and m.reg(10) == 0 and m.reg(19) == s3 and m.reg(14) == rows,
           "owned path wrote the panel or broke the replay")
-    check(m.u32(m.ram_block[0] + 12) == 1 and m.u8(LIT) == 1 and m.u32(BLANK) == 0, "owned path bookkeeping")
+    check(m.u32(m.ram_block[0] + 12) == 1 and m.u8(hw.LIT) == 1 and m.u32(hw.BLANK) == 0, "owned path bookkeeping")
     check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(2) == STACK_TOP, "callee-saved registers changed")
     m.uc.mem_write(m.ram_block[0] + 0x7F, b"\x01")
-    m.uc.mem_write(LIT, b"\x00")
-    m.uc.mem_write(BLANK, struct.pack("<I", 2))
+    m.uc.mem_write(hw.LIT, b"\x00")
+    m.uc.mem_write(hw.BLANK, struct.pack("<I", 2))
     m.call(gate, regs=regs)
     check(len(m.fake_flush_calls) == 1 and m.reg(10) == 0 and m.u32(m.ram_block[0] + 12) == 2, "dark owned path")
-    check(m.u8(LIT) == 0 and m.u32(BLANK) == 2, "a dark canvas leaves the auto-off flags to the stock tick")
+    check(m.u8(hw.LIT) == 0 and m.u32(hw.BLANK) == 2, "a dark canvas leaves the auto-off flags to the stock tick")
     check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(2) == STACK_TOP, "callee-saved registers changed (dark)")
 
 
@@ -661,14 +715,14 @@ def test_kick_gate(build):
     m = Machine(build)
     gate = m.symbols["glassly_kick_gate"]
     saved = {x: 0x3000 + x for x in (8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27)}
-    args = {10: 0xA0, 11: 0xA1, 12: 0xA2, 3: GP, **saved}
-    m.uc.mem_write(KICK_FLAG, b"\x01")
-    m.call(gate, regs=args, until=KICK_REJOIN)
-    check(m.stopped_at == KICK_REJOIN and m.reg(2) == STACK_TOP - 32 and m.reg(15) == 1, "flag set: frame and rejoin")
-    m.uc.mem_write(KICK_FLAG, b"\x00")
-    m.call(gate, regs=args, until=KICK_TAIL)
-    check(m.stopped_at == KICK_TAIL and m.reg(2) == STACK_TOP and m.reg(15) == 0, "flag clear: tail call, no frame")
-    check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(10) == 0xA0 and m.reg(3) == GP,
+    args = {10: 0xA0, 11: 0xA1, 12: 0xA2, 3: hw.GP, **saved}
+    m.uc.mem_write(hw.KICK_FLAG, b"\x01")
+    m.call(gate, regs=args, until=hw.KICK_REJOIN)
+    check(m.stopped_at == hw.KICK_REJOIN and m.reg(2) == STACK_TOP - 32 and m.reg(15) == 1, "flag set: frame and rejoin")
+    m.uc.mem_write(hw.KICK_FLAG, b"\x00")
+    m.call(gate, regs=args, until=hw.KICK_TAIL)
+    check(m.stopped_at == hw.KICK_TAIL and m.reg(2) == STACK_TOP and m.reg(15) == 0, "flag clear: tail call, no frame")
+    check(all(m.reg(x) == v for x, v in saved.items()) and m.reg(10) == 0xA0 and m.reg(3) == hw.GP,
           "stock path changed an argument or a callee-saved register")
     m.uc.mem_write(m.ram_block[0] + 8, b"\x01")
     m.call(gate, regs=args)
@@ -688,15 +742,15 @@ def test_input_gate(build):
         m.uc.mem_write(m.ram_block[0] + 8, bytes([owned]))
         before = len(m.replies)
         m.call(m.symbols["glassly_input_gate"], regs={10: message, 11: PAYLOAD, 12: len(tap), **saved},
-               context="ui", until=UI_DISPATCH_REJOIN)
+               context="ui", until=hw.UI_DISPATCH_REJOIN)
         return m.stopped_at, m.replies[before:]
 
     stopped, sent = gate(0x88, 0)
-    check(stopped == UI_DISPATCH_REJOIN and not sent, "not owned: the dispatcher gets the tap")
-    check(m.reg(2) == UI_TOP - 128 and (m.reg(10), m.reg(11), m.reg(12)) == (0x88, PAYLOAD, 8),
+    check(stopped == hw.UI_DISPATCH_REJOIN and not sent, "not owned: the dispatcher gets the tap")
+    check(m.reg(2) == UI_TOP - hw.UI_FRAME and (m.reg(10), m.reg(11), m.reg(12)) == (0x88, PAYLOAD, 8),
           "replayed frame or changed arguments")
-    for slot, x in ((120, 8), (116, 9), (108, 19)):
-        check(m.u32(UI_TOP - 128 + slot) == saved[x], f"replayed save of x{x} at {slot}(sp)")
+    for slot, x in hw.UI_SAVES:
+        check(m.u32(UI_TOP - hw.UI_FRAME + slot) == saved[x], f"replayed save of x{x} at {slot}(sp)")
     for message in (0x86, 0x87):
         stopped, sent = gate(message, 1)
         check(stopped == RETURN and not sent, f"owned: stock head message {message:#x} is only swallowed")
@@ -707,17 +761,17 @@ def test_input_gate(build):
         check(m.reg(2) == UI_TOP and all(m.reg(x) == v for x, v in saved.items()), "callee-saved registers")
     for message in (0x8D, 0x97, 0x9A, 0xA7, 0xBB, 0x24):
         stopped, sent = gate(message, 1)
-        check(stopped == UI_DISPATCH_REJOIN and not sent, f"owned: message {message:#x} is not a touch")
+        check(stopped == hw.UI_DISPATCH_REJOIN and not sent, f"owned: message {message:#x} is not a touch")
     check(m.u32(m.ram_block[0] + 0x84) == 7, "inputs counter")
     # Auto-brightness steps (0xa8) pass until the phone sets a level, then wait.
     skips = m.u32(m.ram_block[0] + 12)
     stopped, sent = gate(0xA8, 1)
-    check(stopped == UI_DISPATCH_REJOIN and not sent, "auto brightness before a 0x23 level")
+    check(stopped == hw.UI_DISPATCH_REJOIN and not sent, "auto brightness before a 0x23 level")
     m.uc.mem_write(m.ram_block[0] + 0x89, b"\x01")
     stopped, sent = gate(0xA8, 1)
     check(stopped == RETURN and not sent and m.u32(m.ram_block[0] + 12) == skips + 1, "auto brightness held off")
     stopped, sent = gate(0xA8, 0)
-    check(stopped == UI_DISPATCH_REJOIN, "auto brightness while not owned")
+    check(stopped == hw.UI_DISPATCH_REJOIN, "auto brightness while not owned")
 
 
 def demo_session(build, left):
@@ -726,7 +780,7 @@ def demo_session(build, left):
     check(acquire == bytes([0, 0, 1, 1 if left else 2]), f"acquire reply {acquire.hex()}")
     check(m.u8(m.ram_block[0] + 8) == 1 and m.timer_fn and m.flushes[-1][:2] == (0, 280), "acquire state")
     check(set(m.flushes[-1][3]) == {0}, "acquire presents black")
-    check(m.u8(LIT) == 0 and m.u8(m.ram_block[0] + 0x7F) == 1, "a black canvas leaves the stock auto-off to run")
+    check(m.u8(hw.LIT) == 0 and m.u8(m.ram_block[0] + 0x7F) == 1, "a black canvas leaves the stock auto-off to run")
     demos = scene_packets.retained()
     reply = m.command(0x20, scene_packets.demo())[2]
     check(reply == b"\0" and m.flushes[-1][:2] == (0, 280) and pixel(m.flushes[-1][3], 0, 3, 140) == 15, "mode-36 demo")
@@ -756,15 +810,15 @@ def demo_session(build, left):
     m.command(0x20, demos["scene-show-left.bin"])
     check((len(m.flushes) > presents) == left, "left-eye SHOW reaches only the left arm")
     check(m.command(0x23, b"\x08")[2] == b"\0\0", "brightness")
-    check(fb == FB, f"canvas {fb:#x} is not the stock buffer the back index leaves free")
-    check(m.u8(FB_FRONT) == 1 and m.u8(FB_BACK) == 1, "front index pinned to the back buffer")
+    check(fb == hw.FB, f"canvas {fb:#x} is not the stock buffer the back index leaves free")
+    check(m.u8(hw.FB_FRONT) == 1 and m.u8(hw.FB_BACK) == 1, "front index pinned to the back buffer")
     canvas = m.command(0x25)[2]
-    check(canvas == b"\0" + struct.pack("<I", zlib.crc32(bytes(m.uc.mem_read(FB, FB_BYTES)))) +
+    check(canvas == b"\0" + struct.pack("<I", zlib.crc32(bytes(m.uc.mem_read(hw.FB, FB_BYTES)))) +
           bytes([1 if left else 2]), f"canvas checksum {canvas.hex()}")
     check(m.command(0x22)[2] == b"\0", "release")
     check(m.u8(m.ram_block[0] + 8) == 0 and m.timer_fn is None and not m.allocations, "release frees everything")
-    check(m.u8(FB_FRONT) == 0 and m.u8(FB_BACK) == 1 and
-          m.uc.mem_read(FB, FB_BYTES) == m.uc.mem_read(FB + FB_BYTES, FB_BYTES), "release gives the buffer back")
+    check(m.u8(hw.FB_FRONT) == 0 and m.u8(hw.FB_BACK) == 1 and
+          m.uc.mem_read(hw.FB, FB_BYTES) == m.uc.mem_read(hw.FB + FB_BYTES, FB_BYTES), "release gives the buffer back")
     check(m.calls.count("repaint_all") == 1 and m.calls.count("lv_obj_invalidate") == 1, "stock repaint")
     return m
 
@@ -779,7 +833,7 @@ def font_advances():
 
     def u32(a):
         return struct.unpack_from("<I", body, a - LOAD)[0]
-    dsc = u32(FONT + 24)
+    dsc = u32(hw.FONT + 24)
     glyphs, cmaps = u32(dsc + 4), u32(dsc + 8)
     check((u32(cmaps), u16(cmaps + 4), u16(cmaps + 6), u32(cmaps + 20)) == (0x20, 95, 1, 2), "ASCII cmap")
     sparse = cmaps + 24
@@ -801,7 +855,7 @@ def test_text(build):
     packets = scene_packets.text()
     reply = m.command(0x20, packets["scene-text.bin"])[2]
     check(reply.hex().startswith("00260a0000354e"), f"text scene reply {reply.hex()}")
-    frame = bytes(m.uc.mem_read(FB, FB_BYTES))
+    frame = bytes(m.uc.mem_read(hw.FB, FB_BYTES))
     advances = font_advances()
 
     def lit(x0, x1, y0, y1):
@@ -820,9 +874,9 @@ def test_text(build):
     check(m.command(0x20, packets["text-line.bin"])[2] == b"\0", "mode-15 reply")
     row0, nrows = m.flushes[-1][:2]
     check(len(m.flushes) == flushes + 1 and 200 <= row0 and row0 + nrows <= 218, f"mode-15 rows {row0}+{nrows}")
-    frame = bytes(m.uc.mem_read(FB, FB_BYTES))
+    frame = bytes(m.uc.mem_read(hw.FB, FB_BYTES))
     check(m.command(0x20, packets["text-refused.bin"])[2] == b"\x01", "refused text reply")
-    check(len(m.flushes) == flushes + 1 and bytes(m.uc.mem_read(FB, FB_BYTES)) == frame, "refused text drew")
+    check(len(m.flushes) == flushes + 1 and bytes(m.uc.mem_read(hw.FB, FB_BYTES)) == frame, "refused text drew")
     status = m.status()
     check(status["rejected"] == 1 and status["scenes"] == 3, status)
     check(m.command(0x22)[2] == b"\0" and not m.allocations, "release")
@@ -848,7 +902,7 @@ def test_ancs_gates(build):
         m.call(m.symbols["glassly_ancs_whitelist_gate"], regs={10: appid, **saved}, until=until)
         return m.stopped_at
 
-    check(whitelist(ANCS_WHITELIST_REJOIN) == ANCS_WHITELIST_REJOIN and m.reg(10) == appid, "no lease: stock check runs")
+    check(whitelist(hw.ANCS_WHITELIST_REJOIN) == hw.ANCS_WHITELIST_REJOIN and m.reg(10) == appid, "no lease: stock check runs")
     check(m.reg(2) == STACK_TOP - 16 and m.u32(STACK_TOP - 16 + 8) == saved[8] and m.u32(STACK_TOP - 16 + 4) == saved[9]
           and m.u32(STACK_TOP - 16 + 12) == RETURN, "replayed whitelist prologue")
 
@@ -889,8 +943,8 @@ def test_v11_input_peer(build):
     m.call(m.symbols["glassly_input_gate"], regs={10: 0x86, 11: 0, 12: 0})
     check(m.stopped_at == RETURN and len(m.replies) == before, "stock head-up kept from the screens while idle")
     m.now += 90001
-    m.call(m.symbols["glassly_input_gate"], regs={10: 0x87, 11: 0, 12: 0}, until=UI_DISPATCH_REJOIN)
-    check(m.stopped_at == UI_DISPATCH_REJOIN, "expired input returns to stock")
+    m.call(m.symbols["glassly_input_gate"], regs={10: 0x87, 11: 0, 12: 0}, until=hw.UI_DISPATCH_REJOIN)
+    check(m.stopped_at == hw.UI_DISPATCH_REJOIN, "expired input returns to stock")
     m.command(0x27, b"\x01")
     intake = PAYLOAD + 0x400
     m.uc.mem_write(intake, struct.pack("<10I", 123, 7, 0, 0, 0, 0, 0, 0, 0, 0))
@@ -947,13 +1001,13 @@ def test_v13_light(build):
     m.master = False
     m.command(0x2C, start(500), silent=True)
     check(m.light_timer_fn == m.symbols["light_tick"] and m.light_period == 500, "500 ms sampler on the left arm")
-    check(not m.light_tick(321) and m.u8(LIGHT_POWERED) == 1 and not m.peer, "first tick powers the sensor, reads nothing")
-    m.uc.mem_write(PANEL_BRIGHTNESS, struct.pack("<H", 12))
+    check(not m.light_tick(321) and m.u8(hw.LIGHT_POWERED) == 1 and not m.peer, "first tick powers the sensor, reads nothing")
+    m.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", 12))
     check(not m.light_tick(321) and len(m.peer) == 1, "second tick hands one reading to the master")
     message, record = m.peer[0]
     check(message == LIGHT_RELAY and record == b"\0\x01\0\x01" + struct.pack("<HIB", 321, m.now, 12),
           f"light record {record.hex()}")
-    m.uc.mem_write(LIGHT_WANTED, b"\x01")
+    m.uc.mem_write(hw.LIGHT_WANTED, b"\x01")
     m.light_tick(40000)
     check(m.peer[-1][1][1:6] == b"\x02\0\x03" + struct.pack("<H", 40000), "sample 2: forced and stock auto flags")
     m.light_error = 1
@@ -968,14 +1022,14 @@ def test_v13_light(build):
     check(m.light_period == 5000, "interval held to 5000 ms")
     m.now += 90001
     m.light_tick()
-    check(m.light_timer_fn is None and m.u8(LIGHT_POWERED) == 1, "expired lease: timer gone, sensor left to the stock")
-    m.uc.mem_write(LIGHT_WANTED, b"\0")
-    m.uc.mem_write(LIGHT_POWERED, b"\0")
+    check(m.light_timer_fn is None and m.u8(hw.LIGHT_POWERED) == 1, "expired lease: timer gone, sensor left to the stock")
+    m.uc.mem_write(hw.LIGHT_WANTED, b"\0")
+    m.uc.mem_write(hw.LIGHT_POWERED, b"\0")
     m.command(0x2C, start(500), silent=True)
     m.light_tick()
-    check(m.u8(LIGHT_POWERED) == 1, "sensor forced on again")
+    check(m.u8(hw.LIGHT_POWERED) == 1, "sensor forced on again")
     m.command(0x2C, b"\0", silent=True)
-    check(m.light_timer_fn is None and m.u8(LIGHT_POWERED) == 0 and m.stock_args[-1] == ("light_power", 0, 0),
+    check(m.light_timer_fn is None and m.u8(hw.LIGHT_POWERED) == 0 and m.stock_args[-1] == ("light_power", 0, 0),
           "dropped lease powers the forced sensor off")
     depth = m.depth["ui:light"]
     check(depth <= 256, f"light tick used {depth} B of UI stack")
@@ -998,7 +1052,7 @@ def test_v13_light(build):
     # A left arm that is the master sends its own readings.
     lm = Machine(build, left=True)
     check(lm.command(0x2C, start(1000))[2][:3] == b"\0\x01\x01", "left master has the sensor")
-    lm.uc.mem_write(LIGHT_POWERED, b"\x01")
+    lm.uc.mem_write(hw.LIGHT_POWERED, b"\x01")
     sent = lm.light_tick(7)
     check([rep[:2] for rep in sent] == [(0x7E, 0x2D)] and sent[0][2][3:6] == b"\0\x07\0" and not lm.peer,
           "left master sends directly without forcing")
@@ -1022,13 +1076,13 @@ def test_dark_and_lease(build):
     m = Machine(build, False)
     check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
     dark = m.ram_block[0] + 0x7F
-    m.uc.mem_write(LIT, b"\x01")
+    m.uc.mem_write(hw.LIT, b"\x01")
     m.tick()
-    check(m.u8(dark) == 1 and m.u8(LIT) == 0 and m.wakes == 0, "black canvas: lit flag left clear for the stock auto-off")
-    m.uc.mem_write(DISPLAY_ON, b"\x00")
+    check(m.u8(dark) == 1 and m.u8(hw.LIT) == 0 and m.wakes == 0, "black canvas: lit flag left clear for the stock auto-off")
+    m.uc.mem_write(hw.DISPLAY_ON, b"\x00")
     flushes = len(m.flushes)
     check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame")
-    check(m.wakes == 1 and m.u8(DISPLAY_ON) == 1 and m.u8(dark) == 0 and m.u8(LIT) == 1, "content woke the display")
+    check(m.wakes == 1 and m.u8(hw.DISPLAY_ON) == 1 and m.u8(dark) == 0 and m.u8(hw.LIT) == 1, "content woke the display")
     check(len(m.flushes) == flushes + 1 and m.flushes[-1][:2] == (0, 280), "the woken panel got the frame")
     m.hold(60)
     renew = m.command(0x21, b"\x01")[2]
@@ -1058,14 +1112,14 @@ def test_eye_panel(build):
         check(len(blanks) == 14 and all(f[:2] == (i * 20, 20) and not any(f[3]) for i, f in enumerate(blanks)),
               "the panel is blanked in 20-row flushes")
         check(m.u8(dark) == 1, "the off panel counts as dark")
-        m.uc.mem_write(LIT, b"\x01")
+        m.uc.mem_write(hw.LIT, b"\x01")
         m.tick()
-        check(m.u8(LIT) == 0, "lit flag left clear for the stock auto-off")
+        check(m.u8(hw.LIT) == 0, "lit flag left clear for the stock auto-off")
         flushes = len(m.flushes)
         check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame while off")
         m.hold(1)
-        check(len(m.flushes) == flushes and m.u8(LIT) == 0, "nothing reaches the off panel")
-        m.uc.mem_write(DISPLAY_ON, b"\x00")
+        check(len(m.flushes) == flushes and m.u8(hw.LIT) == 0, "nothing reaches the off panel")
+        m.uc.mem_write(hw.DISPLAY_ON, b"\x00")
         check(m.command(0x2E, b"\x00")[2] == bytes([0, 0, mine, 1]), "back on")
         check(m.wakes == 1 and m.u8(dark) == 0, "content woke the display")
         check(len(m.flushes) == flushes + 1 and m.flushes[-1][:2] == (0, 280) and any(m.flushes[-1][3]),
@@ -1074,9 +1128,9 @@ def test_eye_panel(build):
         check(m.command(0x22)[2] == b"\0" and not m.allocations, "release")
 
 
-@test("hardware steps through the first mode-36 frame with the glasses' heap (the GLASSLYCFW/5 reset)")
+@test("hardware steps through the first mode-36 frame with the constrained heap (the GLASSLYCFW/5 reset)")
 def test_steps_to_geometry(build):
-    m = Machine(build, heap_free=HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
+    m = Machine(build, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
     steps = [s for s in steps_file(m.revision)["steps"]]
     # Steps up to and including the first mode-36 frame (step 7 of steps-5,
     # 8 of steps-6): GLASSLYCFW/5 reset at its first AMO here.
@@ -1091,7 +1145,7 @@ def test_steps_to_geometry(build):
                                      "heap_free_after": m.heap_free()}
 
 
-@test("whole hardware step list in order, every reply, with 400 KB and with the glasses' heap")
+@test("whole hardware step list in order, every reply, with 400 KB and with the constrained heap")
 def test_all_steps(build):
     for left in (True, False):
         m = Machine(build, left)
@@ -1100,10 +1154,9 @@ def test_all_steps(build):
         check(not m.allocations, "the release step leaves no allocation")
         if left:
             EVIDENCE["all_steps_400k"] = {"replies": log, "stack_depth": m.depth}
-    # The glasses' heap (194,520 B free before the lease): with the canvas in a
-    # stock framebuffer the retained scene fits, so every expectation holds.
+    # Exercise the same sequence with the smaller per-profile heap.
     for left in (True, False):
-        m = Machine(build, left, heap_free=HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
+        m = Machine(build, left, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
         log = []
         run_steps(m, steps_file(m.revision)["steps"], log=log)
         check(not m.allocations, "the release step leaves no allocation")
@@ -1113,7 +1166,7 @@ def test_all_steps(build):
 
 def canvas_checksums(build, tick_ms):
     """The right arm's key-25 replies over the step list, by step."""
-    m = Machine(build, False, heap_free=HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
+    m = Machine(build, False, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
     m.tick_ms = tick_ms
     steps = [dict(s, expect_reply_hex=None) if s["key"] == "25" else s for s in steps_file(m.revision)["steps"]]
     replies = run_steps(m, steps)
@@ -1217,7 +1270,7 @@ def test_breadcrumbs(build):
     m.uc.mem_write(block + 0x54, b"\x02")
     m.uc.mem_write(block + 0x58, b"\xff" * 8 + bytes([3, 255, 255, 0]) + bytes(8) + bytes([7, 0, 0, 0]) +
                    bytes(8) + bytes([7, 0, 0, 0]))
-    m.uc.mem_write(PANEL_BRIGHTNESS, b"\xff\xff")
+    m.uc.mem_write(hw.PANEL_BRIGHTNESS, b"\xff\xff")
     m.heap_base_free = 0xFFFFFFFF
     m.largest_gap = 0
     data = m.command(0x04)[2]
@@ -1227,15 +1280,92 @@ def test_breadcrumbs(build):
     EVIDENCE["breadcrumbs"] = {"crash_status": crash, "widest_status_bytes": len(data)}
 
 
+@test("1.1.6.4 RESET sizes the asset store without crowding out vector and undo allocations")
+def test_store_sizes(build):
+    for heap, kib in [(hw.HW_HEAP_FREE, 16), (145000, 32), (165000, 48), (194520, 64)]:
+        m = Machine(build, heap_free=heap, largest_gap=HW_LARGEST_GAP)
+        m.command(0x21)
+        reply = m.command(0x20, scene_packets.reset(1))[2]
+        check(reply[:2] == b"\x00\x29" and int.from_bytes(reply[-2:], "little") == kib, reply.hex())
+        reply = m.command(0x20, scene_packets.retained()["scene-retained.bin"])[2]
+        check(reply[4] == 0 and len(m.allocations) == 5, f"missing scene workspace at {heap} B")
+        check(m.heap_free() >= 48 * 1024, f"stock reserve at {heap} B")
+        m.command(0x22)
+        check(not m.allocations, "store leaked on release")
+
+
+@test("1.1.6.4 Hangul font: stock and compact callbacks agree for every mapped glyph")
+def test_compact_font(build):
+    # Run each image's own LVGL callbacks. The raw bitmap path returns a
+    # pointer into the unchanged pixel data. Also exercise normal decoding
+    # with a tightly packed A8 draw buffer and a no-op cache flush.
+    font = 0x04455310
+    glyph, draw, pixels = SCRATCH, SCRATCH + 128, SCRATCH + 256
+    original, patched = stock_body(), application(build)
+    check(original[0x043F9AD8 - LOAD:0x0443EA88 - LOAD] ==
+          patched[0x043F9AD8 - LOAD:0x0443EA88 - LOAD], "Hangul cmaps or pixels changed")
+
+    def callbacks(body):
+        uc = u.Uc(u.UC_ARCH_RISCV, u.UC_MODE_RISCV32)
+        uc.mem_map(LOAD & ~4095, 0x300000, u.UC_PROT_READ | u.UC_PROT_EXEC)
+        uc.mem_write(LOAD, body)
+        uc.mem_map(RETURN, 0x1000, u.UC_PROT_EXEC)
+        uc.mem_map(SCRATCH, 0x2000, u.UC_PROT_READ | u.UC_PROT_WRITE)
+        uc.mem_write(draw + 16, struct.pack("<I", pixels))
+        for address in (0x04269328, 0x042693DC):  # stride(width, A8), flush
+            uc.mem_write(address, struct.pack("<I", 0x8067))
+        metrics, bitmap = struct.unpack_from("<II", body, font - LOAD)
+
+        def call(address, *args):
+            for i, value in enumerate(args):
+                uc.reg_write(r.UC_RISCV_REG_X10 + i, value)
+            uc.reg_write(r.UC_RISCV_REG_X1, RETURN)
+            uc.reg_write(r.UC_RISCV_REG_X2, SCRATCH + 0x2000)
+            uc.emu_start(address, RETURN, count=50000)
+            check(uc.reg_read(r.UC_RISCV_REG_PC) == RETURN, "font callback did not return")
+            return uc.reg_read(r.UC_RISCV_REG_X10)
+
+        def render(cp):
+            uc.mem_write(glyph, struct.pack("<I", font) + bytes(44))
+            ok = call(metrics, font, glyph, cp, 0)
+            if not ok:
+                return None
+            result = bytes(uc.mem_read(glyph, 32))
+            uc.mem_write(glyph + 20, b"\x02")
+            raw = call(bitmap, glyph, draw)
+            uc.mem_write(glyph + 20, b"\x00")
+            uc.mem_write(pixels, b"\x99" * 512)
+            check(call(bitmap, glyph, draw) == draw, f"bitmap U+{cp:04X}")
+            return result, raw, bytes(uc.mem_read(pixels, 512))
+        return render
+
+    stock, compact = callbacks(original), callbacks(patched)
+    count = 0
+    for offset in range(0x043F9AD8 - LOAD, 0x043F9F28 - LOAD, 24):
+        start, length, _ = struct.unpack_from("<IHH", original, offset)
+        for cp in range(start, start + length):
+            expected = stock(cp)
+            check(expected is not None and compact(cp) == expected, f"Hangul glyph U+{cp:04X}")
+            count += 1
+    check(count == 11536, "incomplete Hangul coverage")
+    for cp in (0, 9, 32, 65, 0xD7A4, 0x10FFFF):
+        check(compact(cp) == stock(cp), f"missing glyph U+{cp:04X}")
+    EVIDENCE["hangul_glyphs"] = count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build", type=Path, required=True, help="build_runtime.py output (glasslycfw-N)")
+    parser.add_argument("--image", type=Path, help="OTA built alongside this runtime")
     parser.add_argument("--report", type=Path)
     parser.add_argument("--expected", action="store_true",
                         help="write the right arm's canvas checksums into the step list and exit")
     args = parser.parse_args()
+    global hw, image_path
+    revision = json.loads((args.build / "build.json").read_text())["revision"]
+    hw = Release1164 if revision >= 17 else Debug1151
+    image_path = args.image or ROOT / "captures/firmware" / f"ota-{hw.IMAGE.split('-')[1]}-glasslycfw-{revision}.bin"
     if args.expected:
-        revision = json.loads((args.build / "build.json").read_text())["revision"]
         path = ROOT / "tests/hardware" / f"steps-{revision}.json"
         doc = json.loads(path.read_text())
         got = canvas_checksums(args.build, 10)
@@ -1247,6 +1377,8 @@ def main():
         return
     tests = [test_plain, test_router_gate, test_flush_gate, test_kick_gate, test_input_gate, test_ancs_gates, test_v11_input_peer, test_v12_head_imu, test_v13_light, test_text, test_left, test_right,
              test_dark_and_lease, test_eye_panel, test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
+    if revision >= 17:
+        tests[:0] = [test_store_sizes, test_compact_font]
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

@@ -44,6 +44,21 @@ def emit(path,text):
         if text.count(anchor) != 1:
             raise RuntimeError('Stereo eye filter anchor drift')
         text = text.replace(anchor, '        if (o->id == 0 || !(o->flags & CFW_SHAPE_FLAG_VISIBLE)) continue;\n#ifdef MM_SCENE_STEREO_EYES\n        if ((o->id >> 31) && ctx->eye && ((o->id >> 30) & 1u) + 1u != ctx->eye) continue;\n#endif\n        cfw_box box;\n', 1)
+    # Opt-in smaller asset stores on NIMO 1.1.6.4. The default minimum stays 64 KiB.
+    if path.name == 'scene_cache.inc':
+        anchor = '    static const uint32_t sizes[] = { 256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, CFW_CACHE_STORE_MIN };'
+        if text.count(anchor) != 1:
+            raise RuntimeError('Store size ladder drift')
+        text = text.replace(anchor, """    static const uint32_t sizes[] = {
+        256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, 64u * 1024u,
+#ifdef MM_SMALL_STORE_FALLBACK
+        /* Smaller stock heap on NIMO 1.1.6.4. RESET reports the actual capacity. */
+        48u * 1024u, 32u * 1024u, CFW_CACHE_STORE_MIN,
+#endif
+    };""")
+    if path.name == 'scene_internal.h':
+        text = text.replace('#define CFW_CACHE_STORE_MIN      (64u * 1024u)',
+                            '#define CFW_CACHE_STORE_MIN      MM_SCENE_MIN_STORE')
     # Capacities a native build may override (NIMO: 64 KiB, 128, 128). Without
     # the defines the upstream values stand.
     if path.name == 'scene_internal.h':

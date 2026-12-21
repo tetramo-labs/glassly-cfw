@@ -264,7 +264,13 @@ static uint8_t *cfw_cache_store(customCfwContext *ctx) {
         return 0; /* No fabricated CPU pointer for a noncontiguous store. */
     }
 #endif
-    static const uint32_t sizes[] = { 256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, CFW_CACHE_STORE_MIN };
+    static const uint32_t sizes[] = {
+        256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, 64u * 1024u,
+#ifdef MM_SMALL_STORE_FALLBACK
+        /* Smaller stock heap on NIMO 1.1.6.4. RESET reports the actual capacity. */
+        48u * 1024u, 32u * 1024u, CFW_CACHE_STORE_MIN,
+#endif
+    };
     if (ctx->texture_cache == 0) {
         for (uint32_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
             if (sizes[i] > ctx->store_limit) continue;

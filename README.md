@@ -16,6 +16,8 @@ Glassly Flash Tool installs the Glassly firmware on supported game controllers a
 
 The tool does not download firmware. Every image it installs is bundled with it.
 
+See the [Glassly CFW changelogs](changelogs/README.md) for changes by device and firmware revision. Some revisions are experimental and unavailable in the Flash Tool.
+
 ## Supported devices
 
 | Device | Connection | Runs on | Compatible models and starting firmware |

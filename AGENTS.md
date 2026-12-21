@@ -4,6 +4,19 @@ This repository contains the desktop flasher and the device firmware projects. R
 Device sources and research live in projects/. Read the device README and its AGENTS.md when present.
 The desktop app bundles hardware-verified images from firmware/.
 
+## Firmware changelogs
+
+For every new CFW or Halliday module revision, add `changelogs/<project>/<revision>.md`
+in the same commit and link it newest first in [the index](changelogs/README.md).
+Use the folder name under `projects/` and the numeric device revision, such as
+`even-g2/70.md`. Keep changes to the same revision in its existing file.
+
+Follow the Glassly App format. Put wearer-visible changes under `## What's new`
+and technical changes under `## Under the hood`. Use one short, plain-language
+bullet per change with no trailing period. Use `- No changes.` for an empty section.
+Distinguish experimental behavior from hardware results. When adding a device
+with numbered revisions, include its revision source in `tests/test_changelogs.py`.
+
 ## Git branches
 
 Use `main` as the base branch for `glassly-cfw`. Never recreate the remote `dev` branch

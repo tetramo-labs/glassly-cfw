@@ -29,11 +29,7 @@ u8 ring_touch_status(void) { return 0; }
 void ring_charge_snapshot(u8 *out) { memset(out, 0, 9); }
 bool ring_charging(void) { return charging; }
 u8 ring_pads(void) { return pads; }
-void ring_pad_snapshot(u8 channel, u8 *out)
-{
-    assert(channel < 2);
-    memcpy(out, (u8[]){7, 0, 20, 4, channel, 4, 0, 6, 1}, 9);
-}
+bool ring_battery_ready(u16 minimum) { return minimum <= 3850; }
 void att_server_register_service_handler(att_service_handler_t *s) { service = s; }
 int ble_notify_for_handle_kick(u16 conn, u16 handle, u8 *data, u16 size, u8 kick)
 {

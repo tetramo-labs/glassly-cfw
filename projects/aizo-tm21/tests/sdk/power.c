@@ -3,6 +3,8 @@
 #include "bsp_charge.c"
 #include "bsp_saradc_vbat.c"
 
+static enum charge_light light;
+void ring_indicator(enum charge_light next) { light = next; }
 static u32 cell, reference = 2400;
 static const u32 channels = ADC_CHANNEL_TSEN | ADC_CHANNEL_VBAT | ADC_CHANNEL_VRTC;
 void saradc_channel_init(saradc_channel_init_typedef *cfg) { assert(cfg->channel == channels); }
@@ -61,17 +63,31 @@ int main(int argc, char **argv)
     cell = 3800;
     for (int i = 0; i < 30; ++i) poll();
     assert(output_enabled() && bsp_get_vbat_level(0) == 50);
+    assert(light == LIGHT_RED);
+    cell = 3989;
+    for (int i = 0; i < 5; ++i) poll();
     cell = 4000;
     for (int i = 0; i < 5; ++i) poll();
     assert(!output_enabled() && !ring_charging());
-    cell = 3800;
+    cell = 3923;
     for (int i = 0; i < 30; ++i) poll();
-    assert(!output_enabled());
+    assert(!output_enabled() && light == LIGHT_GREEN);
+    RTCCON = 0;
+    for (int i = 0; i < 6; ++i) {
+        poll();
+        assert(!output_enabled() && light == LIGHT_OFF);
+    }
+    RTCCON = 1u << 20;
+    for (int i = 0; i < 60; ++i) {
+        poll();
+        assert(!output_enabled() && light == LIGHT_GREEN);
+    }
     RTCCON = 0;
     for (int i = 0; i < 12; ++i) poll();
+    assert(light == LIGHT_OFF);
     RTCCON = 1u << 20;
     for (int i = 0; i < 20; ++i) poll();
-    assert(output_enabled());
+    assert(output_enabled() && light == LIGHT_RED);
     reference = 0;
     for (int i = 0; i < 5; ++i) poll();
     assert(!output_enabled() && !ring_charging());

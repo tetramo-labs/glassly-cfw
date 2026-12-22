@@ -9,13 +9,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 
-REVISION = 123
-INPUT_PROBE_REVISION = 124
-INDICATOR_PROBE_REVISION = 125
-LINE_VOLTAGE_REVISION = 126
-OPTICAL_PROBE_REVISION = 119
-OPTICAL_READ_REVISION = 120
-OPTICAL_MAP_REVISION = 122
+REVISION = 133
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / 'build'
 SDK_REV = '5e4287a18961c254f378d90a2f9f9f022ca2adfa'
@@ -23,7 +17,7 @@ SDK_URL = 'https://gitee.com/bluetrum-tech/ab202x_ble_sdk.git'
 BIN = ROOT / '.tools/rv32/app/RV32-V2/bin'
 
 
-def prepare(sdk, revision=REVISION):
+def prepare(sdk):
     if not sdk.exists():
         subprocess.run(['git', 'clone', '--no-checkout', SDK_URL, sdk], check=True)
         subprocess.run(['git', '-C', sdk, 'checkout', '--detach', SDK_REV], check=True)
@@ -42,7 +36,7 @@ def prepare(sdk, revision=REVISION):
     text = config.read_text(encoding='utf-8')
     for name, value in dict(BSP_IOKEY_EN=0, BSP_TOUCH_KEY_EN=1, BSP_UART_DEBUG_EN=0,
                             SYS_PWRUP_TIME=0, SYS_SLEEP_EN=1, SYS_SLEEP_TIME=5, BSP_CHARGE_EN=1,
-                            BSP_VBAT_DETECT_EN=1, LP_PWROFF_EN=1, SW_VERSION='"V' + '.'.join(str(revision)) + '"',
+                            BSP_VBAT_DETECT_EN=1, LP_PWROFF_EN=1, SW_VERSION='"V' + '.'.join(str(REVISION)) + '"',
                             LE_DISCONN_RESTART_ADV_EN=1, LE_RX_EXIT_SLEEP_EN=1, LE_PHY_2M_EN=0,
                             LP_PWROFF_VAL=3600, FLASH_SIZE='FSIZE_1M', AB_FOT_EN=1).items():
         text, count = re.subn(rf'(?m)^#define\s+{name}\s+\S+', f'#define {name} {value}', text)
@@ -108,14 +102,15 @@ void ble_exit_sleep_proc(void) {}
         polls = 0;
         return 1;
     }"""), encoding='utf-8')
-    # The vendor updater uses a public handshake. Only start sessions on DC.
     fota = project / 'ble/ble_fota_service.c'
     text = fota.read_text(encoding='utf-8')
     anchor = 'if(fot_app_connect_auth(buffer,buffer_size))'
     if text.count(anchor) != 1:
         raise ValueError('Unexpected SDK update callback')
     text = text.replace('#include "include.h"', '#include "include.h"\n#include "driver_charge.h"')
-    text = text.replace(anchor, 'if (!fot_var.sta && charge_detect_dc() != CHARGE_DC_STATUS_ONLINE) '
+    text = text.replace('#include "driver_charge.h"', '#include "driver_charge.h"\n#include "bsp_charge.h"')
+    gate = 'charge_detect_dc() != CHARGE_DC_STATUS_ONLINE && !ring_take_update_permission(con_handle)'
+    text = text.replace(anchor, f'if (!fot_var.sta && {gate}) '
                                 'return ATT_ERR_WRITE_NOT_PERMITTED;\n        ' + anchor)
     fota.write_text(text, encoding='utf-8')
     for source in (ROOT / 'firmware').glob('*.[ch]'):
@@ -130,26 +125,12 @@ void ble_exit_sleep_proc(void) {}
         raise ValueError('Unexpected SDK SRAM layout')
     linker.write_text(text.replace(marker, marker + """
         ble_user_service.o(.text* .rodata* .srodata*)
-        ring.o(.text* .rodata* .srodata*)"""))
+        ring.o(.text* .rodata* .srodata*)
+        bsp_indicator.o(.text* .rodata* .srodata*)"""))
     tree = ET.parse(project / 'ble_peripheral.cbp')
-    if revision == LINE_VOLTAGE_REVISION:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_LINE_VOLTAGE')
-    if revision == INDICATOR_PROBE_REVISION:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_INDICATOR_PROBE')
-    if revision in (INPUT_PROBE_REVISION, INDICATOR_PROBE_REVISION):
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_INPUT_PROBE')
-    if revision < 123:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_LEGACY_STOP')
-    if revision < 122:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_LEGACY_WAKE')
-    if revision == OPTICAL_MAP_REVISION:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_OPTICAL_MAP')
-    if revision in (OPTICAL_READ_REVISION, OPTICAL_MAP_REVISION):
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_OPTICAL_READ')
-    elif revision == OPTICAL_PROBE_REVISION:
-        ET.SubElement(tree.find('Project/Compiler'), 'Add', option='-DTM21_OPTICAL_PROBE')
-    unit = ET.SubElement(tree.find('Project'), 'Unit', filename='ble/ring.c')
-    ET.SubElement(unit, 'Option', compilerVar='CC')
+    for src in ('ble/ring.c', 'bsp/bsp_indicator.c'):
+        unit = ET.SubElement(tree.find('Project'), 'Unit', filename=src)
+        ET.SubElement(unit, 'Option', compilerVar='CC')
     # Upstream's post-build hook can program hardware. Never run it here.
     hooks = tree.find('Project/ExtraCommands')
     hooks.remove(hooks.find('Add[@after]'))
@@ -171,7 +152,7 @@ def build(project, xml, cc, wine):
         obj = Path(src).stem + '.o'
         # Keep the FE02 path executable in the RV32IMAC instruction tests.
         extra = ['-march=rv32imac', '-mno-save-restore'] if src in (
-            'ble/ring.c', 'ble/ble_user_service.c', 'bsp/bsp_touch_key.c') else []
+            'ble/ring.c', 'ble/ble_user_service.c', 'bsp/bsp_touch_key.c', 'bsp/bsp_indicator.c') else []
         run(*flags, *extra, '-c', src, '-o', obj)
         return obj
 
@@ -200,22 +181,8 @@ if __name__ == '__main__':
     parser.add_argument('--sdk', type=Path, default=ROOT / '.tools/ab202x')
     parser.add_argument('--cc', type=Path, default=BIN / 'riscv32-elf-gcc.exe')
     parser.add_argument('--wine', default=os.environ.get('WINE', 'wine'))
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--line-voltage', dest='revision', action='store_const',
-                      const=LINE_VOLTAGE_REVISION, help='Measure the low inputs between docked ADC scans')
-    mode.add_argument('--indicator-probe', dest='revision', action='store_const',
-                      const=INDICATOR_PROBE_REVISION, help='Test the five low inputs on dock power')
-    mode.add_argument('--input-probe', dest='revision', action='store_const',
-                      const=INPUT_PROBE_REVISION, help='Build the dock-only weak pull survey')
-    mode.add_argument('--optical-probe', dest='revision', action='store_const',
-                      const=OPTICAL_PROBE_REVISION, help='Build the one-shot address test')
-    mode.add_argument('--optical-read', dest='revision', action='store_const',
-                      const=OPTICAL_READ_REVISION, help='Build the fixed sensor register reader')
-    mode.add_argument('--optical-map', dest='revision', action='store_const',
-                      const=OPTICAL_MAP_REVISION, help='Add fixed pages for the sensor reporting ID 0x25')
-    parser.set_defaults(revision=REVISION)
     args = parser.parse_args()
     if not args.cc.is_file():
         parser.error('Provide the Bluetrum RV32-V2 compiler with --cc.')
     BUILD.mkdir(exist_ok=True)
-    build(*prepare(args.sdk.resolve(), args.revision), args.cc.resolve(), [] if os.name == 'nt' else [args.wine])
+    build(*prepare(args.sdk.resolve()), args.cc.resolve(), [] if os.name == 'nt' else [args.wine])

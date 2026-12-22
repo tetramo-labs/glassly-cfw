@@ -6,6 +6,13 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [Aizo TM21](../projects/aizo-tm21/README.md)
 
+- [v133 · Restore green after a brief lift](aizo-tm21/133.md)
+- [v132 · Show charging progress on the ring](aizo-tm21/132.md)
+- [v131 · Test optical slots separately](aizo-tm21/131.md)
+- [v130 · Test the inner light through the optical controller](aizo-tm21/130.md)
+- [v129 · Test PA2 and PB4 on battery](aizo-tm21/129.md)
+- [v128 · Measure PA2 and PB4 settling on the dock](aizo-tm21/128.md)
+- [v127 · Run three hardware tests from one bench build](aizo-tm21/127.md)
 - [v126 · Measure input voltages on dock power](aizo-tm21/126.md)
 - [v125 · Test five possible indicator inputs](aizo-tm21/125.md)
 - [v124 · Check ring wiring on dock power](aizo-tm21/124.md)

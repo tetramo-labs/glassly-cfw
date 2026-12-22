@@ -53,47 +53,17 @@ void ring_reset(struct ring *r)
     r->touch = (struct touch){0};
 }
 
-bool ring_diagnostic_reply(struct ring *r, enum ring_command cmd, const uint8_t snapshot[9])
+bool ring_status_reply(struct ring *r, enum ring_command cmd, const uint8_t snapshot[9])
 {
-    if (!r->started || cmd < CMD_PAD0) return false;
-#ifdef TM21_OPTICAL_READ
-    if (cmd > CMD_SENSOR_LAST) return false;
-#elif defined(TM21_LINE_VOLTAGE)
-    if (cmd > CMD_LINE_VOLTAGE) return false;
-#elif defined(TM21_INDICATOR_PROBE)
-    if (cmd > CMD_PULSE_LAST) return false;
-#elif defined(TM21_INPUT_PROBE)
-    if (cmd > CMD_INPUT_PROBE) return false;
-#else
-    if (cmd > CMD_BOARD_LAST) return false;
-#endif
+    if (!r->started || (cmd != CMD_CHARGER && cmd != CMD_TOUCH_STATUS)) return false;
     uint8_t body[12];
     body[0] = 0x79;
-    body[1] = cmd < CMD_PORT_A ? 0xf0 : 0xf1;
-    body[2] = cmd < CMD_PORT_A ? cmd - CMD_PAD0 : cmd - CMD_PORT_A;
-#ifdef TM21_OPTICAL_READ
-    if (cmd >= CMD_SENSOR_ID) {
-        body[1] = 0xf3;
-        body[2] = cmd - CMD_SENSOR_ID;
-    }
-#endif
-#ifdef TM21_INPUT_PROBE
-    if (cmd >= CMD_INPUT_PROBE) { body[1] = 0xf4; body[2] = cmd - CMD_INPUT_PROBE; }
-#endif
-#ifdef TM21_LINE_VOLTAGE
-    if (cmd == CMD_LINE_VOLTAGE) { body[1] = 0xf5; body[2] = 0; }
-#endif
+    body[1] = 0xf1;
+    body[2] = cmd == CMD_CHARGER ? 4 : 10;
     volatile uint8_t *out = body + 3;
     for (unsigned i = 0; i < 9; ++i) out[i] = snapshot[i];
     return reply(r, body, sizeof(body));
 }
-
-#ifdef TM21_OPTICAL_PROBE
-bool ring_probe_reply(struct ring *r, uint8_t result)
-{
-    return r->started && reply(r, (uint8_t[]){0x79, 0xf2, 0x33, result}, 4);
-}
-#endif
 
 static bool report_power(struct ring *r, uint8_t battery, bool charging)
 {
@@ -131,34 +101,10 @@ enum ring_command ring_decode(const uint8_t *frame, unsigned size)
     case 0x8163:
         if (n == 3 && b[2] <= 1) cmd = b[2] ? CMD_STREAM_ON : CMD_STREAM_OFF;
         break;
-    case 0x39f0:
-        if (n == 3 && b[2] < 2) cmd = b[2] ? CMD_PAD1 : CMD_PAD0;
-        break;
     case 0x39f1:
-        if (n == 3 && b[2] <= CMD_BOARD_LAST - CMD_PORT_A) cmd = CMD_PORT_A + b[2];
+        if (n == 3 && b[2] == 4) cmd = CMD_CHARGER;
+        if (n == 3 && b[2] == 10) cmd = CMD_TOUCH_STATUS;
         break;
-#ifdef TM21_OPTICAL_PROBE
-    case 0x39f2:
-        if (n == 3 && b[2] == 0x33) cmd = CMD_OPTICAL_PROBE;
-        break;
-#elif defined(TM21_OPTICAL_READ)
-    case 0x39f3:
-        if (n == 3 && b[2] <= CMD_SENSOR_LAST - CMD_SENSOR_ID) cmd = CMD_SENSOR_ID + b[2];
-        break;
-#endif
-#ifdef TM21_INPUT_PROBE
-    case 0x39f4:
-        if (n == 3 && b[2] == 0) cmd = CMD_INPUT_PROBE;
-#ifdef TM21_INDICATOR_PROBE
-        if (n == 3 && b[2] >= 1 && b[2] <= 5) cmd = CMD_PULSE_FIRST + b[2] - 1;
-#endif
-        break;
-#endif
-#ifdef TM21_LINE_VOLTAGE
-    case 0x39f5:
-        if (n == 3 && b[2] == 0) cmd = CMD_LINE_VOLTAGE;
-        break;
-#endif
     case 0x3901:
         if (n == 2) cmd = CMD_POWER;
         break;

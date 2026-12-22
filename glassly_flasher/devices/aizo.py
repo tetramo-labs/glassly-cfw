@@ -1,10 +1,9 @@
-"""Aizo TM21 identity capture. No binding, touch configuration or firmware writes."""
-
 import asyncio
 from binascii import crc_hqx
 import json
 import sys
 
+from . import tm21_session
 from .base import FlashError
 
 
@@ -130,6 +129,10 @@ async def capture(reporter):
 
 
 def run(mode, output, reporter):
+    folder = tm21_session()
+    if folder and mode in ('test', 'install'):
+        from . import aizo_update
+        return aizo_update.run(mode, output, reporter, folder)
     if mode != 'backup':
         raise FlashError('Aizo TM21 supports identity capture only. The development build is not available for desktop installation.')
     reporter.check_cancel()

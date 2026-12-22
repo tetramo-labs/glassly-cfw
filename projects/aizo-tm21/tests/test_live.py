@@ -61,6 +61,7 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         port, power, pad = [live.decode_probe(bytes.fromhex(x)) for x in trace]
         self.assertIn("00c0 ffff ffff ffff", port)
         self.assertIn("dock 1 red target (unmapped) 1 stopped 0 cell 3971 mV", power)
+        self.assertIn("charge session 1 flags 17", power)
         self.assertIn("TK1 flags 07 samples 129 raw 62 baseline 62", pad)
         with self.assertRaisesRegex(RuntimeError, "Malformed"):
             live.decode_probe(bytes.fromhex(trace[-1][:-2] + "00"))
@@ -69,6 +70,9 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
 
     def test_diagnostics_by_revision(self):
         from binascii import crc_hqx
+        body = bytes.fromhex("79f1040d0f4d036600e10101")
+        reply = bytes.fromhex("000e2140015c") + body + crc_hqx(body, 65535).to_bytes(2, 'big')
+        self.assertIn("charge session 0 flags 0d", live.decode_probe(reply))
         self.assertEqual(live.probe_request(9, "sleep")[6:-2], bytes.fromhex("39f109"))
         self.assertEqual(live.probe_request(10, "sleep")[6:-2], bytes.fromhex("39f10a"))
         body = bytes.fromhex("79f10afb12340001000221e1")
@@ -151,7 +155,7 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
                     assert body[:2] == bytes.fromhex('39f3') and len(body) == 3
                     self.pages.append(body[2])
                     size = (1, 1, 4, 8, 8, 1, 5, 8, 8, 8, 2, *([8] * 8))[body[2]]
-                    value = 0 if fault == 'id' else 0x25 if fault == 'map' else 0x21
+                    value = {'id': 0, 'map': 0x25, 'lc12s': 0x27}.get(fault, 0x21)
                     reply = bytes([0x79, 0xf3, body[2], 6 if fault == 'nack' else 0])
                     reply += bytes([value] * size).ljust(8, b'\0')
                 self.notify(None, bytes([0, len(reply)+2, 0x21, 0x40, 0, 1]) +
@@ -170,10 +174,11 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(snapshots[0][7], bytes([0x21] * 4))
 
         args.optical_read = "map"
-        client = Sensor()
-        with self.assertRaisesRegex(RuntimeError, "Expected optical ID"):
-            await live.session(client, args)
-        self.assertEqual(client.pages, [0])
+        for fault in (None, 'lc12s'):
+            client = Sensor()
+            with self.assertRaisesRegex(RuntimeError, "Expected optical ID"):
+                await live.session(client, args)
+            self.assertEqual(client.pages, [0])
         fault = "map"
         client = Sensor()
         snapshots = await live.session(client, args)

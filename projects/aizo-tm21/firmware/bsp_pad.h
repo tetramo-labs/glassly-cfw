@@ -7,22 +7,19 @@
 // Measure a quiet window on each input before allowing any gesture.
 struct pad_filter {
     int32_t base_q8;
-    uint16_t samples, raw, low, high;
-    uint8_t settling, window, threshold, peak, strength;
-    bool down, clipped;
+    uint16_t low, high;
+    uint8_t settling, window, threshold, strength;
+    bool down;
 };
 
 static inline __attribute__((always_inline))
 void pad_update(volatile struct pad_filter *p, uint16_t count)
 {
-    ++p->samples;
-    p->raw = count;
     if (p->settling < 4) {
         ++p->settling;
         return;
     }
     if (!count || count >= 4095) {
-        p->clipped = true;
         p->window = 0;
         p->threshold = 0;
         p->down = false;
@@ -43,13 +40,11 @@ void pad_update(volatile struct pad_filter *p, uint16_t count)
             // by up to 13 counts. A direct touch raised it by about 80–100.
             unsigned threshold = 2 * (p->high - p->low) + 3;
             p->threshold = threshold < 20 ? 20 : threshold;
-            p->peak = 0;
         }
         return;
     }
 
     int delta = count - ((p->base_q8 + 128) >> 8);
-    if (delta > p->peak) p->peak = delta > 255 ? 255 : delta;
     if (delta >= p->threshold) p->down = true;
     else if (delta <= p->threshold / 2) p->down = false;
     p->strength = !p->down ? 0 : delta > 255 ? 255 : delta;

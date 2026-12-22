@@ -1,0 +1,19 @@
+{
+  "files": {
+    "aizo-tm21-glassly-cfw-131.fot": {
+      "size": 86528,
+      "sha256": "42a6185d2d44ce311ae76f34854a7f82bc890fb4e4ccc0f7dc50ef3a755df338",
+      "source": "H25_017 development ring, 1.3.1 installed and verified on 2026-12-22. Archived input for the 1.3.2 update."
+    },
+    "aizo-tm21-glassly-cfw-132.fot": {
+      "size": 82944,
+      "sha256": "21b21db9792043c2ed21dbce4c67092052f358df4a7f1cb3b6f7731e10e55508",
+      "source": "H25_017 development ring, installed from 1.3.1 and verified after reboot on 2026-12-22."
+    },
+    "aizo-tm21-glassly-cfw-133.fot": {
+      "size": 82944,
+      "sha256": "185ee3833453c127e6fef4e658727af73d9b0890bf8c82611dcdfeffe66c2b9c",
+      "source": "H25_017 development ring, installed from 1.3.2 and verified after reboot on 2026-12-22."
+    }
+  }
+}

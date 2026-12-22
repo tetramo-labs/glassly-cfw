@@ -10,5 +10,9 @@ void ring_charge_sample(u32 cell_mv, u32 die_sensor_mv);
 bool ring_charging(void);
 void ring_charge_snapshot(u8 *out);
 bool ring_charge_holds_power(void);
+bool ring_battery_ready(u16 minimum_mv);
+bool ring_take_update_permission(u16 conn);
+enum charge_light { LIGHT_OFF, LIGHT_RED, LIGHT_GREEN };
+void ring_indicator(enum charge_light color);
 
 #endif

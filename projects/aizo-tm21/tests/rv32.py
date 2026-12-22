@@ -36,7 +36,7 @@ with (BUILD / 'tm21.elf').open('rb') as f:
     symbols = {s.name: s['st_value'] for s in elf.get_section_by_name('.symtab').iter_symbols()}
 
 for name in ('event', 'read_attr', 'write_attr', 'ring_decode', 'ring_apply', 'reply',
-             'ring_pop', 'ring_pads', 'touch_key_range_isr', 'ring_pad_snapshot', 'ble_user_service_proc', 'ble_user_service_pending'):
+             'ring_pop', 'ring_pads', 'touch_key_range_isr', 'ring_indicator', 'ble_user_service_proc', 'ble_user_service_pending'):
     assert 0x10c00 <= symbols[name] < symbols['__heap_start'], name
 # Use unallocated SRAM and keep the ATT buffer deliberately unaligned.
 BUF = symbols['__bss_end'] | 1
@@ -76,7 +76,13 @@ def notify(conn, attr, data, size, kick):
     return 0
 
 
+hooks = {}
+
+
 def stub(name, argc, function):
+    if name in hooks:
+        cpu.hook_del(hooks[name])
+
     def invoke(machine, address, size, user):
         assert machine.mem_read(PICCON, 1)[0] == 1, name
         args = [machine.reg_read(A0 + i) for i in range(argc)]
@@ -84,7 +90,7 @@ def stub(name, argc, function):
         machine.reg_write(A0, result or 0)
     addr = symbols[name]
     cpu.mem_write(addr, b'\x67\x80\x00\x00')  # ret
-    cpu.hook_add(UC_HOOK_CODE, invoke, begin=addr, end=addr)
+    hooks[name] = cpu.hook_add(UC_HOOK_CODE, invoke, begin=addr, end=addr)
 
 
 stub('tick_get', 0, lambda: now)
@@ -149,7 +155,7 @@ def call(name, *args):
     cpu.reg_write(TP, 0x84800)
     for i, arg in enumerate(args):
         cpu.reg_write(A0 + i, arg)
-    cpu.emu_start(symbols[name], STOP, count=50000)
+    cpu.emu_start(symbols[name], STOP, count=150000)
     assert cpu.reg_read(PC) == STOP and cpu.reg_read(SP) == STACK, name
     assert cpu.mem_read(PICCON, 1)[0] == 1, name
     return cpu.reg_read(A0)
@@ -203,60 +209,26 @@ busy = False
 pump()
 assert notifications == [bytes.fromhex('707001')]
 assert status()[1:3] == bytes([5, 0])
-if revision == (1, 2, 6):
-    from line_voltage import check_voltage
-    check_voltage(cpu, stub, raw32, set32, write, frame, pump, notifications, power)
-else:
-    assert write(frame(bytes.fromhex('39f500'))) == 0x13
-input_build = revision in ((1, 2, 4), (1, 2, 5))
-if input_build:
-    from input_probe import check_inputs
-    check_inputs(cpu, stub, raw32, set32, write, frame, pump, notifications, power,
-                 call, revision == (1, 2, 5))
-else:
-    assert write(frame(bytes.fromhex('39f400'))) == 0x13
-optical_build = 'ring_probe_reply' in symbols
-if optical_build:
-    from optical import check_optical
-    check_optical(cpu, stub, raw32, set32, write, frame, pump, notifications, power)
-else:
-    assert write(frame(bytes.fromhex('39f233'))) == 0x13
-sensor_build = 'send_sensor_byte' in symbols
-if sensor_build:
-    from optical import check_reads
-    check_reads(cpu, stub, raw32, set32, write, frame, pump, notifications, power,
-                extended=any(name.startswith('windows.') for name in symbols))
-else:
-    assert write(frame(bytes.fromhex('39f300'))) == 0x13
+from indicator_bus import check_indicator
+check_indicator(cpu, stub, raw32, set32, call, pump)
+stub('ring_battery_ready', 1, lambda minimum: int(
+    power[0] == 4 and int.from_bytes(power[1:3], 'big') >= minimum))
+for group in range(0xf0, 0xf9):
+    for selector in range(0x100):
+        if group == 0xf1 and selector in (4, 10):
+            continue
+        assert write(frame(bytes([0x39, group, selector]))) == 0x13
+for body in ('1650010102', '1650000102'):
+    assert write(frame(bytes.fromhex(body))) == 0x13
+assert not call('ble_user_service_pending')
 for command in ('811800', '81040108', '816301', '3901', '8103'):
     assert write(frame(bytes.fromhex(command))) == 0
 for _ in range(6):
     pump()
 assert notifications[1:] == [bytes.fromhex('7901013f'), bytes.fromhex('82030108')]
-if revision == (1, 2, 6):
-    power[:3] = bytes([29, 15, 0])
-    assert write(frame(bytes.fromhex('39f500'))) == 0
-    pump()
-    assert notifications.pop() == bytes.fromhex('79f50002') + bytes(8)
-    power[:] = bytes(range(9))
-if input_build:
-    power[:3] = bytes([29, 15, 0])
-    assert write(frame(bytes.fromhex('39f400'))) == 0
-    pump()
-    assert notifications.pop() == bytes.fromhex('79f40002') + bytes(8)
-    power[:] = bytes(range(9))
-if optical_build:
-    assert write(frame(bytes.fromhex('39f233'))) == 0
-    pump()
-    assert notifications.pop() == bytes.fromhex('79f23302')  # touch busy
-if sensor_build:
-    assert write(frame(bytes.fromhex('39f300'))) == 0
-    pump()
-    assert notifications.pop() == bytes.fromhex('79f30002') + bytes(8)
-# Exercise the real per-channel ISR and the diagnostics through the existing
-# control/event characteristics. Use approximate off-dock peak strengths.
-assert write(frame(bytes.fromhex('39f002'))) == 0x13
-assert write(frame(bytes.fromhex('39f10b'))) == 0x13
+assert write(frame(bytes.fromhex('39f104'))) == 0
+pump()
+assert notifications.pop() == bytes.fromhex('79f104') + bytes(power)
 if sleep_stop:
     assert write(frame(bytes.fromhex('39f10a'))) == 0
     pump()
@@ -266,51 +238,14 @@ if sleep_stop:
     assert report[10:] == bytes.fromhex('25e1')
 else:
     assert write(frame(bytes.fromhex('39f10a'))) == 0x13
-cpu.mem_write(symbols['sys_cb'], (1 << 19).to_bytes(4, 'little'))
-cpu.mem_write(0xb24, (2540).to_bytes(4, 'little'))
-cpu.mem_write(0xb28, (128).to_bytes(4, 'little'))
-assert write(frame(bytes.fromhex('39f109'))) == 0
-pump()
-assert notifications.pop()[3:] == bytes.fromhex('a10008000009ec0080')
-for index in range(32):
-    cpu.mem_write(0x700 + index * 4, (0x1200 + index).to_bytes(4, 'little'))
-ports = cpu.mem_read(0x700, 128)
-routes = bytes(range(32))
-cpu.mem_write(0x7c0, routes)
-for page in range(9):
-    assert write(frame(bytes([0x39, 0xf1, page]))) == 0
-    pump()
-    report = notifications.pop()
-    assert report[:3] == bytes([0x79, 0xf1, page])
-    if page == 4:
-        assert report[3:] == bytes(range(9))
-    elif page >= 7:
-        start = 16 * (page - 7)
-        assert report[3:] == bytes([1]) + routes[start:start + 8]
-    else:
-        indices = [10,11,6,7] if page >= 5 else ([2,3,4,5] if page < 2 else [8,9,12,13])
-        assert report[3:] == bytes([1]) + b''.join(
-            (0x1200 + 16*(page in (1, 3, 6)) + i).to_bytes(2, 'big') for i in indices)
-assert routes == cpu.mem_read(0x7c0, 32)
-assert ports == cpu.mem_read(0x700, 128)
 for i in range(20):
     call('touch_key_range_isr', 0, 1200 + (i % 3) - 1)
     call('touch_key_range_isr', 1, 2275)
     pump(10)
-for ch, base, threshold in [(0, 1200, 20), (1, 2275, 20)]:
-    assert write(frame(bytes([0x39, 0xf0, ch]))) == 0
-    pump()
-    report = notifications.pop()
-    assert report[:6] == bytes([0x79,0xf0,ch,7,0,20]), report
-    assert int.from_bytes(report[8:10], 'big') == base and report[10] == threshold
 for pad in [1, 3, 2, 0, 2, 3, 1, 0]:
     pump(30, pad)
     pump(20, pad)
 assert [b[-1] for b in notifications[3:] if b[:2] == b'\x81\x61'] == [4, 5]
-for _ in range(2):
-    assert write(frame(bytes.fromhex('39f000'))) == 0
-    pump()
-    assert notifications.pop()[-1] == (100 if _ == 0 else 0)
 # Reconstruct both stroke orders and a hold from 1.1.6 signal ranges.
 # Sparse BLE snapshots are not a complete ISR recording. Model intermediate
 # contacts at roughly 120 Hz and require exactly one event per traversal.
@@ -331,6 +266,50 @@ contact(13, 83, 3000)
 contact(0, 0, 400)
 assert [body[-1] for body in notifications[before:]] == [4, 5, 4, 5, 3, 6]
 del notifications[before:]
+if revision >= (1, 2, 9):
+    assert call('ble_user_service_pending')
+    power[:] = bytes.fromhex('040f3c036600010101')
+    cpu.mem_write(symbols['__riscv_save_4'], bytes.fromhex('67800200'))
+    cpu.mem_write(symbols['__riscv_restore_4'], bytes.fromhex('67800000'))
+    def restore_caller(machine, address, size, user):
+        machine.reg_write(RA, STOP)
+    restore = symbols['__riscv_restore_4']
+    cpu.hook_add(UC_HOOK_CODE, restore_caller, begin=restore, end=restore)
+    dc = 0
+    stub('charge_detect_dc', 0, lambda: dc)
+
+    def permission(conn=42):
+        result = call('fota_write_callback', conn, 3, 0, 0, BUF, 1)
+        assert result in (0, 3)
+        return result == 0
+
+    assert not permission()
+    dc = 2
+    assert permission()
+    dc = 0
+    for pad_a, pad_b, duration, elapsed, allowed in (
+            (100, 0, 3400, 0, False), (100, 80, 2800, 0, False),
+            (100, 80, 3200, 15000, False), (100, 80, 3200, 0, True)):
+        contact(pad_a, pad_b, duration)
+        contact(0, 0, 240)
+        assert not permission()
+        assert write(frame(bytes.fromhex('816300'))) == 0
+        pump()
+        assert not permission()
+        pump(251 + elapsed)
+        assert not permission(41)
+        power[1:3] = (3849).to_bytes(2, 'big')
+        assert not permission()
+        power[1:3] = (3900).to_bytes(2, 'big')
+        assert permission() == allowed
+        assert not permission()
+        for command in ('816301', '8103'):
+            assert write(frame(bytes.fromhex(command))) == 0
+            pump()
+        pump()
+        contact(0, 0, 400)
+    del notifications[before:]
+    print('Battery bench passed hold, teardown, timeout, connection and single-use checks')
 # Saturating the input queue must refuse the next command. Restarting the
 # session on the same connection must discard both pending commands and TX.
 busy = True
@@ -386,8 +365,7 @@ def verify_shutdown(reset_value):
     # 1.1.6 reported eight extra samples with no active controller.
     for _ in range(8):
         call('touch_key_range_isr', 0, 958)
-    call('ring_pad_snapshot', 0, BUF)
-    assert bytes(cpu.mem_read(BUF, 9)) == bytes(9)
+    assert call('ring_pads') == 0
     call('ring_touch_start')
     pump(249)
     assert raw32(RESET_CTRL) == reset_value | 10

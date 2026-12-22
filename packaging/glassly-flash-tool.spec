@@ -26,7 +26,9 @@ elif sys.platform.startswith('linux'):
     hidden += ['scsiio', 'scsiio.common', 'scsiio.linuxport']
 
 a = Analysis([str(ROOT / 'packaging/launch.py')], pathex=[str(ROOT), *map(str, VENDORED)], binaries=binaries,
-             datas=datas, hiddenimports=hidden, excludes=['unittest', 'pydoc', 'pyflakes'])
+             datas=datas, hiddenimports=hidden,
+             excludes=['unittest', 'pydoc', 'pyflakes', 'glassly_flasher.devices.aizo_update'])
+a.datas = [entry for entry in a.datas if Path(entry[0]).parts[:2] != ('firmware', 'aizo-tm21')]
 pyz = PYZ(a.pure)
 icon = str(ROOT / 'packaging/icon.png')
 

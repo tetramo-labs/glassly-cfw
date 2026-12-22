@@ -4,7 +4,7 @@ Glassly Flash Tool installs the Glassly firmware on supported game controllers a
 
 ### Aizo TM21 development
 
-Keep Aizo TM21 and Mira Ring on stock firmware. Stock TM21 firmware 4.17.06 exposed FE02 but [did not deliver gesture events](projects/aizo-tm21/research/stock-gestures.md). The [development trial](projects/aizo-tm21/README.md) disabled charging and lost usable Bluetooth connectivity. The desktop tool only records the stock TM21’s identity and firmware version. This record cannot restore a ring.
+Keep stock Aizo TM21 and Mira rings on their original firmware. The first TM21 trial lost usable Bluetooth connectivity. The packaged flasher can save a stock TM21’s identity and version. There is no verified recovery path. The [development procedure](projects/aizo-tm21/README.md#development-update) covers the tested updates from 1.3.1 to 1.3.2 and from 1.3.2 to 1.3.3 on a replacement H25_017 already running Glassly firmware.
 
 <a id="flash-a-controller"></a>
 

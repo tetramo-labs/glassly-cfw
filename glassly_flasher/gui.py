@@ -121,7 +121,7 @@ class App:
         if self.mode.get() not in device.modes:
             self.mode.set(device.modes[0])
         for key, button in self.mode_buttons.items():
-            label = 'Record device identity only' if key == 'backup' and device.modes == ('backup',) else MODES[key]
+            label = 'Record device identity only' if key == 'backup' and device.key == 'aizo-tm21' else MODES[key]
             button.configure(text=label, state='normal' if key in device.modes and not self.running() else 'disabled')
         self.supported.configure(text='\n'.join(part for part in (device.supported, device.tested) if part))
         self.instructions.configure(text=device.update_mode)
@@ -134,7 +134,9 @@ class App:
         ready = not self.running() and (self.accept.get() or not writes)
         self.start_button.configure(state='normal' if ready and not self.uploading else 'disabled')
         testable = 'test' in device.modes and not self.running() and not self.uploading
-        self.test_button.configure(state='normal' if testable else 'disabled')
+        self.test_button.configure(state='normal' if testable else 'disabled',
+                                   text='Check before update' if testable and device.key == 'aizo-tm21'
+                                   else 'Run CFW test suite')
         self.upload_button.configure(state='normal' if self.output is not None and not self.running() and not self.uploading
                                      else 'disabled')
 
@@ -239,7 +241,7 @@ class App:
         elif outcome['ok']:
             self.bar.configure(mode='determinate', value=1000)
             mode = self.session_mode
-            backup_status = 'Identity recorded' if device.modes == ('backup',) else 'Backup complete'
+            backup_status = 'Identity recorded' if device.key == 'aizo-tm21' else 'Backup complete'
             self.status.set({'install': 'Glassly firmware installed', 'restore': 'Official firmware restored',
                              'backup': backup_status, 'restore-backup': 'Backup restored',
                              'test': 'CFW test suite passed'}[mode])

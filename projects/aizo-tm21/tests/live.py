@@ -11,6 +11,8 @@ from bleak import BleakClient, BleakScanner
 from bleak.exc import BleakError
 from bleak.uuids import normalize_uuid_str
 
+from indicator import LOAD_PINS, PULSE_PINS, indicator_test
+
 SERVICE, CONTROL, EVENTS = map(normalize_uuid_str, ("fe02", "0101", "010a"))
 UPDATE, DATA, STATUS = map(normalize_uuid_str, ("ff12", "ff15", "ff14"))
 DIAGNOSTICS = normalize_uuid_str("010b")
@@ -65,7 +67,8 @@ def decode_probe(packet):
     if packet[7] == 0xf1:
         if page == 4:
             return (f"dock {flags & 1} red target (unmapped) {(flags >> 1) & 1} stopped {(flags >> 3) & 1} "
-                    f"cell {a} mV die {b} mV age {c} ms driver {d} sample valid {e}")
+                    f"cell {a} mV die {b} mV age {c} ms driver {d} sample valid {e} "
+                    f"charge session {(flags >> 4) & 1} flags {flags:02x}")
         if page == 10:
             return (f"touch flags {flags:02x} boot {a:04x} tick {(b << 16) | c} ms "
                     f"input enables {d:02x}{e:02x}")
@@ -188,7 +191,7 @@ async def stock_session(args):
         await session(client, args)
 
 
-async def optical_session(client, app, read_registers=False):
+async def bench_session(client, app, read_registers=False, indicator=None, boot=None):
     """Open a bench session without starting touch or a health measurement."""
     packets = asyncio.Queue()
 
@@ -209,6 +212,9 @@ async def optical_session(client, app, read_registers=False):
     async def request(body, length):
         packet = bytes.fromhex("000581400000") + body + crc_hqx(body, 0xffff).to_bytes(2, "big")
         return await exchange(packet, b"\x79" + body[1:], length)
+
+    if indicator:
+        return await indicator_test(request, indicator, boot)
 
     power = await request(bytes.fromhex("39f104"), 12)
     print(decode_probe(power), flush=True)
@@ -263,8 +269,9 @@ async def session(client, args):
         str(CLIENT), "--live", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     try:
         read = getattr(args, "optical_read", False)
-        if read or getattr(args, "optical_address", False):
-            return await optical_session(client, app, read)
+        indicator = getattr(args, "indicator", None)
+        if indicator or read or getattr(args, "optical_address", False):
+            return await bench_session(client, app, read, indicator, getattr(args, "boot", None))
         await exercise(client, app, args.seconds, args.trace, getattr(args, "probe", False))
     finally:
         app.stdin.close()
@@ -291,6 +298,8 @@ async def read_status(client):
 async def run(args):
     if not args.services_only and not args.status_only and not CLIENT.is_file():
         raise RuntimeError("Run tests/run.py first to build the Swift session")
+    if args.indicator and (not args.address or args.boot is None):
+        raise RuntimeError("Indicator tests require --address and --boot from the verified bench ring")
     if (args.optical_address or args.optical_read) and not args.address:
         raise RuntimeError("The bench address test requires --address")
     if args.stock_gestures:
@@ -305,6 +314,11 @@ async def run(args):
         raise RuntimeError(f"Found {len(rings)} matching development rings. Specify one with --address.")
     print(f"Glassly TM21 advertised FE02 at {rings[0].address}. Connecting…", flush=True)
     async with BleakClient(rings[0], timeout=20) as client:
+        if args.indicator:
+            check_services(client.services)
+            status = await client.read_gatt_char(DIAGNOSTICS)
+            if len(status) != 12 or status[0] != 1 or int.from_bytes(status[6:8], 'big') != args.boot:
+                raise RuntimeError("Unexpected 010B boot tag")
         if args.status_only:
             print(await read_status(client))
             return
@@ -323,8 +337,23 @@ if __name__ == "__main__":
                       help="Include boot, clock and interrupt status on 1.2.3 and later")
     mode.add_argument("--probe-reset", action="store_const", const="reset", dest="probe",
                       help="Include hardware threshold and reset reason on development 1.1.5+")
+    parser.add_argument("--boot", type=lambda value: int(value, 16), help="Expected 010B boot tag in hex")
+    mode.add_argument("--optical-light", dest="indicator", choices=("check", "off", "pulse", "blink", "slot0"),
+                      help="Check IDs, stop or request one or three slot 1 pulses, or a slot 0 pulse on 1.3.1")
+    mode.add_argument("--load-on-lift", dest="indicator", action="store_const", const="lift",
+                      help="On 1.2.9, wait for dock removal, qualify both inputs and pulse PA2 twice then PB4 three times")
+    mode.add_argument("--load-trace", dest="indicator", action="store_const", const="trace",
+                      help="Measure PA2 and PB4 twice on 1.2.8 (dock) or 1.2.9 (dock or battery)")
+    mode.add_argument("--load-pulse", dest="indicator", nargs="+", choices=LOAD_PINS,
+                      help="Request timed 10k pulls after the 1.2.8 or 1.2.9 trace")
+    mode.add_argument("--line-voltage", dest="indicator", action="store_const", const="voltage",
+                      help="Sample four fixed inputs on a stopped 1.2.7 development ring")
+    mode.add_argument("--weak-survey", dest="indicator", action="store_const", const="survey",
+                      help="Qualify eight input pulls twice on 1.2.7, once per boot")
+    mode.add_argument("--weak-pulse", dest="indicator", nargs="+", choices=PULSE_PINS,
+                      help="Pulse qualified 1.2.7 inputs, one at a time")
     mode.add_argument("--optical-map", dest="optical_read", action="store_const", const="map",
-                      help="Read extra fixed pages on 1.2.1 and 1.2.2 after verifying optical ID 0x25")
+                      help="Read extra fixed pages on 1.2.1, 1.2.2, 1.2.7, 1.2.8 and 1.2.9 after verifying optical ID 0x25")
     mode.add_argument("--optical-read", action="store_true",
                       help="Read fixed sensor pages on the 1.2.0 bench build with touch disabled")
     mode.add_argument("--optical-address", action="store_true",

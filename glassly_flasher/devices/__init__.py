@@ -1,4 +1,13 @@
+import os
+import sys
+
 from .base import Device
+
+
+def tm21_session():
+    if sys.platform == 'darwin' and not getattr(sys, 'frozen', False):
+        return os.environ.get('GLASSLY_TM21_SESSION')
+
 
 ALL = frozenset({'darwin', 'linux', 'win32'})
 
@@ -104,14 +113,18 @@ DEVICES = {d.key: d for d in [
     Device(
         key='aizo-tm21',
         name='Aizo TM21',
-        supported='Identity only. Firmware installation and recovery are unavailable. Mira Ring needs no flashing.',
+        supported=('Development updates from Glassly TM21 1.3.1 to 1.3.2 or from 1.3.2 to 1.3.3. '
+                   'Stock rings support identity capture only.'
+                   if tm21_session() else
+                   'Identity only. Firmware installation and recovery are unavailable. Mira Ring needs no flashing.'),
         update_mode='Disconnect the TM21 from your phone. Place it on its charger near this computer, then select Start.',
-        after_install='',
+        after_install='The ring rebooted on the new Glassly firmware. The previous update package is in the session folder.',
+        after_test='The selected TM21 passed preflight. No firmware was transferred.',
         after_restore='',
         after_backup='Saved the TM21 identity and firmware version. This record cannot restore the ring.',
         module='glassly_flasher.devices.aizo',
         elevate=frozenset(),
-        modes=('backup',),
+        modes=('backup', 'install', 'test') if tm21_session() else ('backup',),
         tested='',
     ),
 ]}

@@ -2,23 +2,151 @@
 
 **Keep working TM21 rings on stock firmware.** A stock TM21 exposes the FE02 channels used by Glassly. The first custom trial on H25_017 (Bluetrum AB2026) rebooted and advertised FE02, but the Mac could no longer establish a usable connection to install another update. There is no verified recovery path. The replacement ran FE02 continuously for almost six minutes on 1.1.6, but a reset was observed between sessions. On 1.1.6 the Mac received physical touch events over FE02 while the ring was worn. Swipe recognition was unreliable. Background delivery on a phone remains unverified.
 
+## Returning to the dock in 1.3.3
+
+On 1.3.2 the owner confirmed that green went out on removal and that the light stayed dark on return. The same boot reported dock power, a valid sample near 3,920 mV and an idle driver with flags `1D`. These readings do not establish the duration of the lift.
+
+The [SDK charger test](tests/sdk/power.c) reproduced this after a 600 ms lift. Removal immediately cleared the record of normal completion while the one-second removal check kept charging stopped. The new build turns off the light immediately, keeps the ring awake through that check and remembers completion until the check succeeds. A brief lift after normal completion restores green without restarting the charger. After a sustained removal the next session requests red only once the driver resumes charging. A dock error clears completion. The voltage limits, temperature limits, timeouts and one-second restart condition are unchanged.
+
+The default build is 1.3.3. On 2026-12-22 the desktop updater preserved the original 1.3.2 package and confirmed all 162 blocks through `90 A3 FF`. The ring reused boot tag `88A6` so the original postflight check failed. A separate read confirmed FF14 `92 00 01 02 30 13 03 02 00 00 04 02 00 00`. The updated postflight check then confirmed 1.3.3 on the same peripheral with uptime down from 199,609 ms to 51,158 ms. No second transfer was needed. The brief lift scenario passed with the SDK driver in simulation. Visual confirmation of that specific case is pending.
+
+## Automatic charging light in 1.3.2
+
+The [indicator](firmware/bsp_indicator.c) blinks red for 700 ms on and 700 ms off while charging. It shows steady green after normal completion while docked. Removal, invalid or stale measurements, timeouts and updates turn the indicator off. Green marks the end of this firmware’s charge cycle. The [charger](firmware/bsp_charge.c) still stops early at 4,000 mV and does not measure a 100% state of charge. Completion requires a valid charging session and either a normal driver stop or a recent in-range reading followed by a crossing of the voltage target. A cutoff can briefly leave the light dark until a fresh valid reading arrives.
+
+The [optical investigation](research/stock-lighting.md) matched 24 configuration bytes on the replacement’s VC30Fx-compatible controller at I²C address `0x33` on PA6/PA7. The owner confirmed three red pulses on slot 1 in 1.3.0 and three green pulses on slot 0 in 1.3.1. The precise AIZO cadence and full-charge policy remain unknown.
+
+Version 1.3.2 removed manual pulse commands, raw sensor and pad access, GPIO experiments and the old build switches. The updater retains boot information on 010B and the FE02 power and boot checks `39 F1 04` and `39 F1 0A`. The command examples and build flags in the older bench records apply only to those revisions.
+
+## Development update
+
+The development H25_017 supports two updates in sequence, 1.3.1 to 1.3.2 and 1.3.2 to 1.3.3. Keep it on a powered dock until charging stops and disconnect other clients. The [package manifest](../../firmware/aizo-tm21/manifest.json) pins the original install package and the new image. The saved package and installation record cannot restore a failed boot. There is no verified stock installation or downgrade path.
+
+- From a source checkout on the original Mac, set `GLASSLY_TM21_SESSION` to the private directory containing the 1.3.1 device record, transfer log and installed package. For 1.3.2 to 1.3.3 use the output directory from the successful 1.3.2 desktop install instead. From the repository root run `python -m glassly_flasher --cli aizo-tm21 test` before `python -m glassly_flasher --cli aizo-tm21 install --i-accept-the-risk`. The updater matches the saved peripheral and boot, verifies the controller and power, preserves the original package and checks the new boot and version. A lock prevents repeating a transfer after negotiation starts. Inspect the receipt and logs if verification fails.
+- In local and dev Glassly builds, open Controllers → Aizo Ring → Firmware. Choose the installed version and select the matching prior package and next update from Files. The [development catalog](catalog.json) records the version and target pin. These images are excluded from packaged desktop releases and the public firmware catalog.
+
+The desktop update on 2026-12-22 acknowledged 162 blocks through `90 A3 FF`. The same replacement reconnected with boot tag `88A6` and FF14 `92 00 01 02 20 13 03 02 00 00 04 02 00 00`. It reported active charging at 3,977 mV. At 02:07:39 PST the driver changed from state 4 to state 1 and the flags changed from `17` to `1D`. Ten consecutive samples then confirmed stopped charging on the dock. The host disconnected after the final sample. The owner then confirmed steady green in the inner window. The owner confirmed shutoff on removal. During a second test the ring left the dock at 02:21:19, detected dock power at 02:21:27 and resumed charging at 02:21:29. The owner confirmed the automatic red blink.
+
+## Optical slot verification in 1.3.1
+
+On 2026-12-22 the replacement accepted 169 blocks through `90 AA FF`, rebooted with tag `0D2D` and returned FF14 `92 00 01 02 10 13 03 02 00 00 04 02 00 00`. During each visible green pulse, registers `40–43` held `80 15 0F B5`, registers `44–47` stayed clear and the sensor clock ran. Both slots and the clock cleared between pulses while the charger stayed active.
+
 ## Replacement ring, 2026-12-20
 
 A second TM21 advertised 1812, DF31 and 5286. Both mobile clients recognize DF31. A service discovery request on the Mac confirmed FE02 with 0101 (write) and 010A (notify), even though FE02 was absent from the advertisement. This test released its connection without subscribing, binding, configuring touch or accessing the updater. In a subsequent authorized test, Glassly selected mode 8 and received eight valid notifications with zero gestures. The [stock gesture investigation](research/stock-gestures.md) covers both rings and the decompiled vendor app.
 
 ## Trial limitations
 
-**Development hardware only.** The first ring’s 1.0.7 trial disables the chip charger and sleep. It may exhaust the battery and be unable to recharge it. The replacement ring’s installed 1.2.6 build enables charging, battery monitoring and idle sleep. The Mac observed charge-state changes on this TM21. Cell limits and actual charge current remain unverified. It replaces the stock HID and health features. The update service accepts the SDK handshake on external power. Neither service authenticates the owner.
+**Development hardware only.** The first ring’s 1.0.7 trial disables the chip charger and sleep. It may exhaust the battery and be unable to recharge it. The replacement ring’s installed 1.3.3 build enables charging, battery monitoring and idle sleep. The Mac observed charge-state changes on this TM21. Cell limits and actual charge current remain unverified. It replaces the stock HID and health features. The update service accepts the SDK handshake on external power or after local touch confirmation on battery. Neither service authenticates the owner.
 
 **Mira Ring already sends these events on stock firmware. Leave it on stock.** The Flash Tool selects stock devices named TM21 and checks the response for H25_017, AB2026 and AIZO. FE02 alone never selects a device in the flasher.
 
+## Optical light bench, 1.3.0 installed 2026-12-22
+
+Build with `python3 build.py --optical-light`. This experimental image replaces the F7 input tests with fixed optical commands. The default at that time was 1.2.3. The charge driver, idle sleep, gesture service and local confirmation for updates on battery are unchanged from 1.2.9. The optical controller receives no command at boot. Keep this build out of distribution.
+
+Run `python3 tests/live.py --address <verified-peripheral> --boot <010B-hex-tag> --optical-light check` with the replacement close to the host. The [host test](tests/light.py) verifies the boot, idle touch, power, primary ID and sensor pages. After checking the result, use `off`, `pulse` or `blink` in place of `check`. The latter two request one or three timed pulses. The host records the clock and configuration before, during and after the test. A visible change must be confirmed independently.
+
+| FE02 body | Function |
+| --- | --- |
+| `39 F8 00` | Read both IDs. On first use require `25` and `10` or `30`, then match all 24 captured bytes. |
+| `39 F8 01` | Check the initial configuration again and send the two shutdown writes. |
+| `39 F8 02` | After successful stop, restore the captured slot 1 configuration and verify all 24 bytes before starting. Stop locally after 1.8 seconds. |
+| `39 F8 03` | Return the current diagnostic state without bus activity. |
+
+The nine bytes after `79 F8 <selector>` report operation result, primary and secondary IDs when read, checked flag, stopped flag, active flag, pulse count, latched failure and stop failure count. The 1.3.0 controller allowed up to 16 pulses per boot. A failed start or stop blocks further starts. Loss of subscription, disconnect, a new session, touch activation or stale power during a pulse requests early shutdown. A failed shutdown is attempted up to three times. An ACK reports bus acceptance only.
+
+The 86,016-byte local package has SHA-256 `f0ed5eee034b8861b4ceda146a8f8992c7c65b2cbfb67f14589bfbe4c6bdc6fc`. Offline checks verified the archived 1.2.9 package, source and build outputs, both header checksums, both payload checksums, stock geometry and helper, and all 168 blocks for packet limits 20–244. Linked RV32 tests exercised the I²C waveform, both retained and cleared slot settings, ID and configuration mismatches, NACK, timeout, stale power and disconnect.
+
+### Hardware observations
+
+On the powered dock the charger stopped at 01:41:28 PST. After 12 stable samples and the 1.2.9 version check, the ring acknowledged all 168 blocks ending in `90 A9 FF` at 01:41:58. Kevin rediscovered FE02 and FF12, read boot tag `C2D1` and received FF14 `92 00 01 02 00 13 03 02 00 00 04 02 00 00` twice. The first host comparison incorrectly expected the version to start in the length field. Decoding the two bytes after `01 02` as little-endian gives `0x1300`.
+
+The sensor returned `25 30`. All 24 configuration bytes matched the saved capture. At 01:42:30 the two shutdown writes succeeded on the first attempt. The clock window changed from `8C 64 99 00` to zero and all 24 configuration bytes cleared. The charge driver stayed in state 4 with flags `17` and 3989 mV before and after. No pulls remained enabled.
+
+At 01:49:46 with the charger stopped, one timed pulse restored the full capture and changed the clock window from zero to `35 04 42 00`. At 01:49:48 the ring reported one pulse, stopped, no fault and no retries. A separate read confirmed the clock and configuration were zero again. Boot tag `C2D1` was unchanged. The owner confirmed the inner red light was off before the blink test.
+
+At 01:52:24, 01:52:27 and 01:52:31 the host requested three separate 1.8-second pulses while the charger remained stopped. The owner saw red pulses. The clock reads were `2F 04 3F 00`, `2B 04 39 00` and `AA 06 B8 00`, each followed by zero after timeout. The last pulse reproduced all 24 bytes, then cleared them. At 01:52:34 F8 showed four total pulses including the earlier single test, stopped, no fault and no retries. The final power reading was 3911 mV with flags `1D`. No port A pulls remained applied. This verifies the physical red channel on this unit. The subsequent 1.3.1 test established the color of slot 0.
+
+## Battery bench, 1.2.9 installed 2026-12-22
+
+Build with `python3 build.py --battery-bench`. This opt-in image keeps the F3 sensor reads and F7 commands below. On battery, F7 requires flags `04`, at least one second of stable DC absence, an idle driver and a fresh valid sample of at least 3800 mV. Docked F7 still requires flags `1d`. A power-source change ends an active pull. The host also stops the sequence if the reported source changes. Charge settings and the default 1.2.3 build selection are unchanged.
+
+For a visual test, run `python3 tests/live.py --address <verified-peripheral> --boot <010B-hex-tag> --load-on-lift` on a fresh 1.2.9 boot with the ring on a powered dock. Lift it when prompted and watch the inner window for 25 seconds. After three consecutive valid battery readings, the host takes the four measurements described below. If both inputs qualify it requests two PA2 pulses, pauses for two extra seconds, then requests three PB4 pulses. This consumes the one survey available per boot. Use `--load-pulse` for repeats.
+
+To investigate the 1.2.8 disconnect, the bench build keeps the CPU awake while a subscribed mode 8 gesture stream is ready. This increases power use during streaming. Stop the stream or disconnect to allow idle sleep. This experiment has not established the cause of the disconnect.
+
+The 1.2.8 updater required external power for this installation. For subsequent updates on 1.2.9, the battery path requires stable off-dock power and at least 3850 mV. During mode 8, hold both pads in the center for at least three seconds. Release, stop the stream with `81 63 00` and wait for touch teardown. Keep FE02 subscribed. The same connection may start the SDK handshake once within 15 seconds of the last qualifying hold sample. A new stream, a new opening exchange or loss of the subscription clears permission. This is a physical confirmation step. The public SDK handshake still provides no owner authentication. Docked updater behavior is unchanged. Keep this image out of distribution.
+
+The local 86,016-byte package has SHA-256 `3d9e08030caec477024a1411c345c9e01eecd0d5f547c704cd9867c455c52be4`. Offline checks covered both CRCs in the header, both data regions, stock layout and update helper, and reconstruction of all 168 blocks for payload sizes 20–244. The linked RV32 tests exercised the F7 guards, source changes, touch confirmation, expiry and single use. The updater acknowledged all 168 blocks ending in `90 a9 ff` at 00:23:20 PST. Kevin rediscovered FE02 and FF12 and read version `92 00 01 02 90 12 03 02 00 00 04 02 00 00` and a new boot tag `96f5`. The first samples showed 3959 mV, active charging and driver state 4. Sensor ID was still `25`. The update started on dock power. Starting an update on battery remains untested on hardware.
+
+### Observed on battery
+
+After removal at 00:33:09 PST, three successive samples reported flags `04` with driver state 1. The cell readings during the test ranged from 3905 to 3923 mV. Both passes returned 0, 47, 47 for PA2 and 0, 25, 25 for PB4, matching the docked measurements. The ring acknowledged two PA2 pulses and three PB4 pulses between 00:33:18 and 00:33:31. The port levels returned to idle and the pulls cleared. The owner saw steady red throughout. This rules out a visible change from those weak pulls under the tested conditions. It does not identify the LED wiring.
+
+The nine sampled optical pages differed between charging and battery operation only at `07–09` and `0f`. These bytes also varied without a power transition in earlier captures. ID stayed `25` and `10–20` stayed zero. The [LC12S datasheet](https://www.szgsensor.com/products/resource/LC12S.pdf#page=9) specifies ID `27` at this address. The [stock lighting investigation](research/stock-lighting.md) covers the mismatch, comparison firmware and app commands.
+
+## PA2 and PB4 settling test, 1.2.8 installed 2026-12-21
+
+The replacement acknowledged 170 blocks ending in `90 ab ff` and rebooted with tag `6128`. Kevin rediscovered FE02 and FF12, read `92 00 01 02 80 12 03 02 00 00 04 02 00 00` on FF14 and saw the charge driver advance from state 3 to 4. The local 87,040-byte package has SHA-256 `701d3549c4b96030aeb05bce02fa29bc261703a791f33aa5c24873fb832c76a1`. Build this test separately with `python3 build.py --load-trace`. The default at that time was 1.2.3. Keep the diagnostic image out of distribution.
+
+PA2 and PB4 are the two external inputs with small but repeatable nonzero readings under a 10 kΩ pull-up. The earlier 40 µs measurement alone could not show whether their voltage kept rising. The F7 test keeps both pins as inputs. It never selects PB0, the shared PB1/PB3 pad, the touch inputs, VUSB or the flash port. The fixed F3 optical reads are still available. This build rejects F4, F5 and F6.
+
+After confirming the device version, use `python3 tests/live.py --address <verified-peripheral> --boot <010B-hex-tag> --load-trace` once per boot. Four `39 f7 00` requests cover PA2 then PB4 twice. A `79 f7 <selector>` reply contains status, step or pulse count, pin number and three big-endian ADC counts. The first count is idle. The next two are taken after 40 µs of pull-up time and a further 360 µs plus conversion time. Both passes must start at 0–3 counts, rise to within eight counts of 47 on PA2 or 25 on PB4 and settle within five counts of that first pulled reading.
+
+With the same address and boot tag, `--load-pulse PA2 PB4` sends selectors 1 and 2. The firmware rechecks the three readings on each request. A qualifying input keeps its 10 kΩ pull-up for up to 750 ms. The foreground releases it early on an unexpected high input, a new request, link loss or loss of valid stopped dock power. It permits up to six pulses per input and at least 1600 ms between starts. The host checks both port levels and all pull registers after each pulse. Measurements and pulses require idle touch, a fresh sample of at least 3650 mV, power flags `1d` and driver state 1.
+
+Charging stopped at 23:57 PST. On both passes PA2 returned 0, 47, 47 and PB4 returned 0, 25, 25. Two PA2 and three PB4 pulses from 23:57:46 to 23:57:58 returned the same measurements. Both ports returned to their idle levels and all pulls cleared. The observer missed that sequence. The later report of steady red off the charger does not tell us whether either pulse affected the light.
+
+At 23:58:11 the last mode 8 replies showed touch flags `fb`, 3935 mV, charge flags `1d`, driver 1 and no active pulls. Kevin lost the link about eight seconds later during an idle test. The time of removal from the dock is unknown. A repeat pulse sequence never connected. Subsequent scans and direct connection attempts did not find the replacement.
+
+The owner confirmed the inner window was still red off the dock while the ring was unreachable. The light can stay on without external power. There was no simultaneous BLE reading of the power or touch state. For recovery, the SDK enables long-touch wake and selects VUSB insertion when entering sleep off the dock. The firmware only initializes the touch controller during gesture setup, and the 128-count hardware threshold exceeds the earlier observed single-pad peaks. A tap may not wake it. The separate WK0 long-press reset was disabled in the last mode 8 snapshot. Neither wake path guarantees recovery from an unresponsive controller.
+
+Following a five-second touch and a return to the powered dock, the ring advertised again at 00:21:53 PST. The two actions were too close together to determine which restored communication. Kevin read the same boot tag `6128`, touch flags `80`, WK0 reset field 0 and no active pulls or output routes. The first FE02 token was 166. Power flags `0d` meant stopped without a charge session. These flags blocked a repeat of the 1.2.8 pulses. Before updating, 14 fresh samples showed 3899–3917 mV with driver 1. FF14 still reported 1.2.8.
+
+## Combined bench diagnostics, 1.2.7 installed 2026-12-21
+
+Build with `python3 build.py --bench`. The default at that time was 1.2.3. Keep this experimental image out of distribution. The replacement acknowledged 170 blocks ending in `90 ab ff`. The Mac rediscovered FE02 and FF12, read `92 00 01 02 70 12 03 02 00 00 04 02 00 00` on FF14 and recorded boot tag `f62f`. The package is 87,040 bytes with SHA-256 `fffef180dbc0c6d062d776b4b06944d1d9ed3a1c7cc9d53de9391974281658c6`.
+
+Run each diagnostic separately over FE02 after the opening exchange, with gesture streaming off. For the voltage and pull tests, use `python3 tests/live.py --address <verified-peripheral> --boot <hex-tag-from-010B>` with one of the options below. The ring must be docked with charging stopped and a fresh valid battery sample of at least 3650 mV. The host also requires the charge session flag to remain set (power flags `1d`). Reconnecting preserves the counters.
+
+- `--line-voltage` runs one pass of four `39 f5 00` measurements as in 1.2.6.
+- `--weak-survey` sends `39 f6 00` sixteen times. The two passes cover PA4, PA5, PB1, PB2, PB5, PB6, PB7 and PB8 in that order. The reply starts with `79 f6 00`, followed by status, step, pin, route, four traces and a reserved byte.
+- `--weak-pulse PA4 PA5` requests two separate pulses. The installed firmware accepts selectors `01` through `08` in survey order. The host now allows only `01` and `02` for timed pulses. Both passes must show all seven samples high with the pull-up and after its release. The input must return low by the last sample of both pull-down phases. Each `79 f6 <selector>` reply includes status, pulse count, pin, route, rise trace and two big-endian 16-bit port levels (A then B).
+
+The firmware leaves these pins as inputs and uses only the 200 kΩ pulls for F6. Each pulse lasts up to 750 ms, with at least 1500 ms between starts and six pulses per pin per boot. A new command, disconnect or loss of valid stopped dock power ends the pulse early. The old F4 selectors are disabled.
+
+The fixed optical reader from 1.2.2 uses `39 f3 <page>` and also works during charging. It sends no sensor configuration writes. A full `python3 tests/live.py --address <verified-peripheral> --optical-map` run uses 57 of the 60 allowed reads per dock state per boot.
+
+### What the ring showed on 1.2.7
+
+The owner identified the steady red light as the one the stock software blinks when the ring connects to a charger. The Mac saw the driver change from active to stopped at 22:53 PST. Both passes on each F6 input returned `7f 7f 00 00`. The first pulse sequence stopped at PB1 when port B changed from `0200` to `020a`. PB3 read low in twelve subsequent idle checks. A second sequence pulsed PA4, PA5, PB2, PB5, PB6, PB7 and PB8 individually. The owner saw steady red throughout. A separate PB1 pulse reproduced `020a` with steady red. Both ports returned to idle and both weak pull masks cleared after every pulse.
+
+The [TM21 specification](https://www.yutuwear.com/pages/products_info_en.aspx?id=43) lists the AB2026B3. [Bluetrum's AB2026B3 datasheet, table 3-1](https://www.bluetrum.com/upload/file/202511/1762243808909779.pdf#page=7) explains why two bits changed. PB1 and PB3 share package pin 14, which also supports the update interface. PB2 and PB5–8 have no external pins in this QFN20 package. Their digital responses tell us nothing about the lamp. PA4 and PA5 reach pins 19 and 18. The host now checks PB3 before the shared step in the fixed survey and stops a timed sequence on any unexpected port change. These host checks do not change what the installed firmware accepts over BLE.
+
+Two voltage passes repeated the 1.2.6 readings on PA2, PB0 and PB4. PA5 returned (37, 1023, 1023) and (38, 1023, 1023). The three loaded lines reach pins 1, 13 and 15. Their loads remain unidentified. There is no basis here for actively driving them. The [manufacturer's model declaration](https://fccid.io/m/04093c4ee1ff808765a0ffa550933a11a901a74df7bc2a6c80da7fe664493fbc.pdf) groups TM21 and TM22, but the [public filing](https://fccid.io/2BBT2-TM22/Internal-Photos/Internal-Photos-8269276) provides only metadata for the schematic.
+
+Of nine optical pages sampled during charging, after cutoff and after the pulses, only bytes `07–09` changed. A subsequent 118-byte capture differed from six earlier docked snapshots on 1.2.1 and 1.2.2 only at `07–09` and `0f`. Sensor ID remained `25` and bytes `10–3a` were zero. No sensor settings were written. The lamp's control remains unknown.
+
+On the dock, mode 8 survived a 36-second idle interval. After stopping the stream, touch flags returned to `80`, INPCON to `8000` and the WK0 field to zero. Another 13 seconds of silence and reconnect preserved the boot tag and packet sequence. The charge flags later changed from `1d` to `0d` between sessions. Both indicate fresh samples, dock power and charging stopped. In `0d` the charge session bit is clear. The host charger simulation can reproduce this state with a DC error before session start. The intervening hardware state was not recorded. Only read-only checks followed. At 23:09 PST the ring still reported boot `f62f`, flags `0d`, driver 1 and 3911–3917 mV. FE02 and FF12 were present and the last token was 405.
+
 ## Analog wiring survey, 1.2.6 installed 2026-12-21
 
-The replacement acknowledged 162 blocks, ending in `90 a3 ff`. After reboot the Mac found FE02 and FF12 and read `92 00 01 02 60 12 03 02 00 00 04 02 00 00`. The package is 82,944 bytes with SHA-256 `69b3d764eec9eca610c65f45e058b1d8cc55e0cf9ec4fc0ae706a499cdd98ac0`. Build with `python3 build.py --line-voltage`. Keep this diagnostic build out of distribution. The default remains 1.2.3.
+The replacement acknowledged 162 blocks, ending in `90 a3 ff`. After reboot the Mac found FE02 and FF12 and read `92 00 01 02 60 12 03 02 00 00 04 02 00 00`. The package is 82,944 bytes with SHA-256 `69b3d764eec9eca610c65f45e058b1d8cc55e0cf9ec4fc0ae706a499cdd98ac0`. Build with `python3 build.py --line-voltage`. Keep this diagnostic build out of distribution. The default at that time was 1.2.3.
 
 With touch idle, valid dock power and charging stopped, a `39 f5 00` request samples the next fixed input. The reply begins with `79 f5 00`, then status, zero-based step, pin and three big-endian 10-bit samples. These measure the input with no pull, a 200 kΩ pull-up and a 10 kΩ pull-up. The firmware discards the first conversion at each setting, releases the pull, discharges the input briefly and restores the digital receiver. It limits sampling to three passes per boot. An ADC timeout, changed battery channel or failed release ends the survey. The build omits the visual pulse test and sensor access.
 
 The Mac recorded all twelve replies with status zero on the powered dock after the charge driver stopped. All three passes returned the same readings on PA2 (0, 2, 47), PB0 (0, 0, 0) and PB4 (0, 1, 25). The comparison input PA5 gave (35, 1023, 1023), (72, 1023, 1023) and (35, 1023, 1023). These counts do not identify an LED or justify driving those three lines high. The next connection retained boot tag `d2f2` and returned two fresh stopped readings of 3947 mV. No physical LED control has been established.
+
+### Docked reconnect and indicator check, 2026-12-21
+
+A second Mac found one Glassly TM21 advertising FE02. The original Mac ended at token 49. More than two hours later, the second Mac read boot tag `d2f2` on 010B, received token 50 on opening FE02 and confirmed the same 1.2.6 version on FF14. The first three cell readings were 3887, 3899 and 3899 mV. The ring reported dock power, a latched stop and no red request. No firmware was transferred.
+
+Five sets of port readings matched across a 13-second idle interval, mode 8 startup and stream shutdown. PA6, PA7 and PB9 read high. Both direction registers showed inputs. The reported pull masks and the output routes for PA0–7 and PB0–7 were zero, including the previously observed PB3 UART route. These snapshots cannot show the pin levels during sleep or which component supplies the light.
+
+Two mode 8 sessions each included 36 seconds without requests, a stream stop and a further 13 seconds of idle time after the shutdown checks. The first touch status after the long wait was `fa` in the first session and `fb` in the second. Only the second session checked the pad counters at that point. It returned 227 samples on TK1 and 263 on TK0. Both sessions restored touch flags `80`, INPCON `8000` and the WK0 reset field to zero. The first four connections on the second Mac kept the same boot tag and consecutive packet tokens 50–142. These docked tests did not measure gesture accuracy.
+
+The owner saw **steady red in the inner optical window** with the ring still on the charger. At 21:53 PST the Mac reconnected on the same boot with tokens 143–168. Three fresh readings showed 3887, 3887 and 3893 mV, all with flags `1d` and driver state 1. Dock power was present, charging had stopped and the red request was clear. Both port snapshots matched the previous five. In 1.2.6, [ring_charge_snapshot](firmware/bsp_charge.c) reports the desired state over BLE. It has no physical LED output. The visible light cannot be used to infer charge state.
 
 ## Indicator investigation, 1.2.5 installed 2026-12-21
 
@@ -40,7 +168,7 @@ The Mac read 42 successful results while the ring reported 3959 mV and active ch
 
 ## Sleep after gesture shutdown, 1.2.3 installed 2026-12-21
 
-The default `python3 build.py` now produces 1.2.3. This version tests a possible cause of the restart on 1.2.2. The SDK's `touch_key_isr_init` enables the timer, exception and press-timeout interrupts. Its `touch_key_sw_reset` clears the RC2M enable without explicitly disabling those interrupts or returning the clock selector to its original state. Hardware reset side effects on those registers are unknown.
+At this revision the default build produced 1.2.3. This version tests a possible cause of the restart on 1.2.2. The SDK's `touch_key_isr_init` enables the timer, exception and press-timeout interrupts. Its `touch_key_sw_reset` clears the RC2M enable without explicitly disabling those interrupts or returning the clock selector to its original state. Hardware reset side effects on those registers are unknown.
 
 The new stop path masks only touch sources on the shared interrupt, acknowledges timer and exception pending flags, disables the touch analog and clock gates, and restores the previous clock selection and RC2M enable. It keeps the WK0 fix from 1.2.2. Firmware settings for the charger, watchdog and five-second sleep delay are unchanged. This build omits the optical reader and does not drive the red LED.
 
@@ -200,7 +328,7 @@ After building the Swift client, use `../../.venv/bin/python tests/live.py --pro
 | `39 f0 00` or `01` | Flags for attempted, initialized, calibrated, down and clipped in bits 0–4, followed by 16-bit sample count, raw count and baseline, then one byte each for threshold and peak since last read |
 | `39 f1 00` or `01` | Charging flag, then the level, direction, digital enable and function enable masks of port A or B |
 | `39 f1 02` or `03` | Charging flag, then the 10 kΩ up and down and 300 Ω up and down masks of port A or B |
-| `39 f1 04` | Flags for DC present, red requested, fresh valid sample, cutoff latched and session active in bits 0–4, then cell mV, die sensor mV, sample age in ms, driver status byte and sample validity byte |
+| `39 f1 04` | Flags for DC present, calculated red target (no LED output), fresh valid sample, cutoff latched and session active in bits 0–4, then cell mV, die sensor mV, sample age in ms, driver status byte and sample validity byte |
 
 All 16-bit values are big-endian. Red is requested only on a powered dock while the charger is active with valid, fresh measurements and no latched stop. This bit describes the intended indicator state. **The physical LED remains unmapped.** With the dock connected both port direction masks read as all inputs, peripheral selection was enabled and both reported pull strengths were clear. The high inputs were PA6, PA7 and PB9. PB9 is also VUSB. These observations do not identify an LED output or its polarity. The diagnostics never change a pin or the charge limits.
 
@@ -314,7 +442,7 @@ The local export is `build/tm21-bench-1.1.0.fot` (80,384 bytes), SHA-256 `9ac853
 
 Use [Bluetrum's tools](https://gitee.com/bluetrum-tech/bluetrum_tool) at commit `2f036afec72e0a6688ef8115acb1a3a3b7bcbce7`. The vendor archive is `编译器及开发环境/RV32-Toolchain_v1.5.3.zip`, SHA-256 `4bd6674c366d507e4790e517bc8d871597e16d22c7d5f0cf633cf81da5e3451e`. Use the RV32-V2 compiler (GCC 10.2.0, rv32imacxbs1, 4-byte stack alignment). The script accepts the installed compiler path via `--cc` or the extracted setup files under `.tools/rv32/app/RV32-V2`. Non-Windows hosts need Wine. The SDK checkout defaults to `.tools/ab202x` at the revision pinned in [build.py](build.py).
 
-This Mac has the extracted tools and a dedicated CrossOver bottle in the ignored project directory. From this directory run
+On a Mac with the extracted tools and a dedicated CrossOver bottle under `.tools/bottles`, run these commands from the project directory.
 
 ```sh
 export CX_BOTTLE_PATH="$(pwd -P)/.tools/bottles"
@@ -329,7 +457,7 @@ The build recreates the SDK copy in `build/app`, skips the SDK programming hook,
 
 Run `JAVA_HOME=/opt/homebrew/opt/openjdk@21 python3 tests/run.py` on this Mac. The test uses a C compiler, Swift, Kotlin and a JDK. It defaults to the adjacent glassly-monorepo checkout. Set `GLASSLY_BLUETOOTH_SDK` to the app's mobile/modules/bluetooth-sdk directory to override the path.
 
-After the build and host tests, run `python3 tests/rv32.py` with `unicorn==2.1.4` and `pyelftools==0.33`. The two FE02 modules use the RV32IMAC subset of the vendor toolchain. The emulator verifies the application binary against the ELF, loads its code at the linked runtime addresses, feeds a Swift opening packet at an odd address and captures outgoing packets at the SDK boundary. It checks invalid frames, timer wrap, busy retries, setup, battery, two swipe directions, queue saturation and reopening. It substitutes the clock, power, touch and radio functions.
+After the build and host tests, run `python3 tests/rv32.py` with `unicorn==2.1.4` and `pyelftools==0.33`. The two FE02 modules use the RV32IMAC subset of the vendor toolchain. The emulator verifies the application binary against the ELF, loads its code at the linked runtime addresses, feeds a Swift opening packet at an odd address and captures outgoing packets at the SDK boundary. It checks invalid frames, timer wrap, busy retries, setup, battery, two swipe directions, queue saturation and reopening. It substitutes the clock, power, touch and radio functions. The linked indicator test simulates the PA6/PA7 transactions for startup, blinking, steady green, removal, a firmware update and a failed bus transaction.
 
 After building, run `python3 tests/sdk/run.py` to compile the generated battery ADC code, the board logic and Bluetrum's charger driver against simulated registers. With a simulated 3.5 V cell the driver enabled its output on poll 17 (1.7 seconds) on the dock. Off the dock, at 3.4 V, or with a missing reference the simulated boot requested shutdown. Tests also cover the 4.0 V stop, re-docking and loss of the ADC reference while charging. No physical current flows in these tests.
 

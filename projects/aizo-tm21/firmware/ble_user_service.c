@@ -2,15 +2,6 @@
 #include "ble_user_service.h"
 #include "ring.h"
 #include "bsp_charge.h"
-#ifdef TM21_LINE_VOLTAGE
-#include "line_voltage.h"
-#endif
-#ifdef TM21_INPUT_PROBE
-#include "input_probe.h"
-#endif
-#if defined(TM21_OPTICAL_PROBE) || defined(TM21_OPTICAL_READ)
-#include "optical_probe.h"
-#endif
 
 enum { CONTROL = 9, EVENTS = 11, SUBSCRIPTION = 12, STATUS = 14 };
 static struct ring session;
@@ -35,17 +26,26 @@ static volatile u8 stage, tx_error;
 static volatile u32 power_snapshot;
 static u32 sampled_at;
 extern u8 ring_pads(void);
-#ifndef TM21_LEGACY_STOP
 extern u8 ring_touch_status(void);
-#endif
-extern void ring_pad_snapshot(u8 channel, u8 *out);
 extern void ring_touch_start(void);
 extern void ring_touch_stop(void);
 extern void ring_touch_process(void);
 extern bool ring_touch_restoring(void);
 
+static volatile bool update_armed;
+static volatile u32 confirmed_at;
+bool ring_take_update_permission(u16 conn)
+{
+    if (!connected || conn != active_conn || !subscribed || !update_armed ||
+        tick_get() - confirmed_at >= 15000 || session.ready || ring_touch_restoring() ||
+        queued || !ring_battery_ready(3850)) return false;
+    update_armed = false;
+    return true;
+}
+
 static void reset_link(void)
 {
+    update_armed = false;
     subscribed = false;
     filled = 0;
     first = queued = 0;
@@ -155,21 +155,18 @@ void ble_user_service_init(void)
 AT(.com_sleep.ble.sleep)
 bool ble_user_service_pending(void)
 {
-#ifdef TM21_INDICATOR_PROBE
-    if (pulse_port) return true;
-#endif
+    if (connected && subscribed && session_generation == generation && session.ready) return true;
     if (ring_touch_restoring()) return true;
     return subscribed && (queued || (session_generation == generation &&
            (session.count || session.touch.raw || session.touch.stable || session.touch.pending)));
 }
 
-// Read only fixed port registers. Never change pin direction, mux or pulls
-// on an unidentified board. Neither the flash port nor arbitrary addresses
-// are accessible through this diagnostic.
-static void board_snapshot(enum ring_command cmd, u8 *out)
+static void reply_status(enum ring_command cmd)
 {
-#ifndef TM21_LEGACY_STOP
-    if (cmd == CMD_TOUCH_STATUS) {
+    u8 out[9];
+    if (cmd == CMD_CHARGER) {
+        ring_charge_snapshot(out);
+    } else {
         u32 now = tick_get();
         u16 enables = INPCON & 0xffff;
         out[0] = ring_touch_status();
@@ -181,75 +178,13 @@ static void board_snapshot(enum ring_command cmd, u8 *out)
         out[6] = now;
         out[7] = enables >> 8;
         out[8] = enables;
-        return;
     }
-#endif
-    if (cmd == CMD_RESET_INFO) {
-        u32 cause = sys_cb.rst_reason;
-        u16 base = TKBCNT & 0xfff;
-        u16 threshold = TKPTHD & 0xfff;
-        out[0] = ((RTCCON1 >> 8) & 1) | ((RTCCON12 & 15) << 4);
-        out[1] = cause >> 24;
-        out[2] = cause >> 16;
-        out[3] = cause >> 8;
-        out[4] = cause;
-        out[5] = base >> 8;
-        out[6] = base;
-        out[7] = threshold >> 8;
-        out[8] = threshold;
-        return;
-    }
-    if (cmd == CMD_CHARGER) {
-        ring_charge_snapshot(out);
-        return;
-    }
-    out[0] = ring_charging();
-    if (cmd == CMD_ROUTES_A || cmd == CMD_ROUTES_B) {
-        // One byte per pin, in ascending order. PB9 is reserved for VUSB.
-        u32 lo = cmd == CMD_ROUTES_A ? FUNCOMCON0 : FUNCOMCON4;
-        u32 hi = cmd == CMD_ROUTES_A ? FUNCOMCON1 : FUNCOMCON5;
-        for (unsigned i = 0; i < 4; ++i) {
-            out[1 + i] = lo >> (8 * i);
-            out[5 + i] = hi >> (8 * i);
-        }
-        return;
-    }
-    u16 a, b, c, d;
-    if (cmd == CMD_PORT_A || cmd == CMD_PORT_B) {
-        bool pa = cmd == CMD_PORT_A;
-        a = pa ? GPIOA : GPIOB;
-        b = pa ? GPIOADIR : GPIOBDIR;
-        c = pa ? GPIOADE : GPIOBDE;
-        d = pa ? GPIOAFEN : GPIOBFEN;
-    } else if (cmd == CMD_PULL_A || cmd == CMD_PULL_B) {
-        bool pa = cmd == CMD_PULL_A;
-        a = pa ? GPIOAPU : GPIOBPU;
-        b = pa ? GPIOAPD : GPIOBPD;
-        c = pa ? GPIOAPU300 : GPIOBPU300;
-        d = pa ? GPIOAPD300 : GPIOBPD300;
-    } else {
-        bool pa = cmd == CMD_WEAK_A;
-        a = pa ? GPIOAPU200K : GPIOBPU200K;
-        b = pa ? GPIOAPD200K : GPIOBPD200K;
-        c = pa ? GPIOAFDIREN : GPIOBFDIREN;
-        d = pa ? GPIOADRV : GPIOBDRV;
-    }
-    out[1] = a >> 8;
-    out[2] = a;
-    out[3] = b >> 8;
-    out[4] = b;
-    out[5] = c >> 8;
-    out[6] = c;
-    out[7] = d >> 8;
-    out[8] = d;
+    ring_status_reply(&session, cmd, out);
 }
 
 AT(.text.app.proc.ble)
 void ble_user_service_proc(void)
 {
-#ifdef TM21_INDICATOR_PROBE
-    pulse_process(!connected || !subscribed || generation != session_generation || queued);
-#endif
     ring_touch_process();
     // Perform sensor teardown in foreground, never in a radio callback.
     if (!connected || !subscribed || generation != session_generation) ring_touch_stop();
@@ -285,33 +220,11 @@ void ble_user_service_proc(void)
         ring_reset(&session);
         session_generation = link;
     }
-    if (cmd >= CMD_PAD0 && cmd <= CMD_BOARD_LAST) {
-        u8 snapshot[9];
-        if (cmd < CMD_PORT_A) ring_pad_snapshot(cmd - CMD_PAD0, snapshot);
-        else board_snapshot(cmd, snapshot);
-        ring_diagnostic_reply(&session, cmd, snapshot);
-#ifdef TM21_LINE_VOLTAGE
-    } else if (cmd == CMD_LINE_VOLTAGE && session.started) {
-        u8 snapshot[9] = {0};
-        line_voltage(session.enabled || session.stream || session.ready || ring_touch_restoring(), snapshot);
-        ring_diagnostic_reply(&session, cmd, snapshot);
-#elif defined(TM21_INPUT_PROBE)
-    } else if (cmd >= CMD_INPUT_PROBE && session.started) {
-        u8 snapshot[9] = {0};
-        input_probe(session.enabled || session.stream || session.ready || ring_touch_restoring(),
-                    cmd - CMD_INPUT_PROBE, snapshot);
-        ring_diagnostic_reply(&session, cmd, snapshot);
-#elif defined(TM21_OPTICAL_PROBE)
-    } else if (cmd == CMD_OPTICAL_PROBE) {
-        ring_probe_reply(&session, optical_probe(session.enabled || session.stream ||
-                                                session.ready || ring_touch_restoring()));
-#elif defined(TM21_OPTICAL_READ)
-    } else if (cmd >= CMD_SENSOR_ID && cmd <= CMD_SENSOR_LAST) {
-        u8 snapshot[9] = {0};
-        snapshot[0] = optical_read(cmd, session.enabled || session.stream || session.ready ||
-                                   ring_touch_restoring(), snapshot + 1);
-        ring_diagnostic_reply(&session, cmd, snapshot);
-#endif
+    if (update_armed && (now - confirmed_at >= 15000 || cmd == CMD_OPEN ||
+                         cmd == CMD_STREAM_ON || !ring_battery_ready(3850)))
+        update_armed = false;
+    if (cmd == CMD_CHARGER || cmd == CMD_TOUCH_STATUS) {
+        reply_status(cmd);
     } else if (cmd != CMD_INVALID)
         ring_apply(&session, cmd, cmd == CMD_POWER ? bsp_get_vbat_level(0) : 0,
                    cmd == CMD_POWER && ring_charging());
@@ -321,6 +234,15 @@ void ble_user_service_proc(void)
         // Calibration may block. Send the setup response first.
         if (!session.count) ring_touch_start();
         ring_sample(&session, ring_pads(), now);
+        if (session.touch.held && session.touch.stable == 3 && session.touch.raw == 3 &&
+            now - session.touch.pressed >= 3000 && ring_battery_ready(3850)) {
+            GLOBAL_INT_DISABLE();
+            if (link == generation && subscribed) {
+                confirmed_at = now;
+                update_armed = true;
+            }
+            GLOBAL_INT_RESTORE();
+        }
         if (session.power_reported && session.charging != ring_charging())
             ring_power_changed(&session, bsp_get_vbat_level(0), ring_charging());
     }

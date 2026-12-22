@@ -34,11 +34,10 @@ int main(void)
         assert(!a.down);
     }
     pad_update(&a, 4095);
-    assert(a.clipped && !a.threshold && !a.down);
+    assert(!a.threshold && !a.down);
     rest(&a, 500);
-    a.samples = UINT16_MAX;
     pad_update(&a, 530);
-    assert(a.down && a.samples == 0 && a.peak == 30);
+    assert(a.down && a.strength == 30);
     pad_update(&a, 0);
     assert(!a.threshold && !a.down && !a.strength);
     puts("Independent pad calibration, noise, hold, release, drift, saturation and rollover passed");

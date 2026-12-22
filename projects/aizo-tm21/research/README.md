@@ -2,6 +2,8 @@
 
 The ring identified itself as H25_017, platform AB2026, running 4.17.06. The vendor update service returned the same version, dated 2025-08-08. The archived file is an OTA package. It does not contain a complete backup of this ring's flash, calibration or pairing state.
 
+See [stock lighting](stock-lighting.md) for the VC30Fx indicator trace, the 24-byte TM21 configuration match, the offline replay and the limits of the archived update.
+
 ## Reproduce the checks
 
 Run `python3 verify_fot.py` in this directory. An optional file path checks another copy of the same two-region layout. The script runs offline using the Python standard library. It never connects to a device.

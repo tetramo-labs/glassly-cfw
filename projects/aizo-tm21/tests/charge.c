@@ -50,6 +50,10 @@ static void dock(void)
     dc = CHARGE_DC_STATUS_ONLINE;
     sample(3700, 873, 100);
     assert(ring_charging());
+    u8 snapshot[9];
+    ring_charge_snapshot(snapshot);
+    assert(snapshot[0] == 23 && snapshot[1] * 256 + snapshot[2] == 3700);
+    assert(snapshot[3] * 256 + snapshot[4] == 873 && snapshot[8]);
 }
 
 int main(void)
@@ -79,16 +83,21 @@ int main(void)
     dock();
     assert(ring_charge_holds_power());
     dc = CHARGE_DC_STATUS_OFF;
+    u8 snapshot[9];
+    ring_charge_snapshot(snapshot);
+    assert(!(snapshot[0] & 3));
     assert(!ring_charge_holds_power());
     dock();
     struct ring r = {.started = true};
     u8 power[] = {0,4,0x81,0x40,0,0,0x39,1,0xb2,0x23};
-    assert(ring_write(&r,power,sizeof(power),52,ring_charging()));
+    assert(ring_apply(&r,ring_decode(power,sizeof(power)),52,ring_charging()));
     assert(r.fifo[0].data[8] == 1 && r.fifo[0].data[9] == 52);
     r.ready = true;
     ring_power_changed(&r,53,true);
     assert(r.count == 1);
     sample(4000,873,100);
+    ring_charge_snapshot(snapshot);
+    assert((snapshot[0] & 0x0f) == 9);
     ring_power_changed(&r,100,ring_charging());
     assert(r.count == 2 && r.fifo[1].data[8] == 0 && r.fifo[1].data[9] == 100);
     assert(!ring_charging());

@@ -17,6 +17,7 @@
 
 static u32 last_poll, started, removed, sampled;
 static bool sample_ok;
+static u16 last_cell, last_die;
 static bool session, stopped, unplugged;
 
 void bsp_charge_init(void)
@@ -48,6 +49,26 @@ bool ring_charging(void)
            state == CHARGE_STA_ON_CON_VOL;
 }
 
+// Read the charger only from the foreground. DC can be present while the
+// driver is idle or a safety cutoff is latched. Only bit 1 calls for red.
+void ring_charge_snapshot(u8 *out)
+{
+    bool dock = charge_detect_dc() == CHARGE_DC_STATUS_ONLINE;
+    u32 age = tick_get() - sampled;
+    bool fresh = sample_ok && age <= MAX_SAMPLE_AGE_MS;
+    bool red = dock && fresh && !stopped && ring_charging();
+    out[0] = dock | (red << 1) | (fresh << 2) | (stopped << 3) | (session << 4);
+    out[1] = last_cell >> 8;
+    out[2] = last_cell;
+    out[3] = last_die >> 8;
+    out[4] = last_die;
+    if (age > 65535) age = 65535;
+    out[5] = age >> 8;
+    out[6] = age;
+    out[7] = charge_get_status();
+    out[8] = sample_ok;
+}
+
 // The SDK checks 20 battery samples before the first charger poll.
 // Bridge that interval only on a valid dock with a fresh in-range sample.
 // Report actual driver state separately over BLE, even during this grace.
@@ -70,6 +91,8 @@ static void stop_charge(void)
 // maps 834 and 902 mV to about 10 and 35 C. This is not cell telemetry.
 void ring_charge_sample(u32 cell_mv, u32 die_sensor_mv)
 {
+    last_cell = cell_mv;
+    last_die = die_sensor_mv;
     sampled = tick_get();
     sample_ok = cell_mv > RING_MIN_CHARGE_MV && cell_mv < RING_STOP_CHARGE_MV &&
                 die_sensor_mv >= 834 && die_sensor_mv <= 902;

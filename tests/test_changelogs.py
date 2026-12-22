@@ -9,6 +9,7 @@ CHANGELOGS = ROOT / "changelogs"
 # NIMO and MemoMind take the revision at build time. Their hardware test plans
 # and image pins record the revision that went into each build.
 REVISION_SOURCES = {
+    "aizo-tm21": ("build.py", r"REVISION = (\d+)"),
     "even-g1": ("cfw/src/g1cfw.c", r"#define\s+CFW_PROTOCOL\s+(\d+)"),
     "even-g2": ("patches/settings_ext.c", r'"GLASSLYCFW/(\d+)"'),
     "halliday-g2": ("module/glassly.c", r'"glassly",\s*"(\d+)"'),

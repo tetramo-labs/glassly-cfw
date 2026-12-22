@@ -18,6 +18,9 @@ def compile_clients():
     subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Itests', 'tests/charge.c',
                     'firmware/bsp_charge.c', 'firmware/ring.c', '-o', 'build/charge-test'], check=True)
     subprocess.run(['build/charge-test'], check=True)
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', 'tests/pads.c',
+                    '-o', 'build/pad-test'], check=True)
+    subprocess.run(['build/pad-test'], check=True)
     ios = SDK / 'ios/Source'
     subprocess.run(['swiftc', ios / 'utils/BinaryCodec.swift', ios / 'controllers/AizoSession.swift',
                     'tests/main.swift', '-o', 'build/ios'], check=True)
@@ -75,7 +78,7 @@ def exercise(command):
             assert sample(1) == sample(0) == sample(1) == []
             event(sample(0))
             assert sample(1) == []
-            event(sample(1, 620))
+            event(sample(1, 1020))
             event(sample(0))
             assert sample(1) == sample(3) == []
             assert exchange('!') == sample(2) == []
@@ -100,9 +103,27 @@ def exercise(command):
             app.terminate()
 
 
+def replay_offdock(command):
+    # 1.1.6 FE02 notifications from the worn replacement, omitting the bench
+    # polls. Validate transport decoding, not correctness of the physical labels.
+    capture = (ROOT / 'tests/offdock-116.hex').read_text()
+    labels = {1: 'single_tap', 2: 'double_tap', 3: 'long_press', 4: 'swipe_up',
+              5: 'swipe_down', 6: 'tap_end'}
+    records = [bytes.fromhex(line) for line in capture.splitlines() if line[12:16] == '8161']
+    assert [int.from_bytes(r[10:14], 'big') for r in records] == list(range(1, 32))
+    out = subprocess.check_output(command, input=capture + 'end\n', text=True, timeout=10)
+    actions = out.splitlines()
+    assert [a[8:] for a in actions if a.startswith('gesture ')] == [labels[r[15]] for r in records]
+    assert sum(a[12:18] == '815201' for a in actions) == len(records)
+    print(command[-2], 'decoded and acknowledged all 31 off-dock FE02 events')
+
+
 if __name__ == '__main__':
     os.chdir(ROOT)
     compile_clients()
     exercise(['build/ios'])
-    exercise([str(Path(os.environ['JAVA_HOME']) / 'bin/java') if 'JAVA_HOME' in os.environ else 'java',
-              '-jar', 'build/android.jar'])
+    android = [str(Path(os.environ['JAVA_HOME']) / 'bin/java') if 'JAVA_HOME' in os.environ else 'java',
+               '-jar', 'build/android.jar']
+    exercise(android)
+    replay_offdock(['build/ios', '--live'])
+    replay_offdock(android + ['--replay'])

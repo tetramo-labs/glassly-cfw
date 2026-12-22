@@ -4,6 +4,25 @@ Each device has its own revision numbers. These notes include experimental build
 
 The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a commit.
 
+## [Aizo TM21](../projects/aizo-tm21/README.md)
+
+- [v126 · Measure input voltages on dock power](aizo-tm21/126.md)
+- [v125 · Test five possible indicator inputs](aizo-tm21/125.md)
+- [v124 · Check ring wiring on dock power](aizo-tm21/124.md)
+- [v123 · Stop touch interrupts before sleep](aizo-tm21/123.md)
+- [v122 · Restore long-press reset after sleep](aizo-tm21/122.md)
+- [v121 · Extended optical sensor readings](aizo-tm21/121.md)
+- [v120 · Optical sensor register reads](aizo-tm21/120.md)
+- [v119 · Optical sensor address test](aizo-tm21/119.md)
+- [v118 · Distinguish swipes from holds](aizo-tm21/118.md)
+- [v117 · Touch shutdown timing](aizo-tm21/117.md)
+- [v116 · Separate gesture sensing from long-press reset](aizo-tm21/116.md)
+- [v115 · Touch reset investigation](aizo-tm21/115.md)
+- [v114 · Longer touch measurements and LED diagnostics](aizo-tm21/114.md)
+- [v113 · Touch calibration and input measurements](aizo-tm21/113.md)
+- [v112 · Ring session and battery diagnostics](aizo-tm21/112.md)
+- [v111 · Experimental session startup fix](aizo-tm21/111.md)
+
 ## [Even G1](../projects/even-g1/README.md)
 
 - [v59 · Blank displays stay asleep](even-g1/59.md) ([`ee825d67`](https://github.com/tetramo-labs/glassly-cfw/commit/ee825d67f088d9d412d482dad4c3a163817a4e78), [`79992222`](https://github.com/tetramo-labs/glassly-cfw/commit/7999222206e5e3ac09ec228ca1e60f6375bcab26))

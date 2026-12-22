@@ -1,0 +1,46 @@
+# Firmware files
+
+The folders hold the hardware-verified images the desktop flasher bundles.
+
+`catalog.json` is the list of firmware the Glassly App offers. The app downloads it from the `main` branch when
+glasses connect and when the firmware screen opens, so a push to `main` reaches every installed app the next time it
+does either, without an app release. Nothing signs it: write access to `main` is what protects it.
+
+## Publish a revision
+
+1. Upload the image to the `app-assets` release under a name it has never had, with the revision in it. Files there
+   are never replaced or deleted, because phones keep them by name:
+   `gh release upload app-assets <file> -R tetramo-labs/glassly-cfw`
+2. Edit the glasses' entry in `catalog.json`. `stat -f %z <file>` and `shasum -a 256 <file>` give the pins.
+3. Run `.venv/bin/python -m unittest tests.test_firmware_catalog`.
+4. Push the list only after the upload is done. The app cannot flash a file that is not on the release yet.
+5. Copy the list to `mobile/modules/bluetooth-sdk/src/firmware/catalog.json` in `glassly-monorepo`. The app uses that
+   copy until its first download works.
+
+To withdraw a revision, delete its entry and push.
+
+## Fields
+
+`glasses` maps the model name the app uses to its entries, in the order the app shows them.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `glassly-cfw` or `stock`. A pair of glasses may match one entry of each; use `installsOn` to keep them apart. |
+| `displayName` | The name in the app. |
+| `version` | The vendor version the image is built on or reports. |
+| `revision` | The Glassly revision, required for `glassly-cfw`. The app offers an update when it is above the installed one. |
+| `file` | `name` on the release, `size` in bytes and lowercase `sha256`. The phone checks both before it writes. Only Halliday G2's `stock` has none, since removing the module needs no download. |
+| `installsOn` | The vendor versions that accept the image, for example `[">=1.0.8 !=2.0.0"]`. One item must match, and an item matches when all its conditions do. A comparison covers only the numbers given, so `=2.0.0` includes 2.0.0.12. Left out, every version matches. Glasses that have not reported a version match only entries without it. |
+| `channels` | The app builds that see the entry: `dev`, `beta`, `production`, `local`. Left out, all of them do. |
+| `minSdkVersion` | The oldest Bluetooth SDK that can flash the image. Set it when an image needs new app code. |
+| `bootedVersion` | What NIMO and MemoMind One report after the restart. Required for both. |
+| `bootedHeader` | SHA-256 of the application header the MemoMind One CFW reports. Required for it. |
+
+An app that finds one invalid entry or an unknown `schema` ignores the whole download and keeps the list it has. Add
+fields freely, since older apps ignore them. Raise `schema` only when older apps must stop reading the list.
+
+## What stays in the app
+
+Each driver still decides how an image is written and refuses one it cannot check: the G2 brick guard, the G1 image
+hash, the NIMO and MemoMind containers, the battery limits and the Halliday G2 backup. A new image format, or a guard
+that needs new pins such as another stock G2 version, needs an app release.

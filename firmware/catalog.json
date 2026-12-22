@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "glasses": {
+    "Even Realities G1": [
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.6.3",
+        "file": {
+          "name": "g1-stock-1.6.3.app_update.bin",
+          "size": 970085,
+          "sha256": "4b366586d895abdd22c5b78cd433b40f64237cbb0b5a6a8f93a3166964cf52aa"
+        }
+      },
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v59",
+        "version": "1.6.3",
+        "revision": 59,
+        "file": {
+          "name": "g1-glassly-cfw-59.app_update.bin",
+          "size": 970085,
+          "sha256": "9c536f7bf3fc0f260dc1a6c1ad50760b84cb6c822b78b6c05d8f877d6b90be18"
+        }
+      }
+    ],
+    "Even Realities G2": [
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "2.3.0.24",
+        "file": {
+          "name": "g2-stock-2.3.0.24.evenota.bin",
+          "size": 4537963,
+          "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979"
+        }
+      },
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v70",
+        "version": "2.3.0.24",
+        "revision": 70,
+        "file": {
+          "name": "g2-glassly-cfw-70-2.3.0.24.evenota.bin",
+          "size": 4677083,
+          "sha256": "5c63204062b6fc119f4dd3e5f3347332d963e5ffb4af64f8b074e5e6a1602176"
+        }
+      }
+    ],
+    "NIMO": [
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v18",
+        "version": "1.1.6.4",
+        "revision": 18,
+        "bootedVersion": "GLASSLYCFW/18",
+        "file": {
+          "name": "nimo-glassly-cfw-18-ota2.bin",
+          "size": 2165228,
+          "sha256": "143e1f4f8f6484768f35470ee38d38edb4c1e3c7b2b1ce0054ba369f563f137b"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.1.6.4",
+        "bootedVersion": "FW-VERSION-v1.1.6.4-20261211221840-db4148-Release",
+        "file": {
+          "name": "nimo-stock-1.1.6.4.bin",
+          "size": 2140172,
+          "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0"
+        }
+      }
+    ],
+    "RayNeo iO": [
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.0.8.13",
+        "installsOn": [">=1.0.8 !=2.0.0"],
+        "file": {
+          "name": "rayneo-io-stock-1.0.8.13.ota.zip",
+          "size": 11325513,
+          "sha256": "11be9188478a20dd47fa9e195d3eb8ea1a18f574f843434dda5408c6771f3ff3"
+        }
+      },
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v22",
+        "version": "1.0.8.13",
+        "revision": 22,
+        "installsOn": [">=1.0.8 !=2.0.0"],
+        "channels": ["dev", "local"],
+        "file": {
+          "name": "rayneo-io-glassly-cfw-22.ota.zip",
+          "size": 11370327,
+          "sha256": "e1de3f0b8081d719c07e2269a162c95f9692bcffc4bb9d3d42568c979e7c71f9"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.0.4.12",
+        "installsOn": ["<1.0.8", "=2.0.0"],
+        "file": {
+          "name": "rayneo-io-stock-1.0.4.12.ota.zip",
+          "size": 9223969,
+          "sha256": "bec07c57a70e51c1a6ff7a046aed0d4d6d1d4ff9e1fef0711c3be9000b9c4ff6"
+        }
+      },
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v22",
+        "version": "2.0.0.0",
+        "revision": 22,
+        "installsOn": ["<1.0.8", "=2.0.0"],
+        "channels": ["dev", "local"],
+        "file": {
+          "name": "rayneo-io-glassly-cfw-22-legacy.ota.zip",
+          "size": 9268987,
+          "sha256": "df568c995826e668c8e35be1429115cea3a9bc81370f50a2c9afc4a7d4e61ad2"
+        }
+      }
+    ],
+    "MemoMind One": [
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v29",
+        "version": "1.0.3.127",
+        "revision": 29,
+        "bootedVersion": "GLASSLYCFW/29",
+        "bootedHeader": "36b88dfeb83449aa76a441bf243913c1293b735f71bd827a8e09d080005ab7fc",
+        "file": {
+          "name": "memomind-one-glassly-cfw-29.bin",
+          "size": 2244115,
+          "sha256": "743a8fc0230e6281944e3264285511903f57704dfd3c927ab20d5a140c95f2f4"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.0.3.127",
+        "bootedVersion": "1.0.3.127",
+        "file": {
+          "name": "memomind-one-stock-1.0.3.127.bin",
+          "size": 2185697,
+          "sha256": "08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712"
+        }
+      }
+    ],
+    "Halliday G2": [
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v3",
+        "version": "1.2.0.202610232100",
+        "revision": 3,
+        "installsOn": ["=1.2.0.202610232100"],
+        "file": {
+          "name": "halliday-g2-glassly-3.o",
+          "size": 51176,
+          "sha256": "bd8209187173123e793235af1acf244d035d47099c169eb2d51841c100dd5e4a"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.2.0.202610232100"
+      }
+    ]
+  }
+}

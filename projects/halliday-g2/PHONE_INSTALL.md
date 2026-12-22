@@ -1,10 +1,12 @@
 # Installing the Glassly module on Halliday G2 from the phone
 
-Status: design plus tested building blocks (pass 1). Nothing is wired into the drivers, nothing is bundled, and nothing has run against glasses.
+Status: the drivers use it on both platforms, and it has not run against glasses yet. Sections 1 to 5 describe the installer as built; sections 6 to 8 are the original design notes, and the code is the authority where they differ.
+
+The patcher works from the startup script it finds, so it is not tied to a build. The module is: `glassly.o` holds addresses traced for build 2279 and does nothing on any other build. [firmware/catalog.json](../../firmware/README.md) therefore offers it only for 1.2.0.202610232100. To support another build, trace and build a module for it, upload that file and add an entry; the app needs no change. Removing the module is offered on every build.
 
 ## 1. What the phone does
 
-The phone does what `glassly-flash-tool` does on a Mac (`halliday_cfw.install_hook` / `remove_hook`), step for step. It has no separate backup step: it keeps only the sectors it overwrites, and it can recompute the stock image from the partition because the stock image is pinned by its SHA-256.
+The phone does what `glassly-flash-tool` does on a Mac (`halliday_cfw.install_hook` / `remove_hook`), step for step. It has no separate backup step: it keeps only the sectors it overwrites. On build 2279 it recomputes the stock image from the partition and proves it by its SHA-256. On any other build the first backup it saved for that firmware version holds the originals.
 
 The building blocks are pure and platform-identical:
 
@@ -20,7 +22,7 @@ The building blocks are pure and platform-identical:
 
 | # | Step | Checked | On failure |
 | --- | --- | --- | --- |
-| 0 | Gate, before any request | model `Oasis`, a serial, `build_no == 2279` and `firmware == "1.2.0.202610232100"`, battery >= 50 | `unsupportedBuild` names the build and firmware it saw; `lowBattery` names the level. Nothing has been sent. |
+| 0 | Gate, before any request | model `Oasis`, a serial, battery >= 50 (install only) | `notHalliday`, `noSerial`, or `lowBattery` with the level. Nothing has been sent. |
 | 1 | BLE `wifi_start` (3/1, flags 0x40, 20 s) | reply has `ssid` (<= 32) and `passwd` (8..63), no control characters | `unusableReply(key)` |
 | 2 | BLE `wifi_status` (3/0) up to 40 times, 1 s apart | `mode == "ap"`, `status == "started"` | `accessPointNotStarted` |
 | 3 | BLE `ftp_start` (3/5, flags 0x46, payload `fs`, 20 s) | `user == "fs"`, `passwd` (<= 128) | `ftpAccount(user)` |
@@ -28,7 +30,7 @@ The building blocks are pure and platform-identical:
 | 5 | FTP sign-in | greeting 220, `USER fs` 331, `PASS` 230, `TYPE I` 2xx | `signIn(detail)` |
 | 6 | `LIST /dev` | `ap` listed once, with a size from 1 to 16 MiB | `listing(name)`, or `noApPartition` |
 | 7 | `RETR /dev/ap` twice, the full partition | both reads are exactly the listed size and identical | `shortReads` / `readsDiffer`. A dropped connection gets a fresh session, up to 3 attempts per read (`readFailed`). |
-| 8 | Trace to stock | `stockImage(from:)` puts back the stock rcS (current or first hook) and the six stock strings wherever the Glassly bytes are, then the first 6,126,500 bytes must hash to `653dd00d…a18d` | `notStock`, naming the SHA-256 seen, the partition size and the About label. Nothing written. |
+| 8 | Trace to stock | `stockImage(from:)` puts back the stock rcS (current or first hook) and the six stock strings wherever the Glassly bytes are, then on 2279 the first 6,126,500 bytes must hash to `653dd00d…a18d`. On another build the saved backup supplies the original script, and a script that is not the known one must parse as one the hook can extend. | `notStock`, naming the SHA-256 seen, the partition size and the About label; `rcsUnknown` or `rcsNoRoom` for a script it cannot extend. Nothing written. |
 | 9 | Target and the Mac's mixed check | `target = glasslyImage(stock)`; every sector that differs from stock equals the target or the first-hook image | `mixed`. Nothing written. |
 | 10 | Back up | the current bytes of every sector that will change are saved, with the serial and the SHA-256 of the whole read | `backupFailed`. Nothing written. Skipped when no sector changes. |
 | 11 | Store `/data/glassly.sh`, `/data/glassly.load`, `/data/glassly.o` | each `STOR` answers 226 and a `RETR` of it (limit size+1) equals what was sent | `storeRefused` / `storeMismatch` |
@@ -37,7 +39,7 @@ The building blocks are pure and platform-identical:
 | 14 | For each changed 8 KiB sector, in ascending order: `REST <offset>` + `STOR /dev/ap` with that sector, then read the whole partition twice | the readback equals the image with this sector changed | If the readback still equals the image before the write: `sectorNotTaken` (rerun resumes, see below). Otherwise the sector's previous contents are written back and read back twice: `sectorRestored` if that verifies, `sectorUnrecoverable` if not. |
 | 15 | Always, on success or failure | | `QUIT`, BLE `ftp_stop` (3/6) and `wifi_stop` (3/2), errors ignored, then leave the Wi-Fi |
 
-`uninstall(info)` runs steps 1–7, then recomputes stock from the read. When a sector is neither stock nor Glassly (an interrupted write whose restore did not verify), it lays each saved backup for this serial over the read, newest first, and takes the first that traces to the stock digest. It backs up the sectors it will change and writes stock back with the same per-sector loop. It does not delete the `/data` files: with the stock rcS nothing runs them, as on the Mac.
+`uninstall(info)` runs steps 1–7, then recomputes stock from the read. When a sector is neither stock nor Glassly (an interrupted write whose restore did not verify), it lays each saved backup for this serial over the read, newest first, and takes the first that traces to the stock digest. It backs up the sectors it will change and writes stock back with the same per-sector loop. It deletes `/data/glassly.o` first, so a module that takes the glasses down stops loading even if the rest fails. On a build other than 2279 whose hook another phone installed, the original script is unknown: the module is gone, the hook stays and finds nothing to load, and the result is `noOriginalScript`.
 
 Resume needs no extra state. Rerunning install after any interruption reads the partition again. Sectors already written equal the target, the mixed check accepts them, and only the rest are written. A test drops the third write and then reruns.
 
@@ -70,8 +72,8 @@ Session rules, enforced by the client and by the fake server in the tests:
 
 ## 4. What is verified when
 
-- Identity and build: before any request (step 0).
-- That the AP is stock 2279 or Glassly-on-stock-2279: the SHA-256 of the reconstructed first 6,126,500 bytes, before any write (step 8).
+- Identity: before any request (step 0).
+- On 2279, that the AP is stock or Glassly-on-stock: the SHA-256 of the reconstructed first 6,126,500 bytes, before any write (step 8). No digest is known for other builds.
 - Read stability: every AP read is two reads that must be identical.
 - Each sector: a full two-read readback against the exact expected image, so a write that touched any other byte fails too.
 - `/data` files: read back byte for byte.
@@ -84,7 +86,7 @@ The protocol is `HallidayG2BackupStore` (real implementation to write, §6). It 
 - Location: `<Documents>/halliday-g2/<serial>/<UTC stamp>-<install|uninstall>/` on iOS, `filesDir/halliday-g2/<serial>/…` on Android. Leave it in the user's device backup (do not set `isExcludedFromBackup`).
 - Contents: `manifest.json` (`serial`, `apSha256` of the whole read, `apSize`, operation, app version, build/firmware reported, a list of `{offset, sha256}`) and one `0x<offset>.bin` per sector (8192 bytes). `fsync` the files before returning.
 - Backups are never deleted automatically. `backups(serial:)` returns them oldest first. Uninstall uses them only when the partition cannot be traced to stock directly.
-- The stock image itself needs no copy on the phone: any partition holding stock or Glassly bytes in the Glassly regions reconstructs to it exactly, and the digest proves it.
+- On 2279 the stock image needs no copy on the phone: any partition holding stock or Glassly bytes in the Glassly regions reconstructs to it exactly, and the digest proves it.
 
 ## 6. Integration points (wiring pass)
 
@@ -122,7 +124,7 @@ The protocol is `HallidayG2BackupStore` (real implementation to write, §6). It 
   - The result is `{ok, target, version, sha256}`.
 - Android `HallidayG2` (`HallidayG2.kt`) implements `FirmwareFlashable` the same way, in `HallidayG2Firmware.kt`. It runs the installer on `Dispatchers.IO`, because the FTP client blocks. The cleanup (`ftp_stop`, `wifi_stop`, leave) runs under `withContext(NonCancellable)`.
 - `DeviceManager.startFirmwareFlash` on both platforms already dispatches to any `FirmwareFlashable` SGC, so it needs no change.
-- Module bundling, the same pattern as Nimo:
+- Module bundling, the same pattern as Nimo (replaced: the app now downloads the module like every other image):
   - iOS `ios/Source/Resources/HallidayG2Module/glassly.o` + `README.md`, added to `Package.swift` (`.copy("Resources/HallidayG2Module")`) and the podspec (`'BluetoothSDKHallidayG2Module' => [...]`).
   - Android `android/src/main/assets/HallidayG2Module/glassly.o`, with the README as a symlink.
   - A `HallidayG2ModuleCatalog` on both platforms pins `sha256` and `size`, like `NimoFirmwareCatalog`. The flash tool's current `glassly.o` is 5,112 bytes, `ef2463b5…bb2b`; it changed after the 2026-12-08 hardware run (4,444 bytes then). Bundle only a build that has been loaded on the developer pair, per the flash tool's rule "Only hardware-verified images ship".

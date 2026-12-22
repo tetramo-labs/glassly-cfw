@@ -122,6 +122,29 @@ class HookImageTests(unittest.TestCase):
         self.assertIn(b"if [ ! -f /data/glassly.off ]", script)
         self.assertIn(b"uname -a > /data/glassly.boot", script)
 
+    def test_hooked_script_of_build_2279_is_the_one_seen_running_on_glasses(self):
+        self.assertEqual(hashlib.sha256(hook.hooked_rcs()).hexdigest(), "cd905c3fcfd7156e56505cdc6754479056a4de2956ce6dee2b2b5df2126f9a8e")
+        self.assertEqual(hashlib.sha256(hook.hooked_rcs(start=hook.FIRST_START)).hexdigest(), "8beea18f03faf500c2c48b80c52671d8ccf5f5992b03cf7f15374154cbbd73aa")
+
+    def test_hook_joins_the_startup_script_of_another_build(self):
+        script = (b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\necho \"testmode: \" $TESTMODE\n"
+                  b"bluetoothd &\nsensord &\nif [ \"$ADBDMODE\" == \"true\" ]\nthen\n"
+                  b"echo \"Start adbd and conn with background, for development glasses only, in this build\"\nadbd &\nfi\nfi\n")
+        hooked = hook.hooked_rcs(script)
+        self.assertEqual(len(hooked), len(script))
+        self.assertEqual(hooked.rstrip(b"# \n") + b"\n",
+                         b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\nbluetoothd &\nsensord &\n"
+                         b"if [ \"$ADBDMODE\" == \"true\" ]\nthen\nadbd &\nfi\nuname -a > /data/glassly.boot\n"
+                         b"if [ ! -f /data/glassly.off ]\nthen\nsh /data/glassly.sh &\nfi\nfi\n")
+
+    def test_scripts_the_hook_cannot_extend_are_refused(self):
+        room = b"echo \"" + b"-" * 200 + b"\"\n"
+        for script in (b"uname -a\n" + room + b"bluetoothd &\n", b"set +e\n" + room, b"set +e\n" + room + b"bluetoothd &",
+                       b"set +e\nbluetoothd &\n", b"set +e\n" + room + b"while true\ndo\nbluetoothd &\ndone\n",
+                       b"set +e\n" + room + b"if [ a ]\nthen\nbluetoothd &\nfi\nsleep 1\n", hook.hooked_rcs()):
+            with self.assertRaises(FlashError):
+                hook.hooked_rcs(script)
+
     def test_image_changes_only_the_script_and_the_ui_strings(self):
         image = hook.cfw_image(self.ap)
         start, size = hook.find_file(self.ap, "init.d/rcS")
@@ -269,7 +292,7 @@ class HookWriteTests(unittest.TestCase):
     def test_install_replaces_the_first_hook_that_loaded_a_module(self):
         device = FakeFileSystem(self.ap)
         start, size = hook.find_file(self.ap, "init.d/rcS")
-        device.ap[start:start + size] = hook.hooked_rcs(hook.FIRST_HOOKED_BODY)
+        device.ap[start:start + size] = hook.hooked_rcs(start=hook.FIRST_START)
         result = cfw.install_hook(self.backup)(device, self.info)
         self.assertEqual(result["sectors"], ["0x17a000", "0x17e000", "0x180000", "0x184000", "0x280000"])
         self.assertIn(b"sh /data/glassly.sh &", bytes(device.ap[start:start + size]))

@@ -39,21 +39,76 @@ STOCK_RCS = (
     b'echo "testmode: " $TESTMODE\nbluetoothd &\necho "ADBDMODE: " $ADBDMODE\n'
     b'if [ "$ADBDMODE" == "true" ]\nthen\necho "Start adbd and conn with background"\nadbd &\nsleep 1\nconn &\nfi\nfi\n'
 )
-HOOKED_BODY = (
-    b"set +e\nuname -a > /dev/log\nif [ $wifi.rftest.mode != 1 ]\nthen\nbluetoothd &\n"
-    b'if [ "$ADBDMODE" == "true" ]\nthen\necho "Start adbd and conn with background"\nadbd &\nsleep 1\nconn &\nfi\n'
-    b"uname -a > " + MARKER.encode() + b"\nif [ ! -f " + DISABLE.encode() + b" ]\nthen\n"
-    b"sh " + SCRIPT.encode() + b" &\nfi\nfi\n"
-)
+START = b"sh " + SCRIPT.encode() + b" &"
 # The first hook, written to development glasses on 2026-12-06, loaded a module that was never installed.
-FIRST_HOOKED_BODY = HOOKED_BODY.replace(b"sh " + SCRIPT.encode() + b" &", b"insmod /data/glassly.o glassly")
+FIRST_START = b"insmod /data/glassly.o glassly"
 
 
-def hooked_rcs(body=HOOKED_BODY):
-    padding = len(STOCK_RCS) - len(body) - 2
-    if padding < 0:
-        raise AssertionError("The hooked rcS is longer than the stock file.")
-    return body + b"#" + b" " * padding + b"\n"
+def hook_lines(start=START):
+    return [b"uname -a > " + MARKER.encode(), b"if [ ! -f " + DISABLE.encode() + b" ]", b"then", start, b"fi"]
+
+
+def _is_log(line):
+    words = line.split()
+    return bool(words) and words[0] == b"echo" and not any(mark in line for mark in (b">", b"&", b";", b"|", b"`"))
+
+
+def _depths(lines):
+    """How many if blocks each line is in, its own if or fi line counting as inside and outside in turn."""
+    depth, depths = 0, []
+    for line in lines:
+        word = line.split()[:1]
+        depth += (word == [b"if"]) - (word == [b"fi"])
+        depths.append(depth)
+    return depths
+
+
+def _without_logs(lines, level, nested):
+    """lines less what they echo to the console at this depth and the if blocks that only echo; every one if nested."""
+    lines, at = list(lines), 0
+    while at < len(lines):
+        first, last = at, at
+        if _is_log(lines[at]):
+            before = lines[at - 1].strip() if at else b""
+            after = lines[at + 1].strip() if at + 1 < len(lines) else b""
+            alone = before in (b"then", b"else") and after in (b"fi", b"else")
+            if alone and before == b"then" and after == b"fi" and at > 1 and lines[at - 2].split()[:1] == [b"if"]:
+                first, last = at - 2, at + 1
+            if first < at or (not alone and (nested or _depths(lines)[at] == level)):
+                del lines[first:last + 1]
+                at = first
+                continue
+        at += 1
+    return lines
+
+
+def hooked_rcs(script=STOCK_RCS, start=START):
+    """The startup script of any build with the hook added, at the script's own length.
+
+    The hook goes at the end of the block that starts bluetoothd, so Bluetooth is up before it. Only lines that print
+    to the console make room for it.
+    """
+    unknown = FlashError("The startup script is not one the Glassly hook knows how to extend.")
+    lines = script.split(b"\n")
+    if lines.pop() != b"" or lines[:1] != [b"set +e"] or lines.count(b"bluetoothd &") != 1:
+        raise unknown
+    if b"glassly" in script or any(byte != 10 and not 32 <= byte < 127 for byte in script):
+        raise unknown
+    if any(line.split()[:1] in ([b"while"], [b"until"], [b"for"], [b"exit"]) for line in lines):
+        raise unknown
+    depths, at = _depths(lines), lines.index(b"bluetoothd &")
+    level = depths[at]
+    if depths[-1] or min(depths) < 0 or level > 1 or (level and (lines[-1] != b"fi" or 0 in depths[at:-1])):
+        raise unknown
+    tail = lines[len(lines) - level:]
+    lines = lines[:len(lines) - level]
+    for nested in (False, True):
+        lines = _without_logs(lines, level, nested)
+        body = b"\n".join(lines + hook_lines(start) + tail) + b"\n"
+        padding = len(script) - len(body) - 2
+        if padding >= 0:
+            return body + b"#" + b" " * padding + b"\n"
+    raise FlashError("The startup script has no room for the Glassly hook.")
 
 
 def _entry(image, offset):
@@ -119,17 +174,19 @@ def _string_at(image, text):
     return at + 1
 
 
-def cfw_image(ap, body=HOOKED_BODY):
+def cfw_image(ap, start_line=START):
     """A stock AP partition read with the Glassly startup hook and UI strings applied."""
-    build = stock_build(ap)
+    stock_build(ap)
+    return glassly_image(ap, start_line)
+
+
+def glassly_image(ap, start_line=START):
+    """An unmodified AP partition read of any build with the Glassly changes applied; the caller vouches for it."""
     start, size = find_file(ap, "init.d/rcS")
-    if ap[start:start + size] != STOCK_RCS:
-        raise FlashError(f"The startup script of build {build.number} differs from the one the hook replaces; update "
-                         "STOCK_RCS and the hooked script for it.")
     if start // SECTOR_SIZE != (start + size - 1) // SECTOR_SIZE:
         raise FlashError("The startup script crosses a flash sector; refusing to hook it.")
     image = bytearray(ap)
-    image[start:start + size] = hooked_rcs(body)
+    image[start:start + size] = hooked_rcs(ap[start:start + size], start_line)
     for stock, text in STRINGS:
         assert len(text) == len(stock)
         offset = _string_at(ap, stock)
@@ -140,7 +197,7 @@ def cfw_image(ap, body=HOOKED_BODY):
 
 def earlier_images(ap):
     """Glassly images that glasses may still hold, each replaceable by the current one."""
-    return [cfw_image(ap, FIRST_HOOKED_BODY)]
+    return [cfw_image(ap, FIRST_START)]
 
 
 def changed_sectors(before, after):
@@ -150,7 +207,7 @@ def changed_sectors(before, after):
 
 def hooked(ap):
     start, size = find_file(ap, "init.d/rcS")
-    return ap[start:start + size] in (hooked_rcs(), hooked_rcs(FIRST_HOOKED_BODY))
+    return ap[start:start + size] in (hooked_rcs(), hooked_rcs(start=FIRST_START))
 
 
 def current(ap):

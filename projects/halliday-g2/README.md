@@ -135,7 +135,7 @@ On the development pair (2026-12-04) the backup took 75 seconds and every partit
 
 ## Glassly startup hook
 
-The AP image carries its `/etc` as a ROMFS at AP offset `0x2803f8`, and `/etc/init.d/rcS` (324 bytes) sits wholly inside the 8 KiB sector at AP offset `0x282000`. `hook` finds the volume by its `-rom1fs-` magic and refuses an image where no volume, or more than one, holds `init.d/rcS`; build 2279 has one other copy of the magic, in code at `0x198d5b`, which does not parse as such a volume. `rc.sysinit` mounts `/data` (littlefs on `/dev/data`) before `rcS` runs. The hook rewrites that one sector: `rcS` keeps its length and its stock behaviour, minus three log-only `echo` lines, and after `bluetoothd` and the ADB branch it adds:
+The AP image carries its `/etc` as a ROMFS at AP offset `0x2803f8`, and `/etc/init.d/rcS` (324 bytes) sits wholly inside the 8 KiB sector at AP offset `0x282000`. `hook` finds the volume by its `-rom1fs-` magic and refuses an image where no volume, or more than one, holds `init.d/rcS`; build 2279 has one other copy of the magic, in code at `0x198d5b`, which does not parse as such a volume. `rc.sysinit` mounts `/data` (littlefs on `/dev/data`) before `rcS` runs. `hooked_rcs` builds the new script from the one it finds, on any build: it puts the hook at the end of the block that starts `bluetoothd`, drops lines that only print to the console to make room, and refuses a script it cannot parse. On build 2279 the hook rewrites that one sector: `rcS` keeps its length and its stock behaviour, minus three log-only `echo` lines, and after `bluetoothd` and the ADB branch it adds:
 
 ```sh
 uname -a > /data/glassly.boot

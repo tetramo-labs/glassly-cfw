@@ -406,7 +406,8 @@ class Machine:
             check(self.lock_depth == 1 and a[1] == 0 and a[3] == W, "flush outside the mutex or bad x/w")
             check(0 < a[4] and a[2] + a[4] <= H, f"flush rows {a[2]}+{a[4]}")
             rows = bytes(self.uc.mem_read(a[0] + a[2] * STRIDE, a[4] * STRIDE))
-            self.flushes.append((a[2], a[4], a[0], rows))
+            if self.u8(hw.PANEL_UP):  # stock returns zero even when it skips this write
+                self.flushes.append((a[2], a[4], a[0], rows))
         elif name == "set_brightness":
             if a[0] <= 32:
                 self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", a[0]))
@@ -1128,6 +1129,35 @@ def test_eye_panel(build):
         check(m.command(0x22)[2] == b"\0" and not m.allocations, "release")
 
 
+@test("both arms restore a static scene after staggered display and panel wake")
+def test_panel_recovery(build):
+    for left in (True, False):
+        m = Machine(build, left)
+        check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+        check(m.command(0x20, scene_packets.demo())[2] == b"\0", "demo frame")
+        frame = m.flushes[-1]
+        if left:
+            check(m.command(0x23, b"\x08")[2] == b"\0\0", "brightness")
+        for asleep in (True, False):
+            before = len(m.flushes)
+            m.uc.mem_write(hw.PANEL_UP, b"\0")
+            if asleep:
+                m.uc.mem_write(hw.DISPLAY_ON, b"\0")
+            m.tick()
+            m.tick()
+            check(m.wakes == 1 and len(m.flushes) == before, "wait for panel power")
+            m.uc.mem_write(hw.PANEL_UP, b"\x01")
+            m.tick()
+            m.tick()
+            check(len(m.flushes) == before + 1 and m.flushes[-1] == frame, "restore the entire frame once")
+        m.command(0x2E, bytes([1 if left else 2]))
+        m.uc.mem_write(hw.DISPLAY_ON, b"\0")
+        before = len(m.flushes)
+        m.tick()
+        check(m.wakes == 1 and len(m.flushes) == before, "masked eye stays asleep")
+        check(m.command(0x22)[2] == b"\0" and not m.allocations, "release")
+
+
 @test("hardware steps through the first mode-36 frame with the constrained heap (the GLASSLYCFW/5 reset)")
 def test_steps_to_geometry(build):
     m = Machine(build, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
@@ -1379,6 +1409,8 @@ def main():
              test_dark_and_lease, test_eye_panel, test_steps_to_geometry, test_all_steps, test_canvas_timing, test_odd_payload, test_breadcrumbs]
     if revision >= 17:
         tests[:0] = [test_store_sizes, test_compact_font]
+    if revision >= 18:
+        tests.insert(0, test_panel_recovery)
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

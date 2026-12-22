@@ -1307,6 +1307,79 @@ static void test_v15_eye_panel(int left)
            left ? "left" : "right");
 }
 
+#if GLASSLY_CFW_REVISION >= 18
+static void test_panel_recovery(int left)
+{
+    host_reset(left);
+    request_id = 0;
+    acquire();
+    reset_scene();
+    put_rect(1, 10, 5, 20, 5, 9);
+    uint32_t one[] = { 1 }, both[] = { 1, 2 };
+    show(one, 1, 0);
+    if (left) {
+        uint8_t level = 8;
+        assert(command(KEY_BRIGHTNESS, &level, 1)->data[0] == STATUS_OK);
+    }
+
+    /* A partial SHOW during startup must eventually restore unchanged rows too. */
+    unsigned before = host.flush_count;
+    memset(host.panel, 0, sizeof host.panel);
+    nimo_host_panel_up = 0;
+    put_rect(2, 10, 50, 20, 10, 12);
+    show(both, 2, 0);
+    host_timer_tick();
+    assert(host.flush_count == before && host.wakes == 0);
+    nimo_host_panel_up = 1;
+    host_timer_tick();
+    expect_flush(before, 0, NIMO_PANEL_H);
+    assert(panel_matches_shadow());
+    host_timer_tick();
+    assert(host.flush_count == before + 1);
+
+    /* The panel can also go down during the stock call itself. */
+    before = host.flush_count;
+    host.drop_panel_in_flush = 1;
+    show(one, 1, 0);
+    host.drop_panel_in_flush = 0;
+    assert(!nimo_host_panel_up && host.flush_count == before);
+    nimo_host_panel_up = 1;
+    host_timer_tick();
+    expect_flush(before, 0, NIMO_PANEL_H);
+    assert(panel_matches_shadow());
+
+    /* No scene traffic. Stock may decline wake until much later. */
+    before = host.flush_count;
+    memset(host.panel, 0, sizeof host.panel);
+    nimo_host_panel_up = nimo_host_display_on = 0;
+    host.refuse_wake = 1;
+    for (unsigned i = 0; i < 200; ++i) {
+        host.now += NIMO_PUMP_MS;
+        host_timer_tick();
+        if (i < 24) assert(host.wakes == 1);
+    }
+    assert(host.wakes == 3 && host.flush_count == before);
+    host.refuse_wake = 0;
+    nimo_host_display_on = nimo_host_panel_up = 1;
+    host_timer_tick();
+    expect_flush(before, 0, NIMO_PANEL_H);
+    assert(panel_matches_shadow());
+
+    show(both, 2, left ? 0x20 : 0x10);
+    nimo_host_display_on = 0;
+    host_timer_tick();
+    assert(host.wakes == 3 && host.flush_count == before + 1);
+    show(both, 2, 0);
+    assert(host.wakes == 4 && panel_matches_shadow());
+    eye_panel(left ? 1 : 2);
+    nimo_host_display_on = 0;
+    host_timer_tick();
+    assert(host.wakes == 4 && panel_black());
+    release();
+    printf("v18 panel recovery passed on %s arm\n", left ? "left" : "right");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--scenes")) {
@@ -1337,6 +1410,10 @@ int main(int argc, char **argv)
     test_v14_dark_and_lease();
     test_v15_eye_panel(1);
     test_v15_eye_panel(0);
+#if GLASSLY_CFW_REVISION >= 18
+    test_panel_recovery(1);
+    test_panel_recovery(0);
+#endif
     printf("PASS: NIMO session host tests\n");
     return 0;
 }

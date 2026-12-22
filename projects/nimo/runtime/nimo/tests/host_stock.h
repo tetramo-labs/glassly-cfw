@@ -30,6 +30,7 @@ typedef struct {
     unsigned brightness_calls;
     uint32_t brightness;
     unsigned repaints, invalidates, cancels, wakes;
+    int refuse_wake, drop_panel_in_flush;
     nimo_timer_fn timer_fn;
     unsigned timers_created, timers_deleted, timer_live, timer_period;
     unsigned critical, criticals;

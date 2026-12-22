@@ -86,7 +86,8 @@ static void track_dark(const uint8_t *fb)
 {
     nimo_ram *ram = NIMO_RAM;
     int dark = frame_blank(fb);
-    if (!dark && !NIMO_DISPLAY_ON && ram->lane == NIMO_LANE_UI) {
+    if (!dark && !NIMO_DISPLAY_ON && ram->lane == NIMO_LANE_UI &&
+        (GLASSLY_CFW_REVISION < 18 || !ram->session)) {
         ram->wakes++;
         nimo_display_wake();
     }
@@ -99,22 +100,78 @@ static int lease_live(uint32_t until, uint32_t now)
     return until != 0 && (int32_t)(until - now) > 0;
 }
 
+#if GLASSLY_CFW_REVISION >= 18
+/* Stock 1.1.6.4 returns success without transferring any rows when PANEL_UP
+ * is clear. DISPLAY_ON can precede it. Keep a full repaint pending across
+ * power transitions, including those with no new SHOW from the phone. */
+static int panel_ready(void)
+{
+    return NIMO_DISPLAY_ON && NIMO_PANEL_UP;
+}
+
+static void queue_repaint(nimo_session *s)
+{
+    s->pend_top = 0;
+    s->pend_bottom = NIMO_PANEL_H;
+}
+
+/* Both UI jobs and the LVGL timer run on the UI task. Ask stock outside
+ * the mutex, then wait passively if its power policy declines the wake. */
+static void request_wake(nimo_session *s)
+{
+    if (NIMO_DISPLAY_ON || s->wake_attempts >= 3) return;
+    uint32_t now = nimo_now_ms();
+    if (s->wake_attempts && (int32_t)(now - s->next_wake) < 0) return;
+    s->wake_attempts++;
+    s->next_wake = now + 250u;
+    NIMO_RAM->wakes++;
+    nimo_display_wake();
+}
+#endif
+
 static int flush_rows(const uint8_t *fb, uint32_t top, uint32_t bottom)
 {
     nimo_ram *ram = NIMO_RAM;
+#if GLASSLY_CFW_REVISION >= 18
+    nimo_session *s = ram->session;
+#endif
     if (panel_off()) {
+#if GLASSLY_CFW_REVISION >= 18
+        if (s) s->wake_attempts = 0;
+#endif
         if (!ram->dark) blank_panel();
         ram->dark = 1;
         keep_lit();
         return 1;
     }
     track_dark(fb);
+#if GLASSLY_CFW_REVISION >= 18
+    if (s && ram->dark) s->wake_attempts = 0;
+    if (s && !panel_ready()) {
+        if (!ram->dark) request_wake(s);
+        top = 0;
+        bottom = NIMO_PANEL_H;
+    }
+#endif
     nimo_crumb_stage(ram->lane, NIMO_STAGE_PRESENT);
     void *mutex = nimo_display_mutex();
     if (mutex != 0) nimo_os_lock(mutex);
+#if GLASSLY_CFW_REVISION >= 18
+    int ready = panel_ready();
+    int rc = ready ? nimo_panel_flush(fb, 0, top, NIMO_PANEL_W, bottom - top) : 1;
+    ready = ready && panel_ready();
+#else
     int rc = nimo_panel_flush(fb, 0, top, NIMO_PANEL_W, bottom - top);
+#endif
     if (mutex != 0) nimo_os_unlock(mutex);
     keep_lit();
+#if GLASSLY_CFW_REVISION >= 18
+    if (!ready || (rc && bottom - top == NIMO_PANEL_H)) {
+        if (s) queue_repaint(s);
+        if (!ready) return 1;
+    }
+    if (s && rc == 0) s->wake_attempts = 0;
+#endif
     if (rc == 0) {
         ram->presents++;
         ram->present_rows += bottom - top;
@@ -294,6 +351,12 @@ static void check_pin(nimo_session *s)
     NIMO_FB_FRONT = ram->back;
     nimo_critical_exit();
     ram->repins++;
+#if GLASSLY_CFW_REVISION >= 18
+    if (s->deferred) {
+        queue_repaint(s);
+        return;
+    }
+#endif
     s->pend_top = 0;
     s->pend_bottom = NIMO_PANEL_H;
     if (flush_rows(s->shadow, 0, NIMO_PANEL_H) == 0) s->pend_top = s->pend_bottom = 0;
@@ -374,7 +437,15 @@ static void pump(void *timer)
     nimo_crumb_start(NIMO_LANE_PUMP, NIMO_STAGE_TICK, tick, 0, 0, 0);
     keep_lit();
     check_pin(s);
+#if GLASSLY_CFW_REVISION >= 18
+    if (!ram->dark && !panel_ready()) {
+        queue_repaint(s);
+        if (!s->deferred && !panel_off()) request_wake(s);
+    }
+    if (s->pend_bottom > s->pend_top && !s->deferred && !panel_off() && panel_ready()) {
+#else
     if (s->pend_bottom > s->pend_top && !s->deferred && NIMO_DISPLAY_ON) {
+#endif
         uint32_t top = s->pend_top, bottom = s->pend_bottom;
         s->pend_top = s->pend_bottom = 0;
         if (flush_rows(s->shadow, top, bottom) != 0) join_rows(&s->pend_top, &s->pend_bottom, top, bottom);

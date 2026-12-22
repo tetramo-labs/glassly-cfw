@@ -1,12 +1,38 @@
 # NIMO runtime (GLASSLYCFW/3 and later)
 
-Revision 17 targets 1.1.6.4. Its [memory map, hook changes and tests](release-cfw17.md)
+Revisions 17 and 18 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
 supersede the addresses below for that base.
 
 Revisions 3 through 16 target the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
 the firmware Nimo-4026 runs. Same approach as the MemoMind CFW: a freestanding
 RV32 blob appended to the application partition, entered from byte-guarded
 patches of stock call sites, binding stock functions by address.
+
+## Revision 18
+
+The 1.1.6.4 panel flush at `0x042126aa` checks the panel power flag
+(`0x02012ba2`) and returns zero without writing when it is clear. The
+logical display flag (`0x0201288a`) can already be set. Earlier builds
+could discard the pending rows on this return and leave an eye blank
+until the next full redraw. This is a possible explanation for reports
+that toggling monocular mode restores a missing eye.
+
+Each arm now watches both flags while it owns a visible frame. A power
+drop queues all 280 rows, including rows outside a partial update.
+The UI timer can recover a static scene without another phone command.
+The runtime checks readiness under the display mutex before and after
+the write. When the logical display is off, the UI task can request up
+to three stock wakes at least 250 ms apart outside the mutex. It then
+waits for stock to restore power. A successful write, a black frame or
+masking this eye resets the retry count. Hidden scenes and masked eyes
+do not request a wake. A SHOW for the other eye waits for a local SHOW.
+
+The [offline manifest](../analysis/cfw18-manifest.json) records the build.
+Host tests simulate loss before and during a write, refused wake requests
+and a delayed return to power. The RV32 tests exercise both arms with
+separate display and panel transitions. The tests model the power flags.
+They cannot detect a physically blank panel if both flags remain set.
+[Hardware checks](../tests/hardware/steps-18.json) remain pending.
 
 ## Memory map (from the startup code)
 

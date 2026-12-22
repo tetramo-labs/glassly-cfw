@@ -51,6 +51,10 @@ typedef struct nimo_session {
     uint8_t settled_count;
     uint16_t settled[NIMO_SETTLED_QUEUE];
     uint8_t deferred;
+#if GLASSLY_CFW_REVISION >= 18
+    uint8_t wake_attempts;
+    uint32_t next_wake;
+#endif
 } nimo_session;
 
 typedef struct {

@@ -7,11 +7,12 @@ smart glasses (BitFantasy, vendor project `focus01`). The sibling projects are
 MemoMind One, so that project's container tooling and appended-runtime
 approach are the starting point here.
 
-The latest development build is **GLASSLYCFW/17** for the 1.1.6.4 Release
-image (db4148). It keeps the vendor's new partition layout and includes all
-revision 16 features. See the [build and verification record](docs/release-cfw17.md).
-Boot, upgrade, rollback and physical behavior on this base remain unverified.
-The Glassly dev app offers this build and stock 1.1.6.4. The desktop flasher does not.
+**GLASSLYCFW/18** adds [display recovery](docs/runtime.md#revision-18)
+to revision 17 on the 1.1.6.4 Release image (db4148). It uses the same
+[partition layout and OTA format](docs/release-cfw17.md). The Glassly
+dev app offers this build and stock 1.1.6.4. The desktop flasher does not.
+Revision 18 has only been tested offline. Upgrade, boot, panel behavior
+and rollback still need testing on glasses.
 
 Nimo-4026 runs GLASSLYCFW/10, flashed from the Glassly repo's
 `mobile/modules/bluetooth-sdk/tools/nimo-mac` harness. Boot verification and
@@ -75,11 +76,11 @@ keeps revision 16 and the same seven streams. Offline only.
 
 ## Reproduce
 
-For revision 17, place the exact stock image in `captures/firmware/` and see
+For revision 18, place the exact stock image in `captures/firmware/` and see
 [the release record](docs/release-cfw17.md) for the pinned test inputs.
 
 ```sh
-python3 scripts/build_runtime.py captures/firmware/ota-1.1.6.4-20261211221840-db4148.bin 17
+python3 scripts/build_runtime.py captures/firmware/ota-1.1.6.4-20261211221840-db4148.bin 18
 ```
 
 For the earlier Dynamic Layout investigation:

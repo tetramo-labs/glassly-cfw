@@ -210,6 +210,8 @@ void nimo_os_unlock(void *mutex)
 int nimo_panel_flush(const uint8_t *fb, uint32_t x, uint32_t row0, uint32_t w, uint32_t nrows)
 {
     no_critical();
+    if (host.drop_panel_in_flush) nimo_host_panel_up = 0;
+    if (!nimo_host_panel_up) return 0; /* stock 1.1.6.4 silently skips the write */
     if (host.reset_in_flush) longjmp(*host.reset_in_flush, 1);
     assert(host.lock_depth == 1 && x == 0 && w == NIMO_PANEL_W);
     assert(nrows != 0 && row0 + nrows <= NIMO_PANEL_H && host.flush_count < 512);
@@ -235,6 +237,7 @@ int nimo_display_wake(void)
 {
     assert(host.lock_depth == 0 && host.critical == 0);
     host.wakes++;
+    if (host.refuse_wake) return 0;
     nimo_host_display_on = 1;
     return 0;
 }

@@ -56,6 +56,14 @@ class FirmwareCatalogTests(unittest.TestCase):
                 self.assertNotEqual(entry.get(key), [])
             self.assertLessEqual(set(entry.get("channels", [])), CHANNELS)
 
+    def test_rayneo_stock_steps_follow_the_vendor_order(self):
+        steps = {
+            entry["installsOn"][0]: entry["version"]
+            for entry in self.catalog["glasses"]["RayNeo iO"]
+            if entry["displayName"].startswith("Stock update")
+        }
+        self.assertEqual(steps, {"=1.0.4": "1.0.7.22", "=1.0.7": "1.0.8.13"})
+
     def test_boot_checks_are_present(self):
         for model, entry in self.each():
             if model in ("NIMO", "MemoMind One"):

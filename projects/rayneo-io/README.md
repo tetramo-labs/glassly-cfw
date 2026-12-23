@@ -130,6 +130,7 @@ Outputs in `build/`:
 | `rayneo-io-glassly-cfw-22.ota.zip` | the experimental CFW for Strix OS 1.0.8 or later and v21 |
 | `rayneo-io-glassly-cfw-22-legacy.ota.zip` | the experimental CFW for Strix OS 1.0.7 or older and v20 or older |
 | `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
+| `rayneo-io-stock-1.0.7.22.ota.zip` | the stock step from 1.0.4.12 to 1.0.8.13, made with `tools/ota_pack.py repack-stock` from the RayNeo download (SHA-256 `2f040d67…b78b`); `build_cfw.sh` does not build it |
 | `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |
 
 The patch set is committed as JSON and applied with **pure-stdlib Python**

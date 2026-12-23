@@ -75,6 +75,28 @@
     "RayNeo iO": [
       {
         "id": "stock",
+        "displayName": "Stock update 1 of 2",
+        "version": "1.0.7.22",
+        "installsOn": ["=1.0.4"],
+        "file": {
+          "name": "rayneo-io-stock-1.0.7.22.ota.zip",
+          "size": 10698233,
+          "sha256": "68a1833c818a96b739aad16f1e2c7045c213a81b795ed1be53954f34572df99b"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock update 2 of 2",
+        "version": "1.0.8.13",
+        "installsOn": ["=1.0.7"],
+        "file": {
+          "name": "rayneo-io-stock-1.0.8.13.ota.zip",
+          "size": 11325513,
+          "sha256": "11be9188478a20dd47fa9e195d3eb8ea1a18f574f843434dda5408c6771f3ff3"
+        }
+      },
+      {
+        "id": "stock",
         "displayName": "Stock firmware",
         "version": "1.0.8.13",
         "installsOn": [">=1.0.8 !=2.0.0"],
@@ -100,7 +122,7 @@
         "id": "stock",
         "displayName": "Stock firmware",
         "version": "1.0.4.12",
-        "installsOn": ["<1.0.8", "=2.0.0"],
+        "installsOn": ["<1.0.7 !=1.0.4", "=2.0.0"],
         "file": {
           "name": "rayneo-io-stock-1.0.4.12.ota.zip",
           "size": 9223969,

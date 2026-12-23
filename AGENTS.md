@@ -4,6 +4,7 @@ This repository contains the desktop flasher and the device firmware projects. R
 Device sources and research live in projects/. Read the device README and its AGENTS.md when present.
 The desktop app bundles hardware-verified images from firmware/.
 The Glassly App reads firmware/catalog.json from `main`: a push there reaches every installed app. See firmware/README.md.
+A workflow writes firmware/compatibility.json every hour from install reports. Do not edit it by hand.
 
 ## Firmware changelogs
 

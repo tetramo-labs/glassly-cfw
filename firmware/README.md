@@ -19,6 +19,25 @@ does either, without an app release. Nothing signs it: write access to `main` is
 
 To withdraw a revision, delete its entry and push.
 
+## Which versions it works on
+
+`compatibility.json` says whether anyone has installed a file on a given version. The Glassly App reports every install
+that starts, and counts it as `installed` only once the glasses reconnect on the new firmware. The `Firmware
+compatibility` workflow reads the totals from the production backend every hour and commits this file, so do not edit it
+by hand. It covers every file on the `app-assets` release, withdrawn revisions included.
+
+`glasses` maps the model name to rows, one per file and version it was installed over. No row means nobody has reported.
+
+| Field | Meaning |
+| --- | --- |
+| `file`, `sha256` | The file on the release. |
+| `from` | The vendor version the glasses ran before, or `glassly-cfw` when they already ran a Glassly revision. |
+| `installed` | How many people installed it from there and saw it start. One is enough for the app's check mark. |
+| `failed` | How many people tried and never got it to start. This includes lost Bluetooth connections. |
+
+The app lets people try a CFW on a vendor version with no row, with a stronger warning. `installsOn` still decides what
+is offered at all, so leave the upper end open unless a newer version is known not to work.
+
 ## Fields
 
 `glasses` maps the model name the app uses to its entries, in the order the app shows them.

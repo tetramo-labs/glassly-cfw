@@ -37,10 +37,22 @@ typedef struct {
      * streams run on different tasks, so a buffer shared through the context
      * lost or mixed replies when both lenses' links were busy at once. */
     uint8_t reply[CFW_REPLY_MAX_SIZE]; /* [kind][stream][ordinal LE16][lens][payload] */
+    uint8_t *held;
+    uint16_t held_size, held_id, held_checksum;
+    uint8_t held_flags;
 } cfw_message_stream;
+
+typedef struct {
+    uint32_t probe;
+    uint32_t measured;
+    uint32_t offset;
+    uint8_t probing;
+    uint8_t known;
+    uint8_t delay;
+} cfw_lens_clock;
 /* Run the handler on one reconstructed record. It may leave up to `reply_cap`
  * bytes of kind-5 reply payload in `reply` and set `*reply_len`. */
-int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum,
+int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum, uint32_t start,
                          uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len);
 uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length);
 uint32_t cfw_message_bridge_received(uint32_t app_id, const uint8_t *data,

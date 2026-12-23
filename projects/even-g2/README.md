@@ -538,6 +538,43 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Both lenses start together (revision 71)
+
+A wearer on revision 70 reported a slight lag between the lenses. The phone
+writes frames to one lens (the ingress, normally the left) and the other lens
+gets them over the frame bridge. Three things pulled the lenses apart:
+
+ * A frame's left and right SHOWs are two records of one stream (revision 41).
+   The left lens ran its record as soon as it was complete, one or more packets
+   before the right lens's record had arrived. In that wearer's log the packets
+   of one frame took about 14 ms to write with the app open and 117 ms with it
+   in the background. A record for one lens in a stream for both now waits for
+   the stream's last packet.
+ * The right lens started later by the bridge delay. The ingress lens now
+   measures that delay and the other lens's clock with a probe at the start of
+   a stream, at most every two seconds. It forwards each packet with a start
+   tick in the other lens's clock, the measured delay (20 ms at most) plus 2 ms
+   ahead, and both lenses sleep until that tick. A lens that is already late
+   does not wait, but its animations still count from the shared tick.
+ * Each lens drew animation frames on its own timer phase. Frames now fall on
+   whole periods from the shared start.
+
+Bridge kinds 5 (request with a start tick), 6 (probe) and 7 (answer) join
+kinds 1 to 4, so both lenses need revision 71 for the shared start. The first
+stream after a boot is not timed. A clock offset older than 30 seconds is not
+used: that stream goes out as kind 1, and only the ingress lens waits. A slow
+answer is dropped while a better one is under 10 seconds old. Only modes 3, 6,
+8, 9, 19, 20, 38 and 39 wait, and only in a stream for both lenses. The phone
+already waits for the ACKs of both lenses, so the ingress lens's wait should
+not slow a one-at-a-time sender.
+
+`patches/host/transport_host_test.c` runs two lenses with different clocks, a
+bridge delay and slow packets, and `test_clock_tweens` in
+`patches/host/shapes_host_test.c` checks that a late lens draws the same steps
+on the same ticks. Revision 71 has not been tested on hardware, and the real
+bridge delay is still unknown. In the Glassly App, `lensAckGapMs` under
+Performance Logs is the time between the two lenses' ACKs.
+
 ### Microphone startup recovery (revision 70)
 
 Both recording paths now check the GX8002 digital microphone open reply
@@ -678,7 +715,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v70
+from this directory. The probe accepts the pinned stock and v65 through v71
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69 and microphone startup
 recovery from v70.

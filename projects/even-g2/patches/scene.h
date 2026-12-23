@@ -37,6 +37,7 @@
 #define CFW_CACHE_TXN_CHUNKS     32u           /* asset chunks applied per message */
 #define CFW_CACHE_TXN_REASSERTS  64u           /* same-version PUTs re-asserted per message (revision 48) */
 #define CFW_CACHE_ALL_OBJECTS    0xffffffffu   /* op target: every active object */
+#define CFW_SCENE_START_MAX_MS 1000u
 #define CFW_SCENE_DEFAULT_PERIOD 33u           /* ms between animation frames */
 #define CFW_SCENE_MIN_PERIOD     10u
 #define CFW_SCENE_MAX_PERIOD     250u

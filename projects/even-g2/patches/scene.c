@@ -1027,12 +1027,17 @@ static void cfw_object_snap_end(cfw_object *o) {
     o->duration = 0;
 }
 
+static uint32_t cfw_scene_elapsed(uint32_t now, uint32_t started) {
+    uint32_t elapsed = now - started;
+    return elapsed > 0x7fffffffu ? 0u : elapsed;
+}
+
 /* Revision 41: tween progress is elapsed time, like rotation, so a lens whose
  * tick was skipped (display task busy) catches up on its next render instead
  * of drifting a period behind the other lens. Returns 1 while still moving. */
 static int cfw_object_advance(cfw_object *o, uint32_t now) {
     if (o->frames == 0) return 0;
-    uint32_t elapsed = now - o->started;
+    uint32_t elapsed = cfw_scene_elapsed(now, o->started);
     if (elapsed >= o->duration) { cfw_object_snap_end(o); return 0; }
     uint32_t prog = cfw_ease_progress(elapsed * 32768u / o->duration, o->curve);
     for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++)
@@ -1044,7 +1049,7 @@ static int cfw_object_advance(cfw_object *o, uint32_t now) {
 
 static void cfw_rotation_advance(cfw_rotation *t, uint32_t now) {
     if (!t->duration) return;
-    uint32_t elapsed = now - t->started;
+    uint32_t elapsed = cfw_scene_elapsed(now, t->started);
     if (elapsed >= t->duration) { t->angle = t->to; t->duration = 0; return; }
     uint32_t progress = cfw_ease_progress(elapsed * 32768u / t->duration, t->curve);
     t->angle = cfw_lerp_q15(t->from, t->to, progress);
@@ -1140,6 +1145,12 @@ static int cfw_scene_any_animating(const cfw_cache *sc) {
     return 0;
 }
 
+static uint32_t cfw_scene_next_frame(const customCfwContext *ctx) {
+    uint32_t period = ctx->scene_period;
+    uint32_t wait = period - cfw_scene_elapsed(FW_MS_TICK, ctx->scene_phase) % period;
+    return wait < period / 4u ? wait + period : wait;
+}
+
 /* Make sure the frame timer exists and is armed. Receiving task only (creates
  * the osTimer lazily; it is deleted by mode 11 cleanup). scene_tick's address
  * goes through CFW_FN_ADDR: this clang's Thumb MOVW/MOVT assembler rejects
@@ -1159,7 +1170,7 @@ static __attribute__((always_inline)) inline void cfw_scene_arm(customCfwContext
         return;
     }
     sc->anim_active = 1;
-    FW_TIMER_START(ctx->scene_timer, ctx->scene_period);
+    FW_TIMER_START(ctx->scene_timer, cfw_scene_next_frame(ctx));
 }
 
 /* Queue the rendered shadow; `present` = 0 inside a mode-8 bundle, which
@@ -1984,6 +1995,8 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     if (flags & CFW_SHOW_FLAG_FREEZE)
         for (uint32_t i = 0; i < sc->active_count; i++) cfw_object_freeze(&sc->objects[sc->active[i]]);
     cfw_op_clock clock = { FW_MS_TICK, ctx->scene_period };   /* every op of a SHOW starts on the same tick */
+    if (ctx->op_start && clock.now - ctx->op_start <= CFW_SCENE_START_MAX_MS) clock.now = ctx->op_start;
+    ctx->scene_phase = clock.now;
     for (pos = ops; pos < srclen; pos += cfw_op_len(src + pos, srclen - pos)) cfw_op_apply(sc, src + pos, &clock);
     sc->bg = bg;
     sc->last_show_request = request;
@@ -2293,7 +2306,7 @@ void scene_tick(void *arg) {
     if (ctx->cache_lost) return;
     void *sem = FW_DISPLAY_SEM;
     if (sem == 0 || ctx->direct_pending || !FW_SEM_TAKE(sem, 0)) {
-        FW_TIMER_START(ctx->scene_timer, ctx->scene_period);
+        FW_TIMER_START(ctx->scene_timer, cfw_scene_next_frame(ctx));
         return;
     }
     cfw_cache *sc = cfw_cache_peek(ctx);
@@ -2308,7 +2321,7 @@ void scene_tick(void *arg) {
     rl.direct_submitted = 0;
     rl.sleep_blank = 0;
     cfw_scene_plan(ctx, sc, sc->fb, &rl);
-    if (moving) FW_TIMER_START(ctx->scene_timer, ctx->scene_period);
+    if (moving) FW_TIMER_START(ctx->scene_timer, cfw_scene_next_frame(ctx));
     else {
         sc->anim_active = 0;
         cfw_scene_settled(ctx, sc);

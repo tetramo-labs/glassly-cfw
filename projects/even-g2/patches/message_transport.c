@@ -12,10 +12,26 @@
  * SendDataToBoth also delivers a local echo; origin tags below suppress it. */
 #define CFW_BRIDGE_SEND ((int (*)(uint16_t, const uint8_t *, uint16_t, void *))0x0046a861u)     /* was 0x0046a58d */
 #define CFW_BLE_SEND ((int (*)(uint8_t, uint8_t, const uint8_t *, uint16_t))0x0047ee0bu)        /* was 0x0047d72d */
+#define CFW_TASK_DELAY ((int (*)(uint32_t))0x00442b2bu)
 #endif
 
 #define CFW_BRIDGE_REQUEST 1u
 #define CFW_BRIDGE_RETURN 2u
+#define CFW_BRIDGE_TIMED_REQUEST 5u
+#define CFW_BRIDGE_CLOCK_PROBE 6u
+#define CFW_BRIDGE_CLOCK_ANSWER 7u
+#define CFW_BRIDGE_ENVELOPE_MAX 265u
+
+#define CFW_CLOCK_REFRESH_MS 2000u
+#define CFW_CLOCK_PROBE_TIMEOUT_MS 1000u
+#define CFW_CLOCK_OFFSET_MAX_AGE_MS 30000u
+#define CFW_CLOCK_FILTER_MAX_AGE_MS 10000u
+#define CFW_CLOCK_RTT_MAX_MS 80u
+#define CFW_START_DELAY_MAX_MS 20u
+#define CFW_START_MARGIN_MS 2u
+#define CFW_START_WAIT_MAX_MS 40u
+#define CFW_START_LATE_MAX_MS 250u
+#define CFW_TIMING_COLD __attribute__((noinline, minsize))
 #define CFW_ACK_SIZE 9u
 #define CFW_ACK_MAX_SIZE (CFW_ACK_SIZE + CFW_ACK_HISTORY * CFW_ACK_ENTRY_SIZE)
 
@@ -76,9 +92,9 @@ static uint32_t cfw_message_validate(const uint8_t *packet, uint16_t length) {
 
 /* Private bridge envelope: kind, ingress-lens bit, body. No borrowed pointer
  * escapes this function. The stock queue wakes its worker on enqueue. */
-static int cfw_message_bridge_send(uint8_t kind, uint8_t origin,
+CFW_TIMING_COLD static int cfw_message_bridge_send(uint8_t kind, uint8_t origin,
                                    const uint8_t *body, uint16_t length) {
-    uint8_t envelope[265]; /* 8-byte TPL header + 255 bytes + bridge header. */
+    uint8_t envelope[CFW_BRIDGE_ENVELOPE_MAX];
     if (length > sizeof(envelope) - 2) return -1;
     envelope[0] = kind;
     envelope[1] = origin;
@@ -86,7 +102,77 @@ static int cfw_message_bridge_send(uint8_t kind, uint8_t origin,
     return CFW_BRIDGE_SEND(CFW_MESSAGE_SID, envelope, length + 2, 0);
 }
 
+static void cfw_clock_put(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+static uint32_t cfw_clock_get(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static cfw_lens_clock *cfw_clock(void) {
+    customCfwContext *ctx = getCustomCfwContext();
+    return ctx ? &ctx->lens_clock : 0;
+}
+
+CFW_TIMING_COLD static void cfw_clock_probe(cfw_lens_clock *clock, uint8_t here) {
+    uint32_t now = FW_MS_TICK;
+    if (clock->probing && now - clock->probe < CFW_CLOCK_PROBE_TIMEOUT_MS) return;
+    if (clock->known && now - clock->measured < CFW_CLOCK_REFRESH_MS) return;
+    uint8_t body[4];
+    cfw_clock_put(body, now);
+    clock->probe = now;
+    clock->probing = 1;
+    if (cfw_message_bridge_send(CFW_BRIDGE_CLOCK_PROBE, here, body, sizeof(body)) != 0) clock->probing = 0;
+}
+
+CFW_TIMING_COLD static uint32_t cfw_clock_received(const uint8_t *data, uint32_t length, uint8_t here, uint8_t origin) {
+    cfw_lens_clock *clock = cfw_clock();
+    uint32_t now = FW_MS_TICK;
+    if (!clock) return 6;
+    if (data[0] == CFW_BRIDGE_CLOCK_PROBE) {
+        if (length != 6) return 0xbu;
+        if (here == origin) return 0;
+        uint8_t body[8];
+        memcpy(body, data + 2, 4);
+        cfw_clock_put(body + 4, now);
+        return cfw_message_bridge_send(CFW_BRIDGE_CLOCK_ANSWER, origin, body, sizeof(body)) == 0 ? 0 : 6;
+    }
+    if (length != 10) return 0xbu;
+    if (here != origin) return 0;
+    uint32_t sent = cfw_clock_get(data + 2), rtt = now - sent;
+    if (!clock->probing || sent != clock->probe) return 0;
+    clock->probing = 0;
+    if (rtt > CFW_CLOCK_RTT_MAX_MS) return 0;
+    if (clock->known && now - clock->measured < CFW_CLOCK_FILTER_MAX_AGE_MS && rtt > 2u * clock->delay + 4u) return 0;
+    clock->offset = cfw_clock_get(data + 6) - (sent + rtt / 2u);
+    clock->delay = (uint8_t)((rtt + 1u) / 2u);
+    clock->measured = now;
+    clock->known = 1;
+    return 0;
+}
+
+CFW_TIMING_COLD static uint32_t cfw_message_wait(uint32_t start) {
+    if (!start) return 0;
+    uint32_t now = FW_MS_TICK, early = start - now, late = now - start;
+    if (early - 1u < CFW_START_WAIT_MAX_MS) CFW_TASK_DELAY(early);
+    else if (late > CFW_START_LATE_MAX_MS) return 0;
+    return start;
+}
+
+CFW_TIMING_COLD static int cfw_message_is_visible(const uint8_t *data, uint32_t size) {
+    uint8_t mode = size ? data[0] & 0x7fu : 0u;
+    return mode == 3 || mode == 6 || mode == 8 || mode == 9 || mode == 19 || mode == 20 || mode == 38 || mode == 39;
+}
+
+static void cfw_message_drop_held(cfw_message_stream *stream) {
+    if (stream->held) CFW_MESSAGE_FREE(stream->held);
+    stream->held = 0;
+    stream->held_flags = 0;
+}
+
 static void cfw_message_discard(cfw_message_stream *stream) {
+    cfw_message_drop_held(stream);
     if (stream->buffer) CFW_MESSAGE_FREE(stream->buffer);
     stream->buffer = 0;
     stream->size = stream->used = 0;
@@ -174,8 +260,8 @@ static void cfw_message_consumed(cfw_message_stream *stream) {
  * address consumes it without inflating, running or answering it; its
  * inflate context is untouched (the phone brackets exclusive records with
  * RESET_CONTEXT). The ordinal still counts every record of the stream. */
-static uint32_t cfw_message_complete(cfw_message_stream *stream, uint8_t here,
-                                     uint8_t origin) {
+__attribute__((noinline)) static uint32_t cfw_message_run(cfw_message_stream *stream, uint8_t here,
+                                uint8_t origin, uint32_t start) {
     uint8_t empty = 0;
     const uint8_t *data = stream->buffer ? stream->buffer : &empty;
     uint8_t *decoded = 0;
@@ -210,7 +296,9 @@ static uint32_t cfw_message_complete(cfw_message_stream *stream, uint8_t here,
         uint8_t reply_len = 0;
         uint8_t reply_cap = stream->reply_capacity > CFW_REPLY_HDR_SIZE ?
             (uint8_t)(stream->reply_capacity - CFW_REPLY_HDR_SIZE) : 0;
-        if (cfw_message_received(data, (uint16_t)size, crc, reply_cap,
+        if (stream->options != CFW_MESSAGE_BOTH || !cfw_message_is_visible(data, size)) start = 0;
+        start = cfw_message_wait(start);
+        if (cfw_message_received(data, (uint16_t)size, crc, start, reply_cap,
                                  stream->reply + CFW_REPLY_HDR_SIZE, &reply_len) != 0) { valid = 0; reason = CFW_NACK_HANDLER; }
         else if (reply_len) cfw_message_send_reply(stream, here, origin, reply_len);
     }
@@ -226,15 +314,56 @@ static uint32_t cfw_message_complete(cfw_message_stream *stream, uint8_t here,
     return result == 0 ? 0 : 6;
 }
 
+CFW_TIMING_COLD static uint32_t cfw_message_run_held(cfw_message_stream *stream, uint8_t here,
+                                     uint8_t origin, uint32_t start) {
+    if (!stream->held_flags) return 0;
+    uint8_t *buffer = stream->buffer, flags = stream->flags, length_bytes = stream->length_bytes;
+    uint16_t size = stream->size, used = stream->used, id = stream->message_id, checksum = stream->checksum;
+    stream->buffer = stream->held;
+    stream->size = stream->used = stream->held_size;
+    stream->message_id = stream->held_id;
+    stream->checksum = stream->held_checksum;
+    stream->flags = stream->held_flags;
+    stream->held = 0;
+    stream->held_flags = 0;
+    uint32_t result = cfw_message_run(stream, here, origin, start);
+    stream->buffer = buffer;
+    stream->flags = flags;
+    stream->length_bytes = length_bytes;
+    stream->size = size;
+    stream->used = used;
+    stream->message_id = id;
+    stream->checksum = checksum;
+    return result;
+}
+
+static uint32_t cfw_message_complete(cfw_message_stream *stream, uint8_t here,
+                                     uint8_t origin, uint32_t start, int last) {
+    uint8_t lenses = stream->flags & CFW_MESSAGE_BOTH;
+    uint32_t held = (lenses & here) || !lenses ? cfw_message_run_held(stream, here, origin, start) : 0;
+    if (!last && lenses == here && stream->options == CFW_MESSAGE_BOTH) {
+        stream->held = stream->buffer;
+        stream->held_size = stream->size;
+        stream->held_id = stream->message_id;
+        stream->held_checksum = stream->checksum;
+        stream->held_flags = stream->flags;
+        stream->buffer = 0;
+        cfw_message_consumed(stream);
+        return held;
+    }
+    uint32_t result = cfw_message_run(stream, here, origin, start);
+    return result ? result : held;
+}
+
 /* The clear five-byte header may span packets. Allocate only after it arrives.
  * No packet boundary has any meaning to the record parser. */
 static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
-                                    uint8_t here, uint8_t origin) {
+                                    uint8_t here, uint8_t origin, uint32_t start) {
     cfw_message_stream *stream = CFW_STREAM_STATE(origin);
     if (!stream) return 6;
     uint8_t options = packet[8] & CFW_MESSAGE_BOTH;
     if (packet[8] & CFW_MESSAGE_RESET) {
-        if (stream->length_bytes) cfw_message_abort(stream, here, origin);
+        if (stream->length_bytes || stream->held_flags) cfw_message_abort(stream, here, origin);
         cfw_message_discard(stream);
         stream->active = 1;
         stream->next_sequence = stream->stream_id = packet[2];
@@ -285,7 +414,7 @@ static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
         stream->used += count;
         cursor += count;
         if (stream->used == stream->size) {
-            uint32_t result = cfw_message_complete(stream, here, origin);
+            uint32_t result = cfw_message_complete(stream, here, origin, start, packet[8] & CFW_MESSAGE_END);
             if (result) status = result;
         }
     }
@@ -293,10 +422,33 @@ static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
         if (stream->length_bytes) {
             cfw_message_abort(stream, here, origin);
             status = 0xbu; /* Truncated header or payload. */
+        } else {
+            uint32_t result = cfw_message_run_held(stream, here, origin, start);
+            if (result) status = result;
         }
         cfw_message_discard(stream);
     }
     return status;
+}
+
+CFW_TIMING_COLD static int cfw_message_forward(const uint8_t *packet, uint16_t length, uint8_t here, uint32_t *start) {
+    cfw_lens_clock *clock = cfw_clock();
+    if (clock && (packet[8] & CFW_MESSAGE_BOTH) == CFW_MESSAGE_BOTH) {
+        if (packet[8] & CFW_MESSAGE_RESET) cfw_clock_probe(clock, here);
+        if (clock->known) {
+            uint32_t now = FW_MS_TICK, delay = clock->delay;
+            uint32_t at = now + CFW_START_MARGIN_MS + (delay < CFW_START_DELAY_MAX_MS ? delay : CFW_START_DELAY_MAX_MS);
+            uint32_t peer = at + clock->offset;
+            *start = at ? at : 1u;
+            if (now - clock->measured < CFW_CLOCK_OFFSET_MAX_AGE_MS && length + 6u <= CFW_BRIDGE_ENVELOPE_MAX) {
+                uint8_t body[CFW_BRIDGE_ENVELOPE_MAX - 2u];
+                cfw_clock_put(body, peer ? peer : 1u);
+                memcpy(body + 4, packet, length);
+                return cfw_message_bridge_send(CFW_BRIDGE_TIMED_REQUEST, here, body, length + 4u);
+            }
+        }
+    }
+    return cfw_message_bridge_send(CFW_BRIDGE_REQUEST, here, packet, length);
 }
 
 uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length) {
@@ -311,11 +463,12 @@ uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length
     }
     uint8_t here = cfw_message_lens();
     if (!here) return 6;
+    uint32_t start = 0;
     if (packet[8] & (here ^ CFW_MESSAGE_BOTH))
-        if (cfw_message_bridge_send(CFW_BRIDGE_REQUEST, here, packet, length) != 0) status = 6;
+        if (cfw_message_forward(packet, length, here, &start) != 0) status = 6;
     /* A failed peer enqueue does not prevent the selected local lens processing. */
     if (packet[8] & here) {
-        uint32_t local_status = cfw_message_process(packet, length, here, here);
+        uint32_t local_status = cfw_message_process(packet, length, here, here, start);
         if (local_status) status = local_status;
     }
     return status;
@@ -332,15 +485,24 @@ uint32_t cfw_message_bridge_received(uint32_t app_id, const uint8_t *data,
     if (!data || length < 2) return 0xbu;
     uint8_t here = cfw_message_lens(), origin = data[1];
     if (!here || (origin != CFW_MESSAGE_LEFT && origin != CFW_MESSAGE_RIGHT)) return 0xau;
-    if (data[0] == CFW_BRIDGE_REQUEST) {
+    if (data[0] == CFW_BRIDGE_CLOCK_PROBE || data[0] == CFW_BRIDGE_CLOCK_ANSWER)
+        return cfw_clock_received(data, length, here, origin);
+    if (data[0] == CFW_BRIDGE_REQUEST || data[0] == CFW_BRIDGE_TIMED_REQUEST) {
         if (here == origin) return 0;
-        if (length > 265) return 0xbu;
+        if (length > CFW_BRIDGE_ENVELOPE_MAX) return 0xbu;
+        uint32_t start = 0;
+        if (data[0] == CFW_BRIDGE_TIMED_REQUEST) {
+            if (length < 6) return 0xbu;
+            start = cfw_clock_get(data + 2);
+            data += 4;
+            length -= 4;
+        }
         uint32_t status = cfw_message_validate(data + 2, (uint16_t)(length - 2));
         if (status) {
             cfw_message_abort(CFW_STREAM_STATE(origin), here, origin);
             return status;
         }
-        return (data[10] & here) ? cfw_message_process(data + 2, length - 2, here, origin) : 0;
+        return (data[10] & here) ? cfw_message_process(data + 2, length - 2, here, origin, start) : 0;
     }
     if (data[0] == CFW_BRIDGE_RETURN) {
         if (here != origin) return 0;

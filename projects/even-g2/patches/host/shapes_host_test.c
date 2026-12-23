@@ -38,6 +38,7 @@ static uint32_t g_now;
 
 static customCfwContext g_ctx;
 static int g_lease = 1, g_lease_lapse, g_release_after_check;
+static uint32_t g_timer_ms;
 static int g_timer_started, g_timer_stopped, g_gate_waits, g_gate_signals, g_presented;
 static int g_fail_frame_alloc, g_presented_shadow;
 static uint8_t g_container_shadow[640 * 480 / 2];
@@ -91,7 +92,7 @@ static uint8_t *cfw_shadow_buffer(void) { return g_shadow_missing ? 0 : g_contai
 static void present_shadow(uint32_t w, uint32_t h, cfw_rectlist *rl) {
     (void)w; (void)h; g_presented_shadow++; if (rl) rl->direct_submitted = 1;
 }
-static int  stub_timer_start(uint32_t h, uint32_t ms) { (void)h; (void)ms; g_timer_started++; return 0; }
+static int  stub_timer_start(uint32_t h, uint32_t ms) { (void)h; g_timer_ms = ms; g_timer_started++; return 0; }
 static int  stub_timer_stop(uint32_t h) { (void)h; g_timer_stopped++; return 0; }
 static int g_fail_timer;
 static uint32_t stub_timer_new(void *cb, uint32_t t, void *a, void *attr) { (void)cb; (void)t; (void)a; (void)attr; return g_fail_timer?0:0x1234; }
@@ -1133,6 +1134,30 @@ static void test_clock_tweens(void) {
     }
     CHECK(seen[0][3] > 100 && seen[0][3] < 400 && seen[0][3] > seen[0][0]);
     CHECK(seen[0][9] == 400 && seen[1][9] == 400 && seen[0][8] < 400 && seen[1][8] < 400);   /* both end at 330 ms */
+
+    int16_t apart[2][3];
+    for (int late = 0; late < 2; late++) {
+        uint32_t id = 1, ver = 1;
+        m_show((uint16_t)(40 + late), 0x01, 0); m_refs(&id, &ver, 1);
+        { int16_t v[] = { 100 }; m_tween(1, 0x1, 0, LINEAR, v); }
+        m_glide(1, 300, 0, 10, EASE);
+        uint32_t start = g_now;
+        g_ctx.op_start = start;
+        g_now += late ? 14u : 0u;
+        CHECK(send(38) == 0 && obj(1)->p[0] == 100 && g_timer_ms == (late ? 19u : 33u));
+        g_ctx.op_start = 0;
+        for (int f = 0; f < 3; f++) {
+            g_now += g_timer_ms;
+            CHECK(g_now == start + 33u * (uint32_t)(f + 1));
+            scene_tick(&g_ctx);
+            if (sc->fb) cfw_scene_render_if_due(&g_ctx, sc->fb);
+            g_ctx.direct_pending = 0;
+            apart[late][f] = obj(1)->p[0];
+        }
+        g_now = start + 330; scene_tick(&g_ctx); g_ctx.direct_pending = 0;
+        CHECK(!sc->anim_active);
+    }
+    for (int f = 0; f < 3; f++) CHECK(apart[0][f] == apart[1][f] && apart[0][f] > 100);
 
     /* FREEZE between ticks stops at the value the clock has reached, not the last render */
     { uint32_t id = 1, ver = 1; m_show(22, 0x01, 0); m_refs(&id, &ver, 1);

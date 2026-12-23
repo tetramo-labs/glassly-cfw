@@ -377,6 +377,9 @@ typedef struct {
     volatile uint8_t wake_input_closed;
     volatile uint8_t mic_open_flags;         /* field 107 byte 23, bits 2–3 */
     cfw_power power;
+    cfw_lens_clock lens_clock;
+    uint32_t op_start;
+    uint32_t scene_phase;
 } customCfwContext;
 
 

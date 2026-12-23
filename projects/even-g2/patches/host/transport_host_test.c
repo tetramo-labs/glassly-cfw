@@ -16,18 +16,27 @@
 #include <zlib.h>
 #include "cfw_context.h"
 
+static uint32_t g_tick[2] = {5000, 905000};
+static uint32_t g_slept[2];
+#undef FW_MS_TICK
+#define FW_MS_TICK (g_tick[g_here - 1])
+static void pass(uint32_t ms) { g_tick[0] += ms; g_tick[1] += ms; }
+
 /* ---- two lenses ------------------------------------------------------------ */
 static customCfwContext g_ctx[2];               /* index = lens bit - 1 */
 static uint8_t g_here = CFW_MESSAGE_LEFT;       /* the lens whose code is running */
 static customCfwContext *peekCustomCfwContext(void) { return &g_ctx[g_here - 1]; }
 static customCfwContext *getCustomCfwContext(void) { return &g_ctx[g_here - 1]; }
+static int stub_delay(uint32_t ms);
+#define CFW_TASK_DELAY stub_delay
 static uint32_t stub_lens_side(void) { return g_here == CFW_MESSAGE_RIGHT ? 1 : 2; }
 
 static uint32_t stub_stock_receive(uint8_t pipe, const uint8_t *p, uint16_t n) { (void)pipe; (void)p; (void)n; return 77; }
 static uint32_t stub_stock_bridge(uint32_t id, const uint8_t *p, uint32_t n, uint16_t e) { (void)id; (void)p; (void)n; (void)e; return 78; }
 
 /* Bridge envelopes queued toward the other lens, delivered by the test. */
-typedef struct { uint8_t body[300]; uint16_t len; uint8_t from; } envelope;
+typedef struct { uint8_t body[300]; uint16_t len; uint8_t from; uint32_t due; } envelope;
+static uint32_t g_bridge_ms;
 static envelope g_bridge[32];
 static unsigned g_bridge_n;
 static int stub_bridge_send(uint16_t sid, const uint8_t *body, uint16_t len, void *attr) {
@@ -36,6 +45,7 @@ static int stub_bridge_send(uint16_t sid, const uint8_t *body, uint16_t len, voi
     memcpy(g_bridge[g_bridge_n].body, body, len);
     g_bridge[g_bridge_n].len = len;
     g_bridge[g_bridge_n].from = g_here;
+    g_bridge[g_bridge_n].due = g_tick[0] + g_bridge_ms;
     g_bridge_n++;
     return 0;
 }
@@ -70,11 +80,11 @@ static void stub_free(void *p) { if (p) g_live--; free(p); }
 #define CFW_ZEND(s) inflateEnd((z_stream *)(s))
 
 /* What each lens's handler saw, in order. */
-typedef struct { uint8_t body[64]; uint16_t len; } handled;
+typedef struct { uint8_t body[64]; uint16_t len; uint32_t start, at; } handled;
 static handled g_handled[2][16];
 static unsigned g_handled_n[2];
 static int g_handler_result;
-int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum,
+int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum, uint32_t start,
                          uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len) {
     (void)checksum; (void)reply_cap; (void)reply;
     *reply_len = 0;
@@ -82,6 +92,8 @@ int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum,
     assert(g_handled_n[lens] < 16 && size <= 64);
     memcpy(g_handled[lens][g_handled_n[lens]].body, data, size);
     g_handled[lens][g_handled_n[lens]].len = size;
+    g_handled[lens][g_handled_n[lens]].start = start;
+    g_handled[lens][g_handled_n[lens]].at = FW_MS_TICK;
     g_handled_n[lens]++;
     return g_handler_result;
 }
@@ -129,18 +141,30 @@ static void record(uint8_t lenses, int compressed, int reset_context, const uint
 }
 /* The stream as SID-0xf0 packets of `chunk` stream bytes, delivered to the
  * left lens, with every bridge envelope relayed until both lenses are idle. */
+static void deliver_one(void) {
+    envelope e = g_bridge[0];
+    for (unsigned i = 1; i < g_bridge_n; i++) g_bridge[i - 1] = g_bridge[i];
+    g_bridge_n--;
+    if ((int32_t)(e.due - g_tick[0]) > 0) pass(e.due - g_tick[0]);
+    g_here = e.from ^ CFW_MESSAGE_BOTH;
+    uint32_t status = cfw_message_bridge_received(CFW_MESSAGE_SID, e.body, e.len, 0);
+    assert(status == 0);
+    g_here = CFW_MESSAGE_LEFT;
+}
 static void deliver_bridge(void) {
-    while (g_bridge_n) {
-        envelope e = g_bridge[0];
-        for (unsigned i = 1; i < g_bridge_n; i++) g_bridge[i - 1] = g_bridge[i];
-        g_bridge_n--;
-        g_here = e.from ^ CFW_MESSAGE_BOTH;
-        uint32_t status = cfw_message_bridge_received(CFW_MESSAGE_SID, e.body, e.len, 0);
-        assert(status == 0);
-        g_here = CFW_MESSAGE_LEFT;
-    }
+    while (g_bridge_n) deliver_one();
+}
+static int stub_delay(uint32_t ms) {
+    uint8_t here = g_here;
+    uint32_t wake = g_tick[0] + ms;
+    g_slept[here - 1] += ms;
+    while (here == CFW_MESSAGE_LEFT && g_bridge_n && (int32_t)(wake - g_bridge[0].due) >= 0) deliver_one();
+    g_here = here;
+    if ((int32_t)(wake - g_tick[0]) > 0) pass(wake - g_tick[0]);
+    return 0;
 }
 static uint32_t g_last_status;
+static uint32_t g_packet_ms;
 static void send_stream(uint8_t options, uint8_t stream_id, unsigned chunk) {
     unsigned offset = 0;
     uint8_t seq = stream_id;
@@ -164,6 +188,7 @@ static void send_stream(uint8_t options, uint8_t stream_id, unsigned chunk) {
         if (status) g_last_status = status;
         deliver_bridge();
         offset = end;
+        if (offset < g_stream_len) pass(g_packet_ms);
     } while (offset < g_stream_len);
     g_stream_len = 0;
 }
@@ -338,6 +363,110 @@ static void handler_failure(void) {
     assert(g_ctx[0].nack_reason == CFW_NACK_HANDLER && g_ctx[1].nack_reason == CFW_NACK_HANDLER);
 }
 
+#define PEER_AHEAD 900000u
+static void send_pair(uint8_t stream_id, unsigned chunk) {
+    record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
+    record(CFW_MESSAGE_RIGHT, 0, 1, RIGHT_MSG, sizeof RIGHT_MSG);
+    send_stream(CFW_MESSAGE_BOTH, stream_id, chunk);
+}
+static const handled *last(uint8_t lens) { return &g_handled[lens - 1][g_handled_n[lens - 1] - 1]; }
+static uint32_t acted_apart(void) { return last(CFW_MESSAGE_RIGHT)->at - PEER_AHEAD - last(CFW_MESSAGE_LEFT)->at; }
+
+static void lenses_start_together(void) {
+    reset();
+    g_bridge_ms = 8;
+    send_pair(0x01, 64);
+    assert(g_ctx[0].lens_clock.known && g_ctx[0].lens_clock.delay == 8 && g_ctx[0].lens_clock.offset == PEER_AHEAD);
+    assert(!g_ctx[1].lens_clock.known);
+    assert(last(CFW_MESSAGE_LEFT)->start == 0 && acted_apart() == 8);
+
+    g_slept[0] = g_slept[1] = 0;
+    send_pair(0x02, 64);
+    assert(acted_apart() == 0 && g_slept[0] == 10 && g_slept[1] == 2);
+    assert(last(CFW_MESSAGE_LEFT)->start == last(CFW_MESSAGE_LEFT)->at);
+    assert(last(CFW_MESSAGE_RIGHT)->start == last(CFW_MESSAGE_LEFT)->start + PEER_AHEAD);
+
+    g_packet_ms = 58;
+    send_pair(0x03, 8);
+    assert(acted_apart() == 0);
+    g_packet_ms = 0;
+
+    g_bridge_ms = 30;
+    g_slept[1] = 0;
+    send_pair(0x05, 64);
+    assert(acted_apart() == 20 && g_slept[1] == 0);
+    assert(last(CFW_MESSAGE_RIGHT)->start == last(CFW_MESSAGE_LEFT)->start + PEER_AHEAD);
+    g_bridge_ms = 0;
+    assert(g_ctx[0].nack_count == 0 && g_ctx[1].nack_count == 0 && clean());
+}
+
+static void slow_packets_do_not_split_a_pair(void) {
+    reset();
+    g_packet_ms = 58;
+    send_pair(0x10, 11);
+    g_packet_ms = 0;
+    assert(g_handled_n[0] == 1 && g_handled_n[1] == 1 && acted_apart() == 0 && clean());
+    assert(ack(CFW_MESSAGE_ACK, 0x10, 0, CFW_MESSAGE_LEFT) >= 0 && ack(CFW_MESSAGE_ACK, 0x10, 1, CFW_MESSAGE_RIGHT) >= 0);
+}
+
+static void old_clocks_are_measured_again(void) {
+    reset();
+    g_bridge_ms = 8;
+    send_pair(0x01, 64);
+    pass(30001);
+    g_tick[1] += 40;
+    g_slept[0] = 0;
+    send_pair(0x02, 64);
+    assert(last(CFW_MESSAGE_RIGHT)->start == 0 && g_slept[0] == 10 && acted_apart() == 38);
+    assert(g_ctx[0].lens_clock.offset == PEER_AHEAD + 40);
+    send_pair(0x03, 64);
+    assert(last(CFW_MESSAGE_RIGHT)->start == last(CFW_MESSAGE_LEFT)->start + PEER_AHEAD + 40);
+
+    pass(2001);
+    g_bridge_ms = 25;
+    send_pair(0x04, 64);
+    assert(g_ctx[0].lens_clock.delay == 8 && g_ctx[0].lens_clock.offset == PEER_AHEAD + 40);
+    pass(10001);
+    send_pair(0x05, 64);
+    assert(g_ctx[0].lens_clock.delay == 25);
+    g_tick[1] -= 40;
+    g_bridge_ms = 0;
+}
+
+static void only_visible_messages_wait(void) {
+    static const uint8_t UPLOAD[] = {36, 1, 2, 3};
+    reset();
+    g_bridge_ms = 8;
+    send_pair(0x01, 64);
+    g_slept[0] = g_slept[1] = 0;
+    record(CFW_MESSAGE_BOTH, 0, 1, UPLOAD, sizeof UPLOAD);
+    send_stream(CFW_MESSAGE_BOTH, 0x02, 64);
+    assert(g_slept[0] == 0 && g_slept[1] == 0 && last(CFW_MESSAGE_LEFT)->start == 0);
+    record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
+    send_stream(CFW_MESSAGE_LEFT, 0x03, 64);
+    assert(g_slept[0] == 0 && last(CFW_MESSAGE_LEFT)->start == 0);
+    g_bridge_ms = 0;
+}
+
+static void an_unfinished_stream_drops_its_parked_half(void) {
+    reset();
+    record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
+    uint8_t packet[64] = {0xaa, 0x21, 0x20, 0, 1, 1, CFW_MESSAGE_SID, 0, CFW_MESSAGE_BOTH | CFW_MESSAGE_RESET};
+    uint16_t body = (uint16_t)(1 + g_stream_len);
+    packet[3] = (uint8_t)(body + 2);
+    memcpy(packet + 9, g_stream, g_stream_len);
+    uint16_t crc = cfw_message_crc(packet + 8, body);
+    packet[8 + body] = (uint8_t)crc;
+    packet[9 + body] = (uint8_t)(crc >> 8);
+    g_stream_len = 0;
+    assert(cfw_receive_packet(0, packet, (uint16_t)(body + 10)) == 0);
+    deliver_bridge();
+    assert(g_handled_n[0] == 0 && g_ble_n == 0 && g_live == 1);
+    send_pair(0x30, 64);
+    assert(ack(CFW_MESSAGE_NACK, 0x20, 1, CFW_MESSAGE_LEFT) >= 0);
+    assert(g_handled_n[0] == 1 && g_handled_n[1] == 1 && ack(CFW_MESSAGE_ACK, 0x30, 0, CFW_MESSAGE_LEFT) >= 0 && clean());
+}
+
 /* The table CRC against the bitwise CRC-16/CCITT-FALSE it replaced. Two bytes
  * from the initial value reach every 16-bit state, and a third byte steps each
  * of them by every byte value, so all inputs of any length agree by induction. */
@@ -376,8 +505,13 @@ int main(void) {
     outside_records();
     skipped_reset_is_not_borrowed();
     handler_failure();
+    lenses_start_together();
+    slow_packets_do_not_split_a_pair();
+    old_clocks_are_measured_again();
+    only_visible_messages_wait();
+    an_unfinished_stream_drops_its_parked_half();
     reset();
     assert(g_live == 0);
-    puts("PASS: table CRC equals the bitwise CRC; subset-lens records ACK once per lens at their ordinals; outside-lens records NACK");
+    puts("PASS: table CRC equals the bitwise CRC; subset-lens records ACK once per lens at their ordinals; outside-lens records NACK; both lenses start on one tick");
     return 0;
 }

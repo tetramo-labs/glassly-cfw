@@ -117,6 +117,7 @@
    "0x20000358": 1
   },
   "message_transport.c": {
+   "0x00442b2b": 1,
    "0x00465d4d": 1,
    "0x00465f11": 1,
    "0x0046a861": 1,
@@ -4015,6 +4016,11 @@
    "label": "stock dependency 00442388 -> 00442388 (fork)"
   },
   {
+   "address": "0x00442b2a",
+   "bytes": "38b50400fff748fe002802d07ff0050505e00025002c02d0200009f020fa280032bd",
+   "label": "osDelay (message_transport.c lens start)"
+  },
+  {
    "address": "0x00442b64",
    "bytes": "2de9fe4305000f0091461c000026fff726fe002865d12800002862d000205ff00008002c07d0a168002904d0e168342901d3a0682c30002806d1082014f0fcfb002801d05ff0010800284ad00560c0f80490ffb2002f01d1002200e001225ff0ff310027002c13d02368002b00d02768a368002b04d0e3682c2b01d3012108e0a368002b05d1e368002b02d1002100e0002158ea0000050001290bd1a0680190dff8a00900902b000121380014f037fd06000ae0002908d1dff8880900902b000121380014f010fd0600002e09d1002d07d0b8f1010f04d16d086d00280014f02bfc3000bde8fe83",
    "label": "stock dependency 00442b64 -> 00442b64"
@@ -5516,5 +5522,9 @@
   "evidence": "README.md (revision 63)",
   "scope": "No patch site. Calls the stock display manager's forced deinit and init, the pair the wear handler uses, only after a field-136 SET; the display copy hook paints nothing on a dark lens; a 90 s lease and a lapse turn the panel back on; no boot or capacity changes",
   "date": "2026-12-14"
+ },
+ "lens_timing_review": {
+  "purpose": "osDelay(ticks) for the shared lens start: refuses interrupt context, then vTaskDelay (0x44bf88); FW_MS_TICK is xTickCount, read by xTaskGetTickCount (0x44c33a)",
+  "date": "2026-12-22"
  }
 }

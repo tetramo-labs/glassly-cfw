@@ -9,16 +9,16 @@
 #include "stabilize.h"
 #include "lens_panel.h"
 
-static int image_worker(const uint8_t *src, uint32_t srclen, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len);
+static int image_worker(const uint8_t *src, uint32_t srclen, uint32_t start, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len);
 
 /* The stream parser owns data until this synchronous handler returns. */
-int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum,
+int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum, uint32_t start,
                          uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len) {
     *reply_len = 0;
     customCfwContext *ctx = getCustomCfwContext();
     if (!ctx) return -1;
     ctx->message_probe.snapshot = (uint32_t)size | ((uint32_t)checksum << 16);
-    int r = image_worker(data, size, reply_cap, reply, reply_len);
+    int r = image_worker(data, size, start, reply_cap, reply, reply_len);
     if (r != 0) {
         ctx->worker_fail_count++;
         ctx->worker_fail_mode = size ? data[0] : 0;
@@ -345,7 +345,7 @@ static int is_shadow_message(const uint8_t *src, uint32_t srclen) {
 #define CFW_IMAGE_MUTEX_GIVE ((int (*)(uint32_t))0x00442ff7u)
 #define CFW_IMAGE_MUTEX_DELETE ((int (*)(uint32_t))0x00443049u)
 static int image_worker_locked(const uint8_t *src, uint32_t size, int *presented);
-static int image_worker(const uint8_t *src, uint32_t size, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len) {
+static int image_worker(const uint8_t *src, uint32_t size, uint32_t start, uint8_t reply_cap, uint8_t *reply, uint8_t *reply_len) {
     customCfwContext *ctx = getCustomCfwContext();
     if (!ctx) return -1;
     uint32_t mutex = __atomic_load_n(&ctx->image_mutex, __ATOMIC_ACQUIRE);
@@ -364,6 +364,7 @@ static int image_worker(const uint8_t *src, uint32_t size, uint8_t reply_cap, ui
      * under this mutex; the caller gets its own copy before it is released. */
     ctx->cache_reply_len = 0;
     ctx->cache_reply_cap = reply_cap;
+    ctx->op_start = start;
     /* Revision 36. Shadow messages run right here on the receiving task, as
      * upstream does (ble_msgrx and the bridge's manager task both have 16 KiB
      * stacks). Revision 35 handed them to the stock display task instead, whose

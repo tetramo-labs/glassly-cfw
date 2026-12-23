@@ -208,7 +208,8 @@ stabilizer holds the IMU leaves it open, and the stabilizer closes it later.
  * What a FIFO batch of 1 costs in power. Flag bit 1 keeps the stock batch.
  * The pixels-per-degree figure behind the app's strength setting.
  * How late the left lens is. It follows the right over the bridge, and the
-   bridge's latency has never been measured.
+   bridge's latency has never been read off a pair of glasses. From revision
+   71 the lenses measure it to start frames together, but do not report it.
  * How long a shifted full-content copy and refresh take on the display task.
  * A re-applied work mode resets the IMU's fusion, so a compass heading in use
    restarts when stabilization starts or stops.

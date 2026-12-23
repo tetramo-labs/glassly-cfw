@@ -576,7 +576,7 @@ async def run_cfw_command(client, args, checkpoint):
             elif args.action == 'control':
                 flags = ((0x01 if args.notify else 0) | (0x02 if args.swallow else 0)
                          | (0x04 if args.notify_events else 0) | (0x08 if args.swallow_events else 0)
-                         | (0x10 if args.no_auto_panel else 0))
+                         | (0x10 if args.no_auto_panel else 0) | (0x80 if args.no_wear else 0))
                 payload = bytes([flags])
                 if args.wear_on is not None or args.wear_off is not None:
                     if args.wear_on is None or args.wear_off is None or not 0 <= args.wear_off < args.wear_on <= 255:
@@ -982,6 +982,7 @@ def arguments(argv=None):
             child.add_argument('--notify-events', action='store_true', help='control: send INPUT_EVENT for each stock event (head, wear, case)')
             child.add_argument('--swallow-events', action='store_true', help='keep stock events from the phone path while set')
             child.add_argument('--no-auto-panel', action='store_true', help='leave panel power to the host instead of following wear events')
+            child.add_argument('--no-wear', action='store_true', help='control: turn wear detection off (G1CFW/60)')
             child.add_argument('--keep', action='store_true', help='watch: leave notify/swallow set after returning')
             child.add_argument('--wear-on', type=int, help='control: wear word at or above this means worn (default 56)')
             child.add_argument('--wear-off', type=int, help='control: wear word at or below this means not worn (default 53)')

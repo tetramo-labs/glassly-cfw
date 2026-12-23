@@ -1,5 +1,5 @@
 /*
- * G1CFW/59: injected handler for the private 0xF0 command on Even G1 1.6.3.
+ * G1CFW/60: injected handler for the private 0xF0 command on Even G1 1.6.3.
  *
  * Compiled by tools/build_blob.py into a position-independent blob that is
  * appended to the stock application image. The stock BLE receive entry calls
@@ -15,7 +15,7 @@
 /* Command, panel and input handlers are built for size; the per-frame
  * paths (composition, rasterizers, text, push, tweens) stay at -Os. */
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 59u
+#define CFW_PROTOCOL 60u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -2803,8 +2803,9 @@ typedef struct {
 #define CFW_INPUT_NO_AUTO_PANEL 0x10u   /* set: leave panel power to the host */
 #define CFW_INPUT_BLANK_OFF     0x20u
 #define CFW_INPUT_WAKE_ONCE     0x40u   /* no repeat pushes 600 ms and 1.2 s after power-up */
+#define CFW_INPUT_NO_WEAR       0x80u   /* stock wear detection off: always worn outside the case */
 #define CFW_INPUT_FLAGS (CFW_INPUT_NOTIFY | CFW_INPUT_SWALLOW | CFW_INPUT_NOTIFY_EVENT | CFW_INPUT_SWALLOW_EVENT | \
-                         CFW_INPUT_NO_AUTO_PANEL | CFW_INPUT_BLANK_OFF | CFW_INPUT_WAKE_ONCE)
+                         CFW_INPUT_NO_AUTO_PANEL | CFW_INPUT_BLANK_OFF | CFW_INPUT_WAKE_ONCE | CFW_INPUT_NO_WEAR)
 enum { CFW_EVENT_TOUCH = 0, CFW_EVENT_STOCK = 1 };
 enum { CFW_STOCK_WORN = 6, CFW_STOCK_TAKEN_OFF = 7, CFW_STOCK_IN_CASE_OPEN = 8, CFW_STOCK_IN_CASE_CLOSED = 0x0b };
 
@@ -3167,7 +3168,7 @@ CFW_COLD int cfw_work_mode_tick(void)
         /* With the wear-detection setting off the IPC handler reports
          * "worn" regardless of the radio link (fw_abi.h): the panel can
          * only follow the wearer while it is on. */
-        state[FW_STATE_WEAR_DETECT] = 1;
+        state[FW_STATE_WEAR_DETECT] = !(in->flags & CFW_INPUT_NO_WEAR);
     }
     cfw_panel_for_mode(in, state[FW_STATE_WORK_MODE], 1);
     if (in->push_ticks) {

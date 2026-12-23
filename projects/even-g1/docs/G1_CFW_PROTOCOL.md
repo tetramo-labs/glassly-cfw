@@ -548,14 +548,15 @@ the glasses sense:
   panel power to the host, bit 5 (G1CFW/56) switch a worn panel off once the
   canvas has been blank (no shown object, no direct draw) for 8 checker
   passes (1.6 s), bit 6 (G1CFW/56) skip the repeat pushes 600 ms and 1.2 s
-  after a power-up. All off at boot, so the panel follows wear and a bare
+  after a power-up, bit 7 (G1CFW/60) turn the stock wear detection off, so
+  the glasses count as worn everywhere outside the case. All off at boot, so the panel follows wear and a bare
   host sees no unsolicited traffic except, from G1CFW/57, an INPUT_EVENT for
   each temple gesture. Since G1CFW/31 the body
   may be `[flags][wear_on][wear_off]`: the CFW's own wear thresholds on the
   radio-link word (worn at or above `wear_on`, not worn at or below
   `wear_off`, defaults 56 and 53, `wear_on` must exceed `wear_off`). Reply
-  body `[flags][wear_on][wear_off]`; an unknown bit or a bad pair is
-  `bad-record`.
+  body `[flags][wear_on][wear_off]`; a bad pair is `bad-record`, and so is an
+  unknown bit before G1CFW/60, which uses all eight.
 - `31` INPUT_STATE: reply `[flags][last_gesture][gestures:u16]
   [gestures_passed:u16][last_event][events:u16][events_sent:u16]
   [panel_autos][work_mode][last_mode][mode_changes][checks][suspends_skipped]`
@@ -621,6 +622,11 @@ From G1CFW/59 a worn event leaves an idle panel asleep. With bit 5 set,
 a blank canvas also powers down in mode 4 after eight passes (1.6 s).
 A visible frame still gets the 20 s wear grace. The first pass without a
 central stops IMU streaming as well as microphone capture.
+From G1CFW/60, INPUT_CONTROL bit 7 keeps the stock wear-detection setting off
+instead of on. The IPC handler then writes `0x46` (worn) over every radio-link
+report, about six seconds apart, so the mode never reaches 4 and no threshold
+turns the panel off. The case, deep sleep, a blank canvas (bit 5) and 30 s
+without a phone still do.
 PANEL (`05`) still works for manual control.
 - `32` INPUT_EVENT: unsolicited `F0 32 00 [class][code][count:u16]`, class 0
   gesture, class 1 stock event, from the temple that produced it. The host

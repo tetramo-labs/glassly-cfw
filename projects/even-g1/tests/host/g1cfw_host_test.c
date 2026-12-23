@@ -503,7 +503,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/59", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/60", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     /* Short and unknown commands are answered, never dispatched. */
     const uint8_t only_sid[] = { 0xF0 };
@@ -1411,7 +1411,7 @@ int main(int argc, char **argv)
     cfw_touch_event();
     CHECK(host_sem_gives == 2 && last_reply[3] == 0 && last_reply[4] == 4 && last_reply[5] == 5);
     CHECK(send_packet(in_state, sizeof in_state) == 0 && last_reply[3] == 0x03 && last_reply[4] == 4 && last_reply[5] == 5 && last_reply[7] == 2);
-    uint8_t in_bad[] = { 0xF0, 0x30, 0x80 };
+    uint8_t in_bad[] = { 0xF0, 0x30, 0x80, 50, 60 };
     CHECK(send_packet(in_bad, sizeof in_bad) == 0 && last_reply[2] == CFW_BAD_RECORD);
     uint8_t in_short[] = { 0xF0, 0x30 };
     CHECK(send_packet(in_short, sizeof in_short) == 0 && last_reply[2] == CFW_BAD_LENGTH);
@@ -1644,6 +1644,18 @@ int main(int argc, char **argv)
     CHECK(*(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 1);
     CHECK(send_packet(in_release, sizeof in_release) == 0 && last_reply[2] == CFW_OK);
     CHECK(send_packet(panel_release, sizeof panel_release) == 0 && last_reply[4] == 1);
+    uint8_t in_no_wear[] = { 0xF0, 0x30, 0x80 };
+    CHECK(send_packet(in_no_wear, sizeof in_no_wear) == 0 && last_reply[2] == CFW_OK && last_reply[3] == 0x80);
+    cfw_work_mode_tick();
+    CHECK(state[FW_STATE_WEAR_DETECT] == 0 && cfw_suspend_gate(state) == 1);
+    host_wear_word = 0x46;                  /* what the stock IPC handler writes while the setting is off */
+    for (unsigned i = 0; i < 2 * CFW_OFF_TICKS; i++) cfw_work_mode_tick();
+    CHECK(*(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 1);
+    cfw_work_mode(5);                       /* the case still switches the panel off */
+    CHECK(*(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) == 0);
+    CHECK(send_packet(in_release, sizeof in_release) == 0 && last_reply[2] == CFW_OK);
+    cfw_work_mode_tick();
+    CHECK(state[FW_STATE_WEAR_DETECT] == 1);
     host_wear_word = 0;
     host_frame[7] = 0;
     *(int *)(state + FW_PANEL_OFFSET + FW_PANEL_POWERED) = 1;

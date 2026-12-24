@@ -65,6 +65,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [MemoMind One](../projects/memomind-one/README.md)
 
+- [v31 · iPhone microphone, head gestures and Hey Memo](memomind-one/31.md) ([`e9349b3b`](https://github.com/tetramo-labs/glassly-cfw/commit/e9349b3b36d0d53bedddfe91f8990c4c7f89da2d))
 - [v30 · Monocular mode](memomind-one/30.md) ([`78775836`](https://github.com/tetramo-labs/glassly-cfw/commit/7877583666a01038fdafa9500e477ede820556e5))
 - [v29 · Wear detection](memomind-one/29.md) ([`3846e684`](https://github.com/tetramo-labs/glassly-cfw/commit/3846e68414eb870b9fd01cc6d7b4c8adf4bc17c8))
 - [v28 · Head-down detection](memomind-one/28.md) ([`56ec3f44`](https://github.com/tetramo-labs/glassly-cfw/commit/56ec3f4486de894edd0e85ff86138c662bff27b1), [`b100a52d`](https://github.com/tetramo-labs/glassly-cfw/commit/b100a52d07a5249a96de7e80f8920bc52d394593), [`8e1c2455`](https://github.com/tetramo-labs/glassly-cfw/commit/8e1c2455167cbb41ab217bd39659812a9544e13f))

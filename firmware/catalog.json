@@ -128,18 +128,6 @@
           "size": 9223969,
           "sha256": "bec07c57a70e51c1a6ff7a046aed0d4d6d1d4ff9e1fef0711c3be9000b9c4ff6"
         }
-      },
-      {
-        "id": "glassly-cfw",
-        "displayName": "Glassly CFW v22 (experimental)",
-        "version": "2.0.0.0",
-        "revision": 22,
-        "installsOn": ["<1.0.8", "=2.0.0"],
-        "file": {
-          "name": "rayneo-io-glassly-cfw-22-legacy.ota.zip",
-          "size": 9268987,
-          "sha256": "df568c995826e668c8e35be1429115cea3a9bc81370f50a2c9afc4a7d4e61ad2"
-        }
       }
     ],
     "MemoMind One": [

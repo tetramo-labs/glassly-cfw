@@ -23,7 +23,7 @@ class AizoCatalogTests(unittest.TestCase):
             self.assertEqual(files[name]['sha256'], hashlib.sha256(data).hexdigest())
         for entry, source, target in zip(entries, ('1.3.2', '1.3.1'), ('1.3.3', '1.3.2')):
             self.assertEqual(entry['id'], 'glassly-cfw')
-            self.assertEqual(entry['channels'], ['local', 'dev'])
+            self.assertNotIn('channels', entry)
             self.assertEqual(entry['installsOn'], ['=' + source])
             self.assertEqual(entry['version'], target)
             name = f"aizo-tm21-glassly-cfw-{entry['revision']}.fot"

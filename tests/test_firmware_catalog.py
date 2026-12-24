@@ -64,6 +64,18 @@ class FirmwareCatalogTests(unittest.TestCase):
         }
         self.assertEqual(steps, {"=1.0.4": "1.0.7.22", "=1.0.7": "1.0.8.13"})
 
+    def test_rayneo_same_version_stock_restore(self):
+        entries = self.catalog["glasses"]["RayNeo iO"]
+        # The second upgrade step uses the same ZIP but is only offered on 1.0.7.
+        restores = [
+            entry for entry in entries
+            if entry["id"] == "stock" and ">=1.0.8 !=2.0.0" in entry["installsOn"]
+        ]
+        self.assertEqual(len(restores), 1)
+        self.assertEqual(restores[0]["version"], "1.0.8.13")
+        self.assertEqual(restores[0]["file"]["name"], "rayneo-io-stock-1.0.8.13.ota.zip")
+        self.assertEqual(set(restores[0].get("channels", CHANNELS)), CHANNELS)
+
     def test_boot_checks_are_present(self):
         for model, entry in self.each():
             if model in ("NIMO", "MemoMind One"):

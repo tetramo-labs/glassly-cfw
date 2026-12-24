@@ -1,12 +1,13 @@
 # SAFETY — read before flashing
 
-**Revision 22 is experimental.** Its display and link changes ran against the stock code
-in emulation only. See [v22](V22.md) before planning a device test.
+**Revision 23 is experimental.** The [reply queue fix](V23.md) ran against the
+stock sender in emulation only. The display remained black on a pair running
+v22 on Strix OS 1.0.8.13, despite the phone identifying the firmware.
 
 **Use the package for the updater on the glasses.** Strix OS 1.0.8 or later and v21 take
-`rayneo-io-glassly-cfw-22.ota.zip` and the 1.0.8.13 restore ZIP. Strix OS 1.0.7 or older and
-v20 or older take the `-legacy` package and the 1.0.4.12 restore ZIP. The wrong one stops
-with OTA error 5 before any file is sent.
+the standard package and the 1.0.8.13 restore ZIP. Glassly builds reporting
+2.0.0.12 use the 1.0.4.12 restore ZIP. The app offers the stock upgrade steps
+from 1.0.4.12 through 1.0.7.22 to 1.0.8.13. It no longer offers the legacy CFW.
 
 **Revision 21 can leave the display black** after a restart. A user reported it after a flash
 that completed and reconnected.
@@ -43,7 +44,7 @@ Verified on this machine:
 * The OTA archive repacks deterministically. The offline protocol suites and
   simulated ARM link, sensor and display power checks pass.
 
-Hardware checks still needed for v22 include installation, boot, reconnect,
+Hardware checks still needed for v23 include installation, boot, reconnect,
 IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 
 * There is **no verified recovery path**. If the glasses do not boot after
@@ -57,7 +58,8 @@ IDENT, DIAG, display, input, sensor behavior and notification forwarding.
   reboot and reconnect and report `OtaValidationConfirmed` + `idle`.
 * Keep the stock OTA matching the installed baseline. The build produces
   a stock repack for each updater. Recovery depends on a bootable device that still
-  accepts OTA updates. Restoring from v22 remains unverified.
+  accepts OTA updates. A legacy v22 pair restored to 1.0.4.12. Restoring
+  stock 1.0.8.13 from either standard v22 or v23 remains unverified on hardware.
 
 ## Scope
 

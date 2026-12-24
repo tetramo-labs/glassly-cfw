@@ -24,10 +24,10 @@ static void t_free(void *p) { free(p); }
 static uint32_t t_tick(void) { return now; }
 static int t_send(uint32_t biz, const void *b, uint32_t n, void *cb) {
     (void)biz; (void)cb;
-    if (send_rc) return send_rc;
+    if (send_rc < 0) return send_rc;
     assert(sends < 64 && n <= UPLINK_MAX);
     memcpy(sent[sends], b, n); sent_len[sends++] = (uint8_t)n;
-    return 0;
+    return send_rc;
 }
 static void *t_obj(void) { return &lvgl_obj; }
 static void *t_obj1(void *p) { (void)p; return &lvgl_obj; }
@@ -216,6 +216,21 @@ int main(void) {
     before = sends;
     cfw_page_tick(&ctx);
     assert(sends == before + 1 && sent[sends - 1][0] == RPL_GESTURE && !queued());
+
+#if !CFW_BASE_LEGACY
+    puts("a diagnostic cannot block PAGE when RNLink returns a sequence number");
+    before = sends;
+    send_rc = -11;
+    cfw_send_diag(&ctx);
+    cfw_send_page_state(&ctx, 1, PAGE_OK);
+    cfw_uplink_flush(&ctx);
+    assert(sends == before && queued() == 2);
+    send_rc = 65535;
+    cfw_uplink_flush(&ctx);
+    cfw_uplink_flush(&ctx);
+    assert(sends == before + 2 && !queued());
+    assert(sent[before][0] == RPL_DIAG && sent[before + 1][0] == RPL_PAGE && last_page(1, PAGE_OK));
+#endif
 
     puts("a full uplink ring drains before it drops");
     send_rc = -1;

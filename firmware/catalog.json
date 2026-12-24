@@ -108,14 +108,14 @@
       },
       {
         "id": "glassly-cfw",
-        "displayName": "Glassly CFW v22 (experimental)",
+        "displayName": "Glassly CFW v23 (experimental)",
         "version": "1.0.8.13",
-        "revision": 22,
+        "revision": 23,
         "installsOn": [">=1.0.8 !=2.0.0"],
         "file": {
-          "name": "rayneo-io-glassly-cfw-22.ota.zip",
-          "size": 11370327,
-          "sha256": "e1de3f0b8081d719c07e2269a162c95f9692bcffc4bb9d3d42568c979e7c71f9"
+          "name": "rayneo-io-glassly-cfw-23.ota.zip",
+          "size": 11370325,
+          "sha256": "6905658ef4391cf472817f2f95d6822b80ae71e0a1ddccea72d6ea675f1d9325"
         }
       },
       {

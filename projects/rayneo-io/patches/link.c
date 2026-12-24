@@ -95,7 +95,9 @@ int cfw_uplink_push(customCfwContext *ctx, const uint8_t *data, uint8_t len) {
 void cfw_uplink_flush(customCfwContext *ctx) {
     while (ctx->uplink_head != ctx->uplink_tail) {
         cfw_uplink *u = &ctx->uplink[ctx->uplink_head];
-        if (fw_send(BIZ_GLASSLY, u->data, u->len, 0) != 0) return;   /* link busy: the next tick retries */
+        /* 1.0.8.13 returns a 16-bit sequence number on success. Legacy returns zero. */
+        int result = fw_send(BIZ_GLASSLY, u->data, u->len, 0);
+        if (CFW_BASE_LEGACY ? result != 0 : result < 0) return;
         ctx->uplink_head = (uint8_t)((ctx->uplink_head + 1) % UPLINK_QUEUE);
         ctx->last_uplink_tick = fw_tick();
     }

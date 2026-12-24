@@ -287,6 +287,10 @@ and drains again at the end of each page tick. IDENT and the first DIAG bypass t
 sent from the RX callback itself (the stock RX path sends its own
 acknowledgements from that context through the same protocol layer).
 
+On Strix OS 1.0.8.13 a successful send returns a sequence number from 0 to
+65535. Revision 23 advances the queue for that entire range and retries
+negative results. The 1.0.4.12 build still expects zero on success.
+
 
 ## Revision 11 cache and rendering guarantees
 

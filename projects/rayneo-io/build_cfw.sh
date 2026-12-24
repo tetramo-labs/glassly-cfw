@@ -32,8 +32,8 @@ set -euo pipefail
 BASES="1.0.8.13 1.0.4.12"
 ap_pin() {
   case "$1" in
-    1.0.8.13) echo "8a9a954ed5fd754a1a10f09a252635d639e6d45205c8636bbaef1712ebea16c8" ;;
-    1.0.4.12) echo "2a2a883edcd2b6c32e5bc5e81d5f8d9330113190a6b6509bc8d45ff7f36d7d26" ;;
+    1.0.8.13) echo "93203b70673c4381511b36f4c5fea6a74ff5978a810ff881b328507978c4ca96" ;;
+    1.0.4.12) echo "031b9673ec3da374c1bf7558eff7e3bc326eb3d816c13f49f21daa1d7f1aaefa" ;;
   esac
 }
 REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")   # pins.json: the module's IDENT name

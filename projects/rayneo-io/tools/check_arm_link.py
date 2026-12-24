@@ -139,7 +139,7 @@ def check_link(base):
     assert link.word(context) == HEAP and link.word(HEAP) == 0x47494F43
     assert link.messages == [QUERY, QUERY] and len(link.replies) == 4
     for ident, diag in zip(link.replies[::2], link.replies[1::2]):
-        assert ident[:2] == bytes([0x11, 22]) and b"GLASSLYCFW-IO/22\0" in ident
+        assert ident[:2] == bytes([0x11, 23]) and b"GLASSLYCFW-IO/23\0" in ident
         assert ident[12] == (0xFF if base is LEGACY else 0xDF)
         assert diag[:10] == struct.pack("<BBII", 0x15, 1, entry, HEAP)
     if base is CURRENT:

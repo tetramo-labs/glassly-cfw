@@ -58,9 +58,13 @@
  *     [4][id][dx:i16][dy:i16][frames:u8][curve x4]          GLIDE
  *     [5][id][mask:u16][frames:u8][curve x4][value:i16 per set bit]  TWEEN
  *       (`frames` x the frame period is the duration; since revision 41 the
- *       progress is elapsed time, like ROTATE, not a count of rendered ticks)
+ *       progress is elapsed time, like ROTATE, not a count of rendered ticks.
+ *       Bit 0x400 sets the object's lens shift (revision 73, shapes.h). The
+ *       right lens adds the shift to the x values listed, so a tween that
+ *       changes the shift lists every x.)
  *     [6][id]  FREEZE      [7][id]  FINISH
  *     [9][id][angleQ8:i32][pivotX:i16][pivotY:i16][durationMs:u16][curve x4]  ROTATE
+ *       (the right lens adds the object's shift to pivotX)
  *   A reference whose object is absent or at another version makes the SHOW
  *   fail as a whole: reply MISSING lists (some of) the ids and the displayed
  *   scene is unchanged. A SHOW or HIDE repeating the last applied request id
@@ -155,7 +159,8 @@
 
 #define CFW_TWEEN_COLOR_BIT  0x100u
 #define CFW_TWEEN_WIDTH_BIT  0x200u
-#define CFW_TWEEN_MASK_VALID 0x3ffu
+#define CFW_TWEEN_SHIFT_BIT  0x400u
+#define CFW_TWEEN_MASK_VALID 0x7ffu
 
 #define CFW_CACHE_REPLY_APPLIED   0u
 #define CFW_CACHE_REPLY_STALE     1u
@@ -1712,9 +1717,9 @@ static void cfw_txn_reply_failure(customCfwContext *ctx, cfw_txn *t, uint8_t mod
 
 /* --- ops on active objects ------------------------------------------------------------ */
 
-static uint32_t cfw_popcount10(uint32_t v) {
+static uint32_t cfw_popcount11(uint32_t v) {
     uint32_t n = 0;
-    for (uint32_t i = 0; i < 10; i++) n += (v >> i) & 1u;
+    for (uint32_t i = 0; i < 11; i++) n += (v >> i) & 1u;
     return n;
 }
 
@@ -1738,7 +1743,7 @@ static uint32_t cfw_op_len(const uint8_t *p, uint32_t avail) {
         if (avail < 12u) return 0;
         uint32_t mask = rd16(p + 5);
         if (mask == 0 || (mask & ~CFW_TWEEN_MASK_VALID)) return 0;
-        need = 12u + 2u * cfw_popcount10(mask);
+        need = 12u + 2u * cfw_popcount11(mask);
         break;
     }
     default: return 0;
@@ -1762,7 +1767,7 @@ static int cfw_op_check(cfw_txn *t, const uint8_t *p) {
         if (cfw_cache_vector_work(sc) == 0) return cfw_txn_fail(t, CFW_CACHE_REPLY_CAPACITY, 0);
     } else if (p[0] == CFW_OP_TWEEN) {
         uint32_t mask = rd16(p + 5);
-        if (mask & ~cfw_shape_tween_mask(o->type)) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_MASK);
+        if (mask & ~(cfw_shape_tween_mask(o->type) | CFW_TWEEN_SHIFT_BIT)) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_MASK);
         if (o->type == CFW_SHAPE_PATH) {
             const uint8_t *v = p + 12;
             for (uint32_t k = 0; k < 10; k++) if (mask & (1u << k)) {
@@ -1794,10 +1799,17 @@ static void cfw_op_apply_one(cfw_object *o, const uint8_t *p, const cfw_op_clock
         const uint8_t *curve = p + 8;
         const uint8_t *v = p + 12;
         int16_t to[CFW_SHAPE_PARAMS];
+        uint8_t xm, ym;
+        cfw_shape_masks(o->type, &xm, &ym);
+        if (mask & CFW_TWEEN_SHIFT_BIT)
+            o->flags = (uint8_t)((o->flags & CFW_SHAPE_FLAG_VISIBLE) | (v[2u * cfw_popcount11(mask) - 2u] << 1));
         cfw_object_advance(o, clock->now);      /* unlisted params hold the value the clock reached */
         for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++) {
             to[k] = o->p[k];
-            if (mask & (1u << k)) { to[k] = (int16_t)rd16(v); v += 2; }
+            if (mask & (1u << k)) {
+                to[k] = (int16_t)rd16(v); v += 2;
+                if (xm & (1u << k)) to[k] = cfw_lens_x(to[k], o->flags);
+            }
         }
         uint8_t c = o->color, w = o->width;
         if (mask & CFW_TWEEN_COLOR_BIT) { c = (uint8_t)rd16(v); v += 2; }
@@ -1815,7 +1827,7 @@ static void cfw_op_apply_one(cfw_object *o, const uint8_t *p, const cfw_op_clock
         cfw_rotation *t = &o->rotation;
         cfw_rotation_advance(t, clock->now);
         t->from = t->angle; t->to = (int32_t)rd32(p + 5);
-        t->px = (int16_t)rd16(p + 9); t->py = (int16_t)rd16(p + 11);
+        t->px = cfw_lens_x((int16_t)rd16(p + 9), o->flags); t->py = (int16_t)rd16(p + 11);
         t->duration = (uint16_t)rd16(p + 13); t->started = clock->now;
         for (uint32_t k = 0; k < 4; k++) t->curve[k] = p[15 + k];
         if (!t->duration) t->angle = t->to;

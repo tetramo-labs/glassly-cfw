@@ -116,6 +116,7 @@ static void fz_build_records(void) {
             }
             default: { int16_t p[] = { (int16_t)rn(640), (int16_t)rn(480), (int16_t)(1 + rn(100)), (int16_t)(1 + rn(100)) }; e = rec(r, CFW_SHAPE_RECT_FILL, 9, 0, p, 4); break; }
             }
+            if (g_side == 1u) r[1] |= (uint8_t)(rn(128) << 1);
             g_fz_records[i][v].len = (uint32_t)(e - r);
         }
 }
@@ -288,7 +289,12 @@ static void fz_show(void) {
         case 0: m_glide(target, (int)rn(200) - 100, (int)rn(200) - 100, (uint8_t)(2u + rn(20)), EASE); break;
         case 1: m_visible(target, (uint8_t)rn(2)); break;
         case 2: p[0] = CFW_OP_MOVE; put32(p + 1, target); put16(p + 5, (int)rn(60) - 30); put16(p + 7, (int)rn(60) - 30); g_len += 9; break;
-        case 3: m_rotate(target, (int32_t)rn(720 * 256) - 360 * 256, (int)rn(640), (int)rn(480), (uint16_t)rn(600)); break;
+        case 3:
+            if (g_side == 1u && target != CFW_CACHE_ALL_OBJECTS && rn(2)) {
+                int16_t v[] = { (int16_t)rn(640), (int16_t)((int)rn(128) - 64) };
+                m_tween(target, 0x1u | CFW_TWEEN_SHIFT_BIT, (uint8_t)rn(20), EASE, v);
+            } else m_rotate(target, (int32_t)rn(720 * 256) - 360 * 256, (int)rn(640), (int)rn(480), (uint16_t)rn(600));
+            break;
         case 4: m_op1(CFW_OP_FREEZE, target); break;
         default: m_op1(CFW_OP_FINISH, target); break;
         }
@@ -341,6 +347,7 @@ static void fz_step(void) {
 
 static void fz_run(uint32_t seed, uint32_t steps) {
     g_fz_state = seed ? seed : 1u;
+    g_side = 1u + (seed & 1u);
     g_evenhub_max = 0; g_evenhub_fail = 0;
     fz_build_assets();
     fz_build_records();

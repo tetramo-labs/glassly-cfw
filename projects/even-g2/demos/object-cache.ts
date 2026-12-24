@@ -52,6 +52,9 @@ export function record(type: number, color: number, width: number, ...p: number[
   for (let i = 0; i < 8; i++) out.push(...i16(int(p[i] ?? 0, -32768, 32767, "parameter")));
   return out;
 }
+/** `rec` with `px` added to every x coordinate on the right lens only (revision 73). */
+export const lensShift = (rec: number[], px: number) => [rec[0]!, rec[1]! | ((int(px, -64, 63, "lens shift") & 0x7f) << 1), ...rec.slice(2)];
+
 /** [14][flags][options][0][x][y][image asset:u32] */
 export const imageRecord = (options: number, x: number, y: number, asset: number) =>
   [T.IMAGE, VISIBLE, options & 0xff, 0, ...i16(x), ...i16(y), ...u32(id32(asset, "asset"))];
@@ -105,10 +108,10 @@ export const ops = {
   move: (id: number, dx: number, dy: number) => [3, ...u32(id), ...i16(dx), ...i16(dy)],
   glide: (id: number, dx: number, dy: number, frames: number, curve: ArrayLike<number>) =>
     [4, ...u32(id), ...i16(dx), ...i16(dy), int(frames, 0, 255, "frames"), ...Array.from(curve).slice(0, 4)],
-  /** mask bits 0-7 = p0..p7, 0x100 color, 0x200 width; one i16 value per set bit, low bit first */
+  /** mask bits 0-7 = p0..p7, 0x100 color, 0x200 width, 0x400 lens shift (revision 73); one i16 value per set bit, low bit first */
   tween: (id: number, mask: number, frames: number, curve: ArrayLike<number>, values: number[]) => {
-    let bits = 0; for (let k = 0; k < 10; k++) if (mask & (1 << k)) bits++;
-    if (bits !== values.length || !mask || mask & ~0x3ff) throw new Error(`tween mask ${mask} needs ${bits} values, got ${values.length}`);
+    let bits = 0; for (let k = 0; k < 11; k++) if (mask & (1 << k)) bits++;
+    if (bits !== values.length || !mask || mask & ~0x7ff) throw new Error(`tween mask ${mask} needs ${bits} values, got ${values.length}`);
     return [5, ...u32(id), ...u16(mask), int(frames, 0, 255, "frames"), ...Array.from(curve).slice(0, 4), ...values.flatMap(i16)];
   },
   freeze: (id: number) => [6, ...u32(id)],

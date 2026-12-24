@@ -539,6 +539,23 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### One SHOW for both lenses (revision 73)
+
+Element depth moves the two lenses' pictures apart, so the phone sent each lens
+its own SHOW. Reopening a cached dashboard with depth on took about six packets
+where a flat one took one.
+
+A record now carries a lens shift, a signed 7-bit pixel count in bits 1-7 of its
+flags byte. The right lens adds it to every x coordinate it draws and the left
+lens ignores it. TWEEN mask bit 0x400 changes it, and the right lens applies it
+to tween x values and rotation pivots too. The phone places the left lens and
+sends one stream to both. Older phones leave the bits at 0 and still draw as before.
+
+The host tests compare shifted and phone-placed frames for every record type
+through tweens, rotations, glides and re-asserts. The image ends 216 bytes under
+the MRAM ceiling. Revision 73 has not been
+tested on hardware.
+
 ### Link modes and the fade after sleep (revision 72)
 
 Wearers on revision 71 reported that the dashboard was slow to open once the
@@ -747,7 +764,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v72
+from this directory. The probe accepts the pinned stock and v65 through v73
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69 and microphone startup
 recovery from v70.

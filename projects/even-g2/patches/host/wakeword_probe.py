@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e": "CFW 73",
     "de1454eac24b1705763a2cffb18c440f7baea4080d0b2b488da2eb3517ea93de": "CFW 72",
     "b04ee221d16678d9303a1df120a960cdb37323ec52d104fb1b8b59f060aa07dc": "CFW 71",
     "5c63204062b6fc119f4dd3e5f3347332d963e5ffb4af64f8b074e5e6a1602176": "CFW 70",

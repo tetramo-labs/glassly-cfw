@@ -159,6 +159,10 @@ static void cfw_scene_notify_settled(customCfwContext *ctx, uint16_t tag) {
     (void)ctx; g_settled++; g_settled_tag = tag;
 }
 
+static uint32_t g_side = 2;
+static uint32_t stub_side(void) { return g_side; }
+#define FW_SIDE stub_side
+
 #include "shapes.c"
 #include "scene.c"
 
@@ -293,7 +297,7 @@ static void m_glide(uint32_t id, int dx, int dy, uint8_t frames, const uint8_t *
 static void m_tween(uint32_t id, uint32_t mask, uint8_t frames, const uint8_t *curve, const int16_t *values) {
     uint8_t *p = g_msg + g_len; p[0] = 5; put32(p + 1, id); put16(p + 5, (int)mask); p[7] = frames;
     for (int i = 0; i < 4; i++) p[8 + i] = curve[i];
-    uint32_t n = 0; for (int k = 0; k < 10; k++) if (mask & (1u << k)) { put16(p + 12 + 2 * n, values[n]); n++; }
+    uint32_t n = 0; for (int k = 0; k < 11; k++) if (mask & (1u << k)) { put16(p + 12 + 2 * n, values[n]); n++; }
     g_len += 12 + 2 * n;
 }
 static void m_op1(uint8_t op, uint32_t id) { uint8_t *p = g_msg + g_len; p[0] = op; put32(p + 1, id); g_len += 5; }
@@ -1459,6 +1463,103 @@ static void test_reassert(void) {
 }
 
 
+/* One shift through every record type and op on lens `side`: `wire` is the
+ * shift the records carry, `dx` what the phone adds to the x values itself. */
+static uint64_t g_shift_frames[64];
+static uint32_t run_lens_shift(uint32_t side, int wire0, int wire1, int dx0, int dx1) {
+    uint32_t n = 0;
+    g_side = side;
+    fresh();
+    cfw_cache *sc = cfw_cache_peek(&g_ctx);
+    uint8_t image[64], font[1024];
+    uint32_t image_len = mk_image(image, 30, 20, 11), font_len = mk_font(font, "ab", 13);
+    m_begin(1);
+    m_put_asset(500, 1, CFW_ASSET_IMAGE, image_len, 0, image, image_len);
+    m_put_asset(501, 1, CFW_ASSET_FONT, font_len, 0, font, font_len);
+    m_put_asset(502, 1, CFW_ASSET_STRING, 2, 0, (const uint8_t *)"ab", 2);
+    CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
+    static const int16_t geometry[14][8] = {
+        { 0 }, { 40, 20, 90, 60 }, { 120, 20, 50, 40, 6 }, { 190, 20, 50, 40, 6 }, { 280, 40, 20 }, { 340, 40, 20 },
+        { 380, 20, 430, 20, 400, 60 }, { 450, 20, 500, 20, 470, 60 }, { 40, 100, 90, 100, 100, 140, 30, 140 },
+        { 120, 100, 170, 100, 180, 140, 110, 140 }, { 200, 140, 230, 80, 260, 140 }, { 280, 140, 300, 80, 330, 80, 350, 140 },
+        { 400, 120, 25, 0, 200 }, { 470, 120, 25, 30, 260 },
+    };
+    static const uint8_t square[] = { 0, 0, 0, 0, 0, 1, 0x80, 2, 0, 0, 1, 0x80, 2, 0x80, 2, 1, 0, 0, 0x80, 2, 4 };
+    uint32_t ids[CFW_SHAPE_TYPE_MAX], vers[CFW_SHAPE_TYPE_MAX], lens[CFW_SHAPE_TYPE_MAX];
+    static uint8_t recs[CFW_SHAPE_TYPE_MAX][64];
+    m_show(2, CFW_SHOW_FLAG_PRESENT, 0);
+    for (uint32_t type = 1; type <= CFW_SHAPE_TYPE_MAX; type++) {
+        uint8_t *r = recs[type - 1], *e, xm, ym;
+        cfw_shape_masks((uint8_t)type, &xm, &ym);
+        if (type <= CFW_SHAPE_PIE) {
+            int16_t v[8];
+            for (int k = 0; k < 8; k++) v[k] = (int16_t)(geometry[type][k] + ((xm >> k) & 1 ? dx0 : 0));
+            e = rec(r, (uint8_t)type, 15, 2, v, 8);
+        } else if (type == CFW_SHAPE_IMAGE) e = rec_asset(r, (uint8_t)type, 15, 60 + dx0, 200, 500, 0);
+        else if (type == CFW_SHAPE_TEXT) e = rec_asset(r, (uint8_t)type, 15, 140 + dx0, 200, 502, 0);
+        else if (type == CFW_SHAPE_TEXT_CACHED) e = rec_asset(r, (uint8_t)type, 15, 220 + dx0, 200, 502, 501);
+        else if (type == CFW_SHAPE_TEXT_INLINE) e = rec_inline(r, 15, 300 + dx0, 200, 0, 0, "hi");
+        else e = rec_path(r, 15, 0, 400 + dx0, 200, 256, square, sizeof square);
+        r[1] |= (uint8_t)((unsigned)wire0 << 1);
+        ids[type - 1] = type; vers[type - 1] = 1; lens[type - 1] = (uint32_t)(e - r);
+        m_put_object(type, 1, r, lens[type - 1]);
+    }
+    m_put_count(CFW_SHAPE_TYPE_MAX);
+    m_refs(ids, vers, CFW_SHAPE_TYPE_MAX);
+    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
+#define FRAME() (g_shift_frames[n++] = fnv1a(sc->fb, IMAGE_BYTES))
+    FRAME();
+    m_show(3, CFW_SHOW_FLAG_PRESENT, 0); m_refs(ids, vers, CFW_SHAPE_TYPE_MAX);
+    for (uint32_t type = 1; type <= CFW_SHAPE_TYPE_MAX; type++) {
+        uint8_t xm, ym;
+        cfw_shape_masks((uint8_t)type, &xm, &ym);
+        uint32_t mask = cfw_shape_tween_mask((uint8_t)type) & (xm | ym);
+        int16_t v[9];
+        uint32_t c = 0;
+        for (uint32_t k = 0; k < 8; k++) if (mask & (1u << k))
+            v[c++] = (int16_t)(obj(type)->p[k] - ((xm >> k) & 1 ? dx0 + (side == 1 ? wire0 : 0) - dx1 : 0) + ((ym >> k) & 1 ? 30 : 12));
+        v[c] = (int16_t)wire1;
+        m_tween(type, mask | (wire0 != wire1 ? CFW_TWEEN_SHIFT_BIT : 0), 6, LINEAR, v);
+    }
+    m_rotate(CFW_SHAPE_RECT, 45 * 256, 145 + dx1, 40, 200);
+    m_rotate(CFW_SHAPE_PATH, 30 * 256, 420 + dx1, 220, 200);
+    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
+    for (int k = 0; k < 8; k++) { tick(); FRAME(); }
+    m_show(4, CFW_SHOW_FLAG_PRESENT, 0); m_refs(ids, vers, CFW_SHAPE_TYPE_MAX);
+    m_glide(CFW_CACHE_ALL_OBJECTS, 9, 4, 3, EASE);
+    m_visible(CFW_SHAPE_CIRCLE, 0); m_visible(CFW_SHAPE_CIRCLE, 1);
+    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
+    for (int k = 0; k < 4; k++) { tick(); FRAME(); }
+    CHECK(obj(CFW_SHAPE_CIRCLE)->flags == (uint8_t)((unsigned)wire1 << 1 | CFW_SHAPE_FLAG_VISIBLE));
+    m_show(5, CFW_SHOW_FLAG_PRESENT, 0);
+    for (uint32_t type = 1; type <= CFW_SHAPE_TYPE_MAX; type++) m_put_object(type, 1, recs[type - 1], lens[type - 1]);
+    m_put_count(CFW_SHAPE_TYPE_MAX);
+    m_refs(ids, vers, CFW_SHAPE_TYPE_MAX);
+    CHECK(send(38) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
+    FRAME();
+#undef FRAME
+    CHECK(g_shift_frames[n - 1] == g_shift_frames[0]);
+    g_side = 2;
+    return n;
+}
+
+static void test_lens_shift(void) {
+    static const int shifts[][2] = { { 16, 16 }, { -50, -50 }, { 0, -18 }, { 63, -64 } };
+    uint64_t want[64];
+    for (uint32_t i = 0; i < sizeof shifts / sizeof shifts[0]; i++) {
+        int from = shifts[i][0], to = shifts[i][1];
+        uint32_t n = run_lens_shift(2, 0, 0, from, to);
+        for (uint32_t k = 0; k < n; k++) want[k] = g_shift_frames[k];
+        CHECK(run_lens_shift(1, from, to, 0, 0) == n);
+        for (uint32_t k = 0; k < n; k++) CHECK(g_shift_frames[k] == want[k]);
+        n = run_lens_shift(2, 0, 0, 0, 0);
+        CHECK(g_shift_frames[8] != want[8]);
+        for (uint32_t k = 0; k < n; k++) want[k] = g_shift_frames[k];
+        CHECK(run_lens_shift(2, from, to, 0, 0) == n);
+        for (uint32_t k = 0; k < n; k++) CHECK(g_shift_frames[k] == want[k]);
+    }
+}
+
 /* Compare observable state, including the entire eviction journal and all
  * previously allocated bytes; transaction scratch and spare store are private. */
 static cfw_cache g_before_cache;
@@ -2385,6 +2486,7 @@ int main(int argc, char **argv) {
     test_lifecycle();
     test_asset_replacement();
     test_reassert();
+    test_lens_shift();
     test_transaction_rollback();
     test_upload_continuation();
     test_partial_render();

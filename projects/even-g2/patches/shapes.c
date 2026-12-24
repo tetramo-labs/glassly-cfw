@@ -457,8 +457,12 @@ static void cfw_shape_masks(uint8_t type, uint8_t *xmask, uint8_t *ymask) {
     *ymask = cfw_shape_ymask_tab[type];
 }
 
-/* Decode a record whose length cfw_shape_record_len already accepted. */
-static void cfw_shape_decode(const uint8_t *rec, cfw_shape *out) {
+static int16_t cfw_lens_x(int32_t x, uint8_t flags) {
+    if (FW_SIDE() == 1u) x += (int8_t)(flags & CFW_SHAPE_FLAG_SHIFT) / 2;
+    return (int16_t)cfw_clamp(x, -32768, 32767);
+}
+
+static void cfw_shape_decode_wire(const uint8_t *rec, cfw_shape *out) {
     out->type = rec[0];
     out->flags = rec[1];
     out->color = rec[2];
@@ -494,6 +498,15 @@ static void cfw_shape_decode(const uint8_t *rec, cfw_shape *out) {
             out->p[i] = (int16_t)rd16(rec + 4 + 2 * i);
         return;
     }
+}
+
+/* Decode a record whose length cfw_shape_record_len already accepted. */
+static void cfw_shape_decode(const uint8_t *rec, cfw_shape *out) {
+    uint8_t xm, ym;
+    cfw_shape_decode_wire(rec, out);
+    cfw_shape_masks(out->type, &xm, &ym);
+    for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++)
+        if (xm & (1u << k)) out->p[k] = cfw_lens_x(out->p[k], out->flags);
 }
 
 static int cfw_shape_valid(const cfw_shape *s, int allow_path) {

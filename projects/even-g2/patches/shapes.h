@@ -39,7 +39,9 @@
  *
  * `color` is the 4-bit gray for geometry. For IMAGE/TEXT types it is the
  * options byte (low nibble top color, bit 4 transparent source color 0, bit 5
- * inverse ramp). `flags` bit 0 = visible (retained objects only).
+ * inverse ramp). `flags` bit 0 = visible (retained objects only); bits 1-7 are
+ * the lens shift (revision 73), a signed 7-bit pixel count the right lens adds
+ * to every x coordinate of the record and the left lens ignores.
  * Circles are centered on pixel (cx,cy) and cover an odd 2r+1 px diameter (r = 1
  * is a 3x3 dot); polygons, wide lines and curves are sampled at pixel centers. */
 
@@ -72,6 +74,7 @@
 #define CFW_SHAPE_INLINE_MAX   128u  /* bytes per inline string / string asset */
 
 #define CFW_SHAPE_FLAG_VISIBLE 0x01u
+#define CFW_SHAPE_FLAG_SHIFT   0xfeu
 #define CFW_SHAPE_TEXT_MAX     CFW_SHAPE_INLINE_MAX
 
 /* Packed-4bpp render target; every primitive clips to w x h. */
@@ -102,6 +105,7 @@ typedef struct {
 
 static uint32_t cfw_shape_record_len(const uint8_t *rec, uint32_t avail);
 static void cfw_shape_decode(const uint8_t *rec, cfw_shape *out);
+static int16_t cfw_lens_x(int32_t x, uint8_t flags);
 static int  cfw_shape_valid(const cfw_shape *s, int allow_path);
 static uint32_t cfw_shape_tween_mask(uint8_t type);
 /* scene.c: resolve asset_id/font_id against the object cache; 0 when absent. */

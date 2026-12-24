@@ -18,6 +18,9 @@ REVISION_SOURCES = {
     "rayneo-io": ("patches/cfw.h", r'"GLASSLYCFW-IO/(\d+)"'),
 }
 
+IMAGE = r"!\[[^\]\n]+\]\((images/[\w.-]+)\)"
+SECTION = rf"(?:- .+\n(?:  {IMAGE}(?: {IMAGE})*\n)?)+"
+
 
 class ChangelogTests(unittest.TestCase):
     def test_current_revisions_have_notes(self):
@@ -39,7 +42,10 @@ class ChangelogTests(unittest.TestCase):
         self.assertCountEqual(links, [note.relative_to(CHANGELOGS).as_posix() for note in notes])
         for note in notes:
             with self.subTest(note=note):
+                text = note.read_text(encoding="utf-8")
                 self.assertRegex(
-                    note.read_text(encoding="utf-8"),
-                    r"\A## What's new\n\n(?:- .+\n)+\n## Under the hood\n\n(?:- .+\n)+\Z",
+                    text,
+                    rf"\A## What's new\n\n{SECTION}\n## Under the hood\n\n{SECTION}\Z",
                 )
+                for image in re.findall(IMAGE, text):
+                    self.assertTrue((note.parent / image).is_file(), f"Add the screenshot {image}")

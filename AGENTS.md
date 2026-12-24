@@ -19,6 +19,19 @@ bullet per change with no trailing period. Use `- No changes.` for an empty sect
 Distinguish experimental behavior from hardware results. When adding a device
 with numbered revisions, include its revision source in `tests/test_changelogs.py`.
 
+When a revision changes what the wearer sees on the display, and it is more than a minor visual
+edit, make a before and an after screenshot. The before is the previous revision, and a new screen
+gets only the after. Save them as `changelogs/<project>/images/<revision>-<change>-before.png` and
+`-after.png`, and link them on one indented line of their own under the bullet:
+
+```markdown
+- The battery screen now shows both lenses
+  ![Before](images/74-battery-before.png) ![After](images/74-battery-after.png)
+```
+
+This repository is public, so use sample data only. Say so when a screenshot can't be made, for
+example because the change shows only on real glasses.
+
 ## Git branches
 
 Use `main` as the base branch for `glassly-cfw`. Never recreate the remote `dev` branch

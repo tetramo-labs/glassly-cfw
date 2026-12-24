@@ -1,7 +1,15 @@
 {
   "schema": 1,
   "glasses": {
-    "Even Realities G1": [],
+    "Even Realities G1": [
+      {
+        "file": "g1-glassly-cfw-60.app_update.bin",
+        "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c",
+        "from": "1.6.6",
+        "installed": 1,
+        "failed": 0
+      }
+    ],
     "Even Realities G2": [],
     "NIMO": [],
     "RayNeo iO": [],

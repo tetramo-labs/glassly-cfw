@@ -54,8 +54,10 @@ typedef struct {
     volatile uint32_t deadline;
     volatile uint8_t options;
     volatile uint8_t blank;
-    uint8_t als, head, slow;
-    uint32_t slow_tick;
+    uint8_t als, head;
+    volatile uint8_t slow;
+    volatile uint32_t slow_tick, input_tick;
+    volatile uint8_t input;
 } cfw_power;
 
 typedef struct {
@@ -91,7 +93,7 @@ typedef struct {
     uint8_t  mask, blank, powered_down, ticking, downs, ups;
     uint8_t  notify_buf[16];
     uint32_t idle_since;
-    volatile uint8_t idle, pending_blank, sleep_disabled, linked;
+    volatile uint8_t idle, pending_blank, sleep_disabled, linked, waking;
 } cfw_lens_panel;
 
 /* One aligned word publishes a consistent size/CRC pair across the BLE and
@@ -309,8 +311,10 @@ typedef struct {
      * unless the phone asks for the 7.5 ms fast profile. Appended at the tail. --- */
     void *keyboard;                        /* lazy, reboot-volatile BLE keyboard bridge */
     uint8_t  ble_fast;                      /* 1 = fast profile requested by the phone */
-    uint8_t  ble_pad0[3];
+    uint8_t  ble_saver;
+    uint8_t  ble_pad0[2];
     uint8_t  ble_fast_profile[16];          /* RAM copy of the stock fast entry, min = max = 7.5 ms */
+    uint8_t  ble_slow_profile[16];
     /* --- Panel ownership (revision 27). The last present came from the scene's
      * own frame, so the container shadow no longer matches the glass; the next
      * raster mode refreshes it from that frame before composing. --- */

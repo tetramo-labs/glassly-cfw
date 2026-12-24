@@ -38,6 +38,7 @@
 #define CFW_CACHE_TXN_REASSERTS  64u           /* same-version PUTs re-asserted per message (revision 48) */
 #define CFW_CACHE_ALL_OBJECTS    0xffffffffu   /* op target: every active object */
 #define CFW_SCENE_START_MAX_MS 1000u
+#define CFW_SCENE_WAKE_MAX_MS 1000u
 #define CFW_SCENE_DEFAULT_PERIOD 33u           /* ms between animation frames */
 #define CFW_SCENE_MIN_PERIOD     10u
 #define CFW_SCENE_MAX_PERIOD     250u
@@ -176,6 +177,7 @@ static int  cfw_scene_resync_shadow(customCfwContext *ctx, uint8_t *shadow);
 static void cfw_scene_notify_settled(customCfwContext *ctx, uint16_t tag);
 static void cfw_scene_release(customCfwContext *ctx);
 static void cfw_scene_render_if_due(customCfwContext *ctx, uint8_t *fb);
+static void cfw_scene_restart_clock(customCfwContext *ctx);
 static void cfw_cache_lose(customCfwContext *ctx);
 static void cfw_cache_prepare(customCfwContext *ctx, uint8_t mode,
                               const uint8_t *src, uint32_t srclen);

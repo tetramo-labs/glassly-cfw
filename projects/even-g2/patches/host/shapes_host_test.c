@@ -1159,6 +1159,27 @@ static void test_clock_tweens(void) {
     }
     for (int f = 0; f < 3; f++) CHECK(apart[0][f] == apart[1][f] && apart[0][f] > 100);
 
+    for (int asleep = 0; asleep < 2; asleep++) {
+        uint32_t id = 1, ver = 1;
+        m_show((uint16_t)(50 + asleep), 0x01, 0); m_refs(&id, &ver, 1);
+        { int16_t v[] = { 100 }; m_tween(1, 0x1, 0, LINEAR, v); }
+        m_glide(1, 300, 0, 10, LINEAR);
+        uint32_t start = g_now;
+        CHECK(send(38) == 0);
+        g_now = start + 280;
+        if (asleep) cfw_scene_restart_clock(&g_ctx);
+        g_ctx.direct_pending = 0;
+        g_now += 33;
+        scene_tick(&g_ctx);
+        cfw_scene_render_if_due(&g_ctx, sc->fb);
+        CHECK(obj(1)->p[0] == (asleep ? 130 : 385));
+        g_now = start + (asleep ? 280 : 0) + 330;
+        g_ctx.direct_pending = 0;
+        scene_tick(&g_ctx);
+        g_ctx.direct_pending = 0;
+        CHECK(obj(1)->p[0] == 400 && !sc->anim_active);
+    }
+
     /* FREEZE between ticks stops at the value the clock has reached, not the last render */
     { uint32_t id = 1, ver = 1; m_show(22, 0x01, 0); m_refs(&id, &ver, 1);
       { int16_t v[] = { 100 }; m_tween(1, 0x1, 0, LINEAR, v); } m_glide(1, 300, 0, 10, LINEAR); }

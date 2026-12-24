@@ -1055,6 +1055,18 @@ static void cfw_rotation_advance(cfw_rotation *t, uint32_t now) {
     t->angle = cfw_lerp_q15(t->from, t->to, progress);
 }
 
+__attribute__((noinline, minsize)) static void cfw_scene_restart_clock(customCfwContext *ctx) {
+    cfw_cache *sc = cfw_cache_peek(ctx);
+    uint32_t late = FW_MS_TICK - ctx->scene_phase;
+    if (sc == 0 || !sc->anim_active || late > CFW_SCENE_WAKE_MAX_MS) return;
+    for (uint32_t i = 0; i < sc->active_count; i++) {
+        cfw_object *o = &sc->objects[sc->active[i]];
+        if (o->frames) o->started += late;
+        if (o->rotation.duration) o->rotation.started += late;
+    }
+    ctx->scene_phase += late;
+}
+
 static void cfw_object_finish(cfw_object *o) {
     if (o->frames || o->rotation.duration) o->draw |= CFW_DRAW_DIRTY;
     if (o->frames) cfw_object_snap_end(o);

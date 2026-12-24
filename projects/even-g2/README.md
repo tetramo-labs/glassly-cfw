@@ -251,13 +251,14 @@ entry points are ABI-inferred and must be validated on hardware first; see the
 contract comment in `patches/mic_control.c`.
 
 The firmware also enables LE 2M PHY support and offers a phone-selectable
-fast link: settings field 127 (`['B','L',1,op]`, op 0 = stock, 1 = fast,
-2 = query, sent to each lens) switches between the untouched stock connection
-behaviour (the default: 15-30 ms fast profile, then the one-minute slow-mode
-timer) and a 7.5 ms / latency-0 profile with slow mode suppressed, which keeps
-screen transfers from being throttled at a battery cost. Every settings read
+link speed: settings field 127 (`['B','L',1,op]`, sent to each lens) picks
+balanced (op 0, the default: 15-30 ms, never slowed while the phone owns the
+display), fast (op 1: 7.5 ms / latency 0, slow mode suppressed, at a battery
+cost) or battery saver (op 3: 45-90 ms / latency 0 while the display is blank).
+Op 2 is a query. Without a live framebuffer lease the balanced link keeps the
+stock one-minute slow-mode timer. Every settings read
 reports the state in field 128, including the interval the central actually
-granted. Mode 11 cleanup returns the link to stock. It also asks the
+granted. Mode 11 cleanup returns the link to balanced. It also asks the
 controller for LE Data Length Extension (251-byte link-layer payloads) on the
 phone link when a microphone session arms, so a four-channel audio
 notification travels in a single radio packet instead of several — the stock
@@ -538,6 +539,36 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Link modes and the fade after sleep (revision 72)
+
+Wearers on revision 71 reported that the dashboard was slow to open once the
+screens had been off for a few minutes, and appeared without its fade.
+
+ * About 45 seconds after the display went blank, revision 68 moved the link to
+   the stock slow profile. In two reports the phone was granted 90 ms with
+   latency 4, so one delivery could take up to 450 ms, and a double tap took
+   1.6 to 3.2 seconds to show the first frame. Across 47 matched readings from
+   the right temple the slow link saved 0.10 mA (95% range -0.05 to 0.24) out
+   of about 4 mA. Balanced, now the default, keeps the 15-30 ms link while the
+   phone holds the framebuffer lease and a direct frame is up. It turns stock's
+   own one-minute slow request into a fast one as well.
+ * Battery saver still slows the link while the display is blank, with the
+   stock 45-90 ms interval and latency 0. Any tap, ring press or head lift
+   that reaches the lens asks for the fast link right away. The lens does not
+   ask for the slow link again for five seconds. Stock's 45-second hold-off
+   between parameter updates still applies.
+ * Waking a sleeping panel has about 260 to 300 ms of fixed waits, read from the
+   stock drivers and not measured. The 260 ms fade ran out during them. The lens
+   now moves the start of every running animation to the moment the first frame
+   after a wake is copied to the panel.
+
+Leaving the 7.5 ms link used to keep it, because stock counts any interval under
+31.25 ms as fast. The classifier hook no longer accepts 7.5 ms outside fast mode.
+
+Field 128 byte 3 reports 0 balanced, 1 fast or 3 battery saver. The image ends
+480 bytes under the MRAM ceiling. The host tests cover the modes, the input
+wake and the shifted clock. Revision 72 has not been tested on hardware.
+
 ### Both lenses start together (revision 71)
 
 A wearer on revision 70 reported a slight lag between the lenses. The phone
@@ -595,7 +626,8 @@ quality and recovery on a physical pair still need verification.
 
 After an explicit blank and a panel manager shutdown, the one-second
 device task pauses automatic light sensing on the master and requests the
-stock slow BLE profile on eligible fast links. A passive light client keeps
+stock slow BLE profile on eligible fast links (since revision 72 only in
+battery saver mode). A passive light client keeps
 its readings. Recording and explicit fast BLE override the slowdown.
 The central decides which interval to grant. On wake, the device task
 reopens automatic light sensing if still enabled and restores any fast
@@ -715,7 +747,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v71
+from this directory. The probe accepts the pinned stock and v65 through v72
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69 and microphone startup
 recovery from v70.

@@ -66,6 +66,7 @@ LENS_COLD static int lens_restore(customCfwContext *ctx) {
     if (LENS_FW_PANEL_STATE() == 0) {
         if (FW_SIDE() != 1u || FW_WEAR_STATUS() != 1u) {
             if (LENS_FW_PANEL_ON() != 0) return 0;
+            lp->waking = 1u;
             lp->ups++;
         }
     } else if ((uint32_t)(FW_MS_TICK - lp->down_tick) < LENS_CHECK_MS) {

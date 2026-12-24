@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "de1454eac24b1705763a2cffb18c440f7baea4080d0b2b488da2eb3517ea93de": "CFW 72",
     "b04ee221d16678d9303a1df120a960cdb37323ec52d104fb1b8b59f060aa07dc": "CFW 71",
     "5c63204062b6fc119f4dd3e5f3347332d963e5ffb4af64f8b074e5e6a1602176": "CFW 70",
     "4e77831263e4b341b0e0a717a5783b806f500aadb7cb3710b83fba61cac60fad": "CFW 69",
@@ -198,7 +199,7 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
     print(f"  side={side} switch={switch} baseline_dispatches={events.count(DISPATCH)} dmic={dmic}")
 
 
-def replay_power(main, batched, shift=0):
+def replay_power(main, batched, shift=0, lens_shift=0, size=0):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(0x430000, 0x3D0000)
     cpu.mem_write(0x438000, main)
@@ -208,7 +209,7 @@ def replay_power(main, batched, shift=0):
     ctx, cache, stack = 0x20010000, 0x20076C2C, 0x2000F000
     cpu.mem_write(0x2029F59C, struct.pack("<I", ctx))
     cpu.mem_write(ctx, struct.pack("<I", 0xC0FFEE72))
-    cpu.mem_write(ctx + 0x360, struct.pack("<I", 0xC68 if shift else 0xC38 if batched else 0xC34))
+    cpu.mem_write(ctx + 0x360, struct.pack("<I", size))
     cpu.reg_write(UC_ARM_REG_SP, stack)
     ticks = iter([0xFFFFFFF0, 16, 32, 160])
     modes = iter([0, 4])
@@ -258,7 +259,7 @@ def replay_power(main, batched, shift=0):
     if batched:
         cpu.mem_map(0x40008000, 0x1000)
         cpu.mem_write(0x40008208, struct.pack("<I", 6000))
-        for offset in (10, 358, 3060 + shift):
+        for offset in (10, 358, 3060 + lens_shift):
             cpu.mem_write(ctx + offset, bytes([1]))
         for blank, pending, compare, elapsed in ((0, 0, 6000, 1), (1, 0, 60000, 2),
                                                  (1, 0, 60000, 12), (1, 1, 6000, 22), (0, 0, 6000, 23)):
@@ -282,9 +283,10 @@ def probe(path):
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
     revision = 0 if profile == "stock" else int(profile.split()[1])
-    shift = 24 if revision >= 71 else 0
+    shift, lens_shift, size = ((44, 40, 0xC84) if revision >= 72 else (24, 24, 0xC68) if revision >= 71
+                               else (0, 0, 0xC38 if revision >= 69 else 0xC34))
     if revision >= 68:
-        replay_power(main, revision >= 69, shift)
+        replay_power(main, revision >= 69, shift, lens_shift, size)
     for switch in (0, 1):
         for side in (1, 2):
             replay(main, switch, side, experiment=revision >= 67, recovery=revision >= 70, shift=shift)

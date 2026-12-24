@@ -354,7 +354,7 @@ static void test_sleep_and_wake(void) {
         tick();
         assert(g_offs == 2 && !g_state);
         assert(lens_prepare(&g_ctx, 0));
-        assert(!g_ctx.lens.idle && g_ons == 1 && g_state == 1);
+        assert(!g_ctx.lens.idle && g_ons == 1 && g_state == 1 && g_ctx.lens.waking);
         uint16_t top = 1, bot = 3;
         cfw_lens_rows(&g_ctx, &top, &bot);
         assert(top == 0 && bot == PANEL_H);
@@ -367,7 +367,7 @@ static void test_sleep_cancel(void) {
     fresh(1);
     hide();
     g_now += 1500;
-    assert(lens_prepare(&g_ctx, 0));
+    assert(lens_prepare(&g_ctx, 0) && !g_ctx.lens.waking);
     g_now += 4000;
     tick();
     assert(!g_offs && !g_ctx.lens.ticking);

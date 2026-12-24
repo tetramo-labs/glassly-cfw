@@ -7,9 +7,9 @@
  * Upstream Faceclaw hard-codes the fast profile: it rewrites the flash interval
  * table to 7.5 ms and forces every connection-parameter request to "fast", so
  * the stock 60-second slow-mode timer can never throttle image traffic. That
- * costs battery whenever the phone is merely connected. Here the same two
- * effects are runtime-gated on one context flag; the default (flag clear) is
- * the untouched stock behaviour.
+ * costs battery whenever the phone is merely connected. Here the phone picks
+ * one of three profiles. Without a live framebuffer lease and a direct frame,
+ * everything but FAST is the untouched stock behaviour.
  *
  * STOCK MECHANISM (2.2.9.22, host side of the BLE stack)
  *
@@ -43,23 +43,27 @@
  * WHAT THIS EXTENSION ADDS
  *
  *   Field 127 (phone -> glasses): ['B','L',1,op]
- *     op 0  STOCK  clear the flag; re-request the mode the stock machine wants
- *     op 1  FAST   set the flag; request fast now
- *     op 2  QUERY  no change (the reply below carries the state)
+ *     op 0  BALANCED  the boot default: the stock 15..30 ms link, and slow
+ *                     requests become fast ones while the phone owns the display
+ *     op 1  FAST      7.5 ms / latency 0; every request becomes a fast one
+ *     op 2  QUERY     no change (the reply below carries the state)
+ *     op 3  SAVER     power.c asks for slow while the display is blank; slow is
+ *                     the stock 45..90 ms with latency 0, so the lens never
+ *                     sleeps through a delivery
  *   Field 128 (appended to every settings READ reply):
- *     ['B','L',1, fast, side, wanted_mode, applied_mode, min16, max16, latency16,
+ *     ['B','L',1, mode, side, wanted_mode, applied_mode, min16, max16, latency16,
  *      live_interval16, live_latency16]
+ *     mode is 0 balanced, 1 fast, 3 saver;
  *     min/max/latency are the profile the last request used; the live pair is
  *     the connection as currently negotiated (0 when there is no connection).
  *
- *   With the flag set, hook 1 turns every requested mode into fast (so the
+ *   With ble_fast set, hook 1 turns every requested mode into fast (so the
  *   delayed slow request is neutralised, as upstream does), hook 3 only calls
  *   the link "already fast" when it really runs at 7.5 ms / latency 0 (a phone
  *   or Mac link that starts at 15 or 30 ms otherwise satisfies the stock test
  *   and no request is ever sent), and hook 2 points the profile slot at a RAM
  *   copy of the stock fast entry with min = max = 7.5 ms and latency 0 before
- *   the request is sent. With the flag clear all three hooks are
- *   pass-throughs. Each lens has its own link, so the phone sends the control
+ *   the request is sent. Each lens has its own link, so the phone sends the control
  *   to both. Mode 11 cleanup returns the link to stock.
  *
  *   Field 128 also carries the interval and latency (+0x18/+0x1a) of the
@@ -74,6 +78,7 @@
 #ifndef BLE_LINK_HOST_TEST
 #define BLE_PROFILE_SLOT        (*(volatile const uint8_t **)0x20077630u)
 #define BLE_STOCK_FAST_PROFILE  ((const uint8_t *)0x007bcb9cu)
+#define BLE_STOCK_SLOW_PROFILE  ((const uint8_t *)0x007bcb8cu)
 #define BLE_APPLIED_MODE        (*(volatile uint8_t *)0x2000550fu)
 #define BLE_WANTED_MODE         (*(volatile uint8_t *)0x2000550du)
 #define BLE_SET_WANTED(mode)    (((void (*)(uint32_t))0x0047b52fu)(mode))
@@ -99,9 +104,10 @@
 #define BLE_MODE_SLOW      0xa4u
 #define BLE_FAST_INTERVAL  6u      /* 6 x 1.25 ms = 7.5 ms */
 #define BLE_PROTO_VERSION  1u
-#define BLE_OP_STOCK       0u
+#define BLE_OP_BALANCED    0u
 #define BLE_OP_FAST        1u
 #define BLE_OP_QUERY       2u
+#define BLE_OP_SAVER       3u
 #define BLE_CONN_INTERVAL  0x18u   /* connection record: current interval, 1.25 ms units */
 #define BLE_CONN_LATENCY   0x1au   /* connection record: current slave latency */
 
@@ -114,10 +120,20 @@ static uint32_t ble_read16(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
 }
 
+static int ble_session_live(const customCfwContext *ctx) {
+    return ctx->direct_active && cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK);
+}
+
+#define BLE_COLD __attribute__((noinline, minsize))
+
+BLE_COLD static int ble_holds_fast(const customCfwContext *ctx) {
+    return ctx->ble_fast || (!ctx->ble_saver && ble_session_live(ctx));
+}
+
 /* Hook 1 body: the mode _connectParamReq_impl is about to act on. */
 __attribute__((used, noinline)) uint32_t ble_filter_mode(uint32_t mode) {
     customCfwContext *ctx = BLE_PEEK();
-    if (ctx && ctx->ble_fast) return BLE_MODE_FAST;
+    if (ctx && ble_holds_fast(ctx)) return BLE_MODE_FAST;
     return mode;
 }
 
@@ -125,7 +141,8 @@ __attribute__((used, noinline)) uint32_t ble_filter_mode(uint32_t mode) {
  * "already fast" for any link under 31.25 ms with zero latency, and the
  * request ends there, so a link that came up at the central's default 15 or
  * 30 ms would never be asked for 7.5 ms. While fast mode is on, only a
- * 7.5 ms / latency-0 link counts as fast. */
+ * 7.5 ms / latency-0 link counts as fast. In the other modes a 7.5 ms link
+ * never does, or leaving FAST would keep it. */
 __attribute__((used, noinline)) uint32_t ble_hook_classify(const uint8_t *conn) {
     customCfwContext *ctx = BLE_PEEK();
     if (ctx && ctx->ble_fast) {
@@ -134,20 +151,24 @@ __attribute__((used, noinline)) uint32_t ble_hook_classify(const uint8_t *conn) 
             return BLE_MODE_FAST;
         return BLE_MODE_SLOW;
     }
+    if (ctx && conn && ble_read16(conn + BLE_CONN_INTERVAL) == BLE_FAST_INTERVAL) return BLE_MODE_SLOW;
     return BLE_CLASSIFY(conn);
 }
 
 /* Hook 2: replaces `bl 0x47b940` once the stock code has stored the profile
  * pointer. Runs on the BLE task, so the RAM copy is written here and nowhere
  * else; the control path only flips the flag. */
-__attribute__((used, noinline)) int ble_hook_request(uint32_t mode, void *conn) {
+__attribute__((used, noinline, minsize)) int ble_hook_request(uint32_t mode, void *conn) {
     customCfwContext *ctx = BLE_PEEK();
-    if (ctx && ctx->ble_fast && (mode & 0xffu) == BLE_MODE_FAST) {
-        uint8_t *p = ctx->ble_fast_profile;
-        const uint8_t *stock = BLE_STOCK_FAST_PROFILE;
+    int fast = (mode & 0xffu) == BLE_MODE_FAST;
+    if (ctx && (fast ? ctx->ble_fast : ctx->ble_saver)) {
+        uint8_t *p = fast ? ctx->ble_fast_profile : ctx->ble_slow_profile;
+        const uint8_t *stock = fast ? BLE_STOCK_FAST_PROFILE : BLE_STOCK_SLOW_PROFILE;
         for (uint32_t i = 0; i < sizeof(ctx->ble_fast_profile); i++) p[i] = stock[i];
-        ble_write16(p + 4, BLE_FAST_INTERVAL);
-        ble_write16(p + 6, BLE_FAST_INTERVAL);
+        if (fast) {
+            ble_write16(p + 4, BLE_FAST_INTERVAL);
+            ble_write16(p + 6, BLE_FAST_INTERVAL);
+        }
         ble_write16(p + 8, 0);
         BLE_PROFILE_SLOT = p;
     }
@@ -176,42 +197,42 @@ __attribute__((naked)) void ble_hook_mode(void) {
  * does. The applied-mode byte is cleared first so a request for the mode the
  * link already reports is not dropped as a no-op (the profile behind that
  * mode is what changes); the stack rewrites it when the update completes. */
-static void ble_request(uint32_t mode) {
+BLE_COLD static void ble_request(uint32_t mode) {
     BLE_APPLIED_MODE = 0;
     BLE_SET_WANTED(mode);                       /* also bumps the request generation */
     BLE_DEFER_CANCEL(BLE_REQUEST_CB);
     BLE_DEFER_POST(BLE_REQUEST_CB, mode | ((uint32_t)BLE_REQ_GEN() << 8), 0);
 }
 
-static void ble_set_fast(customCfwContext *ctx, int fast) {
-    if (fast) {
-        ctx->ble_fast = 1;
-        ble_request(BLE_MODE_FAST);
-        return;
-    }
-    ctx->ble_fast = 0;
-    if (BLE_PROFILE_SLOT == ctx->ble_fast_profile) BLE_PROFILE_SLOT = BLE_STOCK_FAST_PROFILE;
-    /* Back to whatever stock currently wants; the hooks are pass-throughs now. */
-    uint32_t wanted = BLE_WANTED_MODE;
-    ble_request(wanted == BLE_MODE_FAST ? BLE_MODE_FAST : BLE_MODE_SLOW);
+static uint8_t ble_mode(const customCfwContext *ctx) {
+    return ctx->ble_fast ? BLE_OP_FAST : ctx->ble_saver ? BLE_OP_SAVER : BLE_OP_BALANCED;
 }
 
-void ble_apply_control(const uint8_t *data, uint32_t len) {
+BLE_COLD static void ble_set_mode(customCfwContext *ctx, uint8_t mode) {
+    uint8_t before = ble_mode(ctx);
+    if (mode == before) return;
+    ctx->ble_fast = mode == BLE_OP_FAST;
+    ctx->ble_saver = mode == BLE_OP_SAVER;
+    if (BLE_PROFILE_SLOT == ctx->ble_fast_profile) BLE_PROFILE_SLOT = BLE_STOCK_FAST_PROFILE;
+    if (BLE_PROFILE_SLOT == ctx->ble_slow_profile) BLE_PROFILE_SLOT = BLE_STOCK_SLOW_PROFILE;
+    if (mode != BLE_OP_FAST && before != BLE_OP_FAST && BLE_WANTED_MODE != BLE_MODE_SLOW) return;
+    ble_request(ble_holds_fast(ctx) || BLE_WANTED_MODE == BLE_MODE_FAST ? BLE_MODE_FAST : BLE_MODE_SLOW);
+}
+
+BLE_COLD void ble_apply_control(const uint8_t *data, uint32_t len) {
     if (len < 4u || data[0] != 'B' || data[1] != 'L' || data[2] != BLE_PROTO_VERSION) return;
     uint8_t op = data[3];
     if (op == BLE_OP_QUERY) return;
-    if (op != BLE_OP_STOCK && op != BLE_OP_FAST) return;
+    if (op > BLE_OP_SAVER) return;
     customCfwContext *ctx = BLE_CTX();
-    if (!ctx) return;
-    if ((op == BLE_OP_FAST) == (ctx->ble_fast != 0)) return;   /* already there */
-    ble_set_fast(ctx, op == BLE_OP_FAST);
+    if (ctx) ble_set_mode(ctx, op);
 }
 
 /* Field 128 on every settings READ reply. */
 unsigned ble_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
     customCfwContext *ctx = BLE_PEEK();
     uint8_t body[17] = {'B', 'L', BLE_PROTO_VERSION, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-    body[3] = (ctx && ctx->ble_fast) ? 1u : 0u;
+    body[3] = ctx ? ble_mode(ctx) : BLE_OP_BALANCED;
     body[4] = (uint8_t)BLE_SIDE();
     body[5] = BLE_WANTED_MODE;
     body[6] = BLE_APPLIED_MODE;
@@ -230,7 +251,7 @@ unsigned ble_append_status(unsigned char *buf, unsigned len, unsigned capacity) 
 }
 
 /* This lens has a live phone connection (the record field 128 reports). */
-static int ble_phone_linked(void) {
+BLE_COLD static int ble_phone_linked(void) {
     const uint8_t *conn = BLE_CONN();
     return conn != 0 && ble_read16(conn + BLE_CONN_INTERVAL) != 0;
 }
@@ -238,5 +259,5 @@ static int ble_phone_linked(void) {
 /* Mode-11 session cleanup: a departing custom app leaves the link at stock speed. */
 static void ble_cleanup_session(void) {
     customCfwContext *ctx = BLE_PEEK();
-    if (ctx && ctx->ble_fast) ble_set_fast(ctx, 0);
+    if (ctx) ble_set_mode(ctx, BLE_OP_BALANCED);
 }

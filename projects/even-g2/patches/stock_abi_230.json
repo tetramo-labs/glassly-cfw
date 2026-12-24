@@ -42,6 +42,7 @@
    "0x0047b5c1": 1,
    "0x0047b891": 1,
    "0x0047c451": 1,
+   "0x007bcb8c": 1,
    "0x007bcb9c": 1,
    "0x2000550d": 1,
    "0x2000550f": 1,
@@ -4551,6 +4552,11 @@
    "label": "stock dependency 005d6234 -> 005dc0a4"
   },
   {
+   "address": "0x007bcb8c",
+   "bytes": "00000000240048000400580205000000",
+   "label": "slow connection profile (ble_link.c battery saver)"
+  },
+  {
    "address": "0x007bcb9c",
    "bytes": "000000000c0018000000580205000000",
    "label": "stock dependency 007b286c -> 007bcb9c (fork)"
@@ -5526,5 +5532,9 @@
  "lens_timing_review": {
   "purpose": "osDelay(ticks) for the shared lens start: refuses interrupt context, then vTaskDelay (0x44bf88); FW_MS_TICK is xTickCount, read by xTaskGetTickCount (0x44c33a)",
   "date": "2026-12-22"
+ },
+ "battery_saver_link_review": {
+  "purpose": "Slow connection profile, 45..90 ms / latency 4 / 6 s timeout, copied to RAM with latency 0 for the phone's battery saver mode; same 16-byte layout as the fast entry that follows it",
+  "date": "2026-12-23"
  }
 }

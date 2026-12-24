@@ -1050,6 +1050,10 @@ void display_copy_hook(void) {
         uint32_t desc[2] = {(uint32_t)(uintptr_t)(fb + fl_off), fl_len};
         FW_FLUSH(desc);
         ctx->direct_active = 1;
+        if (ctx->lens.waking) {
+            ctx->lens.waking = 0u;
+            cfw_scene_restart_clock(ctx);
+        }
         lens_copied(ctx);
     } else {
         ctx->direct_active = 0;

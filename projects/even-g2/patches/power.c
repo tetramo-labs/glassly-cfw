@@ -15,6 +15,7 @@
 #define POWER_UI_MS 6000u
 #define POWER_UI_IDLE (10u * POWER_UI_MS)
 #define POWER_RETRY_TICKS 60000u
+#define POWER_INPUT_MS 5000u
 
 void power_ui_tick(void) {
     uint32_t period = POWER_UI_COMPARE;
@@ -54,7 +55,17 @@ uint32_t power_sleep(uint32_t expected) {
     return result;
 }
 
-static void power_idle(customCfwContext *ctx) {
+BLE_COLD static void power_input(void) {
+    customCfwContext *ctx = peekCustomCfwContext();
+    if (!ctx || !ctx->ble_saver) return;
+    cfw_power *p = &ctx->power;
+    p->input_tick = FW_MS_TICK;
+    p->input = 1;
+    p->slow = 0;
+    if (BLE_WANTED_MODE == BLE_MODE_SLOW && ble_phone_linked() && ble_session_live(ctx)) ble_request(BLE_MODE_FAST);
+}
+
+BLE_COLD static void power_idle(customCfwContext *ctx) {
     cfw_lens_panel *lp = &ctx->lens;
     cfw_power *p = &ctx->power;
     int linked = ble_phone_linked();
@@ -64,10 +75,11 @@ static void power_idle(customCfwContext *ctx) {
         (lp->dark ? lease && (p->options & 2u) : lp->idle) &&
         !ctx->direct_pending && LENS_FW_PANEL_STATE() == 0;
     p->blank = blank;
-    int slow = blank && !ctx->ble_fast && !ctx->mic_hw_armed && !ctx->mic_settle_stage &&
+    if (p->input && (uint32_t)(FW_MS_TICK - p->input_tick) >= POWER_INPUT_MS) p->input = 0;
+    int slow = blank && ctx->ble_saver && !p->input && !ctx->mic_hw_armed && !ctx->mic_settle_stage &&
         !*CODEC_ON_FLAG && !*CODEC_I2S_INIT;
     if (!slow) {
-        if (p->slow && linked && !ctx->ble_fast && BLE_WANTED_MODE == BLE_MODE_SLOW)
+        if ((p->slow || ble_holds_fast(ctx)) && linked && !ctx->ble_fast && BLE_WANTED_MODE == BLE_MODE_SLOW)
             ble_request(BLE_MODE_FAST);
         p->slow = 0;
     } else if (!p->slow || (uint32_t)(FW_MS_TICK - p->slow_tick) >= POWER_RETRY_TICKS) {
@@ -139,7 +151,7 @@ void power_check(void) {
     if (ctx) power_idle(ctx);
 }
 
-static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
+BLE_COLD static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
     customCfwContext *ctx = peekCustomCfwContext();
     if (!ctx) return len;
     cfw_power *p = &ctx->power;

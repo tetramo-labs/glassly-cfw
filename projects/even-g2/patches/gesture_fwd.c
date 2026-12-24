@@ -39,6 +39,7 @@ int *gesture_ring_press_mode_impl(void *ctx, const unsigned char *event)
     if (!event || !mode || *mode != GESTURE_APP_EVENHUB || !cfw_fb_lease_active()) return mode;
     uint32_t subtype = (uint32_t)event[2] | ((uint32_t)event[3] << 8) |
                        ((uint32_t)event[4] << 16) | ((uint32_t)event[5] << 24);
+    if (subtype != GESTURE_SUBTYPE_HEAD_DOWN) power_input();
     if (event[0] == 4 && event[1] == 0 && subtype == GESTURE_SUBTYPE_RING_PRESS) {
         GESTURE_FW_SYSEVT(0, 0, 0, GESTURE_ET_RING_PRESS, 0, 4);
     } else if ((subtype == GESTURE_SUBTYPE_HEAD_UP || subtype == GESTURE_SUBTYPE_HEAD_DOWN) &&
@@ -112,7 +113,9 @@ int headup_gate_impl(int stock_result, const unsigned char *message);
 int headup_gate_impl(int stock_result, const unsigned char *message)
 {
     if (message && stock_result == 1) {
-        faceclaw_idle_input_forward(*(const unsigned char *const *)(message + 8));
+        const unsigned char *record = *(const unsigned char *const *)(message + 8);
+        if (record && record[4] != GESTURE_SUBTYPE_HEAD_DOWN) power_input();
+        faceclaw_idle_input_forward(record);
     }
     return stock_result;
 }

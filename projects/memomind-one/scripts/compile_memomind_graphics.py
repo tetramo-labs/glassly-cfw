@@ -208,6 +208,12 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
         flags += ["-DMM_NOTIFICATION_RELAY=1"]
     if microphone_control:
         flags += ["-DMM_MICROPHONE_CONTROL=1"]
+    ble_microphone = microphone_control and ble_probe and cfw_revision >= 31
+    if ble_microphone:
+        flags += ["-DMM_BLE_MICROPHONE=1"]
+    gesture_control = flash_canary and input_observer and wake_control and cfw_revision >= 31
+    if gesture_control:
+        flags += ["-DMM_GESTURE_CONTROL=1"]
     if sensor_capture:
         flags += ["-DMM_SENSOR_CAPTURE=1"]
     if ble_probe:
@@ -278,6 +284,10 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
         retain += ["-Wl,--undefined=glassly_flash_read_command", "-Wl,--undefined=glassly_flash_read_native"]
     if microphone_control:
         retain += ["-Wl,--undefined=glassly_microphone_"+name+"_entry" for name in ("task","spp","iap2","link")]
+    if ble_microphone:
+        retain += ["-Wl,--undefined=glassly_microphone_"+name for name in ("route","channel")]
+    if gesture_control:
+        retain += ["-Wl,--undefined=glassly_wake_word"]
     if sensor_capture:
         retain += ["-Wl,--undefined=glassly_sensor_"+name+"_entry" for name in ("imu","als")]
     if notification_relay:
@@ -335,6 +345,8 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
               "rect_copy": rect_copy,
               "raw_present": raw_present,
               "ble_probe": ble_probe,
+              "ble_microphone": ble_microphone,
+              "gesture_control": gesture_control,
               "lean_diagnostics": lean_diagnostics,
               "lean_capabilities": lean_capabilities,
               "command_bundles": command_bundles,

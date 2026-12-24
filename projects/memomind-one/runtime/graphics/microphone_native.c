@@ -1,6 +1,9 @@
 /* MIT. Native calls that change recording state run only on the app worker. */
 #include "microphone_native.h"
 #include "flash_canary.h"
+#ifdef MM_BLE_MICROPHONE
+#include "ble_probe.h"
+#endif
 #ifdef MM_SENSOR_CAPTURE
 #include "sensor_capture.h"
 #endif
@@ -19,8 +22,10 @@ extern void *mm_microphone_memory(uintptr_t);
 #define WATCH_EVENT 0x291u
 #define LEASE 90000u
 #define PERIOD 1000u
+/* The Bluetooth core sends each stock recording frame as one notification. */
+#define RECORDING_FRAME 404u
 enum { IDLE,CONFIGURED,STARTING,STREAMING,STOPPING,FAULT };
-enum { OK,BUSY,NO_LINK,UNSUPPORTED,QUEUE,NATIVE,EXPIRED,DISCONNECTED,CANCELLED,START_TIMEOUT,OWNER_CHANGED,SCHEDULE };
+enum { OK,BUSY,NO_LINK,UNSUPPORTED,QUEUE,NATIVE,EXPIRED,DISCONNECTED,CANCELLED,START_TIMEOUT,OWNER_CHANGED,SCHEDULE,PACKET };
 typedef struct {
     uint32_t magic,serial,completed,generation,deadline,started,frames,native_status;
     uint8_t peer[6];uint16_t channel;
@@ -40,6 +45,12 @@ static uint16_t half(uintptr_t a){volatile uint8_t *p=MEM(a);return (uint16_t)(p
 static uint32_t word(const uint8_t *p){return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static int live(const owner *o,uint32_t t){return o->active && (int32_t)(o->deadline-t)>0;}
 static int connected(const owner *o){
+#ifdef MM_BLE_MICROPHONE
+    if(o->transport==MM_MICROPHONE_BLE){
+        uint8_t peer[6];uint16_t limit;
+        return glassly_ble_recording(peer,&limit)==o->channel && equal(o->peer,peer);
+    }
+#endif
     return (*MEM(0x02013c7c)&(1u<<o->transport)) &&
         equal(o->peer,MEM(o->transport?0x02013c8f:0x02013c83)) &&
         o->channel==half(o->transport?0x02013c80:0x02013c7e);
@@ -66,7 +77,18 @@ static void stop(owner *o){
     else {o->phase=STOPPING;if(rc)o->error=NATIVE;}
     unlock();
 }
+#ifdef MM_BLE_MICROPHONE
+/* The stock start message of a BLE recording names no characteristic and is never sent. */
+static void announce_start(void){
+    volatile uint8_t *t=MEM(0x02011958);
+    uint8_t start[6]={0x52,0x11,*MEM(0x0201194f),t[2],t[1],t[0]};
+    (void)glassly_ble_recording_send(start,sizeof(start));
+}
+#endif
 static void update(owner *o,uint32_t t){
+#ifdef MM_BLE_MICROPHONE
+    int announce=0;
+#endif
     lock();
     if(o->active && !live(o,t)){o->active=0;o->error=EXPIRED;}
     if(o->owned && !connected(o)){o->active=0;o->error=DISCONNECTED;}
@@ -74,11 +96,20 @@ static void update(owner *o,uint32_t t){
     if(o->owned && o->phase==STREAMING && !*MEM(0x0201196c)){o->active=0;o->error=NATIVE;}
     if(o->owned && *MEM(0x0201196c)){
         if(!native_owned(o)){o->active=0;o->owned=0;o->phase=FAULT;o->error=OWNER_CHANGED;}
-        else if(o->active)o->phase=STREAMING;
+        else if(o->active){
+#ifdef MM_BLE_MICROPHONE
+            announce=o->phase==STARTING && o->transport==MM_MICROPHONE_BLE;
+#endif
+            o->phase=STREAMING;
+        }
     }
     int stopping=o->owned && !o->active;
     if(!o->owned && !o->active && o->phase!=FAULT)o->phase=IDLE;
-    unlock();if(stopping)stop(o);
+    unlock();
+#ifdef MM_BLE_MICROPHONE
+    if(announce)announce_start();
+#endif
+    if(stopping)stop(o);
 }
 static int supported(const uint8_t *p){
     static const uint8_t config[8]={0,1,3,0,160,0,160,0};
@@ -136,12 +167,26 @@ static void configure(owner *o,const uint8_t *p){
         unlock();return;
     }
     if(o->owned || (p[12] && (*MEM(0x0201196c) || *MEM(0x02011968)))){o->error=BUSY;unlock();return;}
-    unsigned links=*MEM(0x02013c7c)&3u;
-    if(p[12] && links!=1 && links!=2){o->error=NO_LINK;unlock();return;}
+    unsigned links=*MEM(0x02013c7c)&3u,transport=links==2,ble=0;
+#ifdef MM_BLE_MICROPHONE
+    uint8_t phone[6];uint16_t limit=0,handle=p[12]?glassly_ble_recording(phone,&limit):0;
+    if(handle){
+        if(limit<RECORDING_FRAME){o->error=PACKET;unlock();return;}
+        transport=MM_MICROPHONE_BLE;ble=1;
+    }
+#endif
+    if(p[12] && !ble && links!=1 && links!=2){o->error=NO_LINK;unlock();return;}
     if(o->generation==UINT32_MAX){o->error=SCHEDULE;unlock();return;}
     o->generation++;o->flags=p[12];o->error=OK;o->native_status=0;o->frames=0;o->started=t;
     o->deadline=t+LEASE;o->active=1;o->owned=p[12]!=0;o->phase=o->owned?STARTING:CONFIGURED;
-    if(o->owned){o->transport=links==2;for(unsigned i=0;i<6;i++)o->peer[i]=MEM(o->transport?0x02013c8f:0x02013c83)[i];o->channel=half(o->transport?0x02013c80:0x02013c7e);}
+    if(o->owned){
+        o->transport=(uint8_t)transport;
+#ifdef MM_BLE_MICROPHONE
+        if(ble){for(unsigned i=0;i<6;i++)o->peer[i]=phone[i];o->channel=handle;}
+        else
+#endif
+        {for(unsigned i=0;i<6;i++)o->peer[i]=MEM(transport?0x02013c8f:0x02013c83)[i];o->channel=half(transport?0x02013c80:0x02013c7e);}
+    }
     uint32_t generation=o->generation;unlock();
     if(watch(generation)){lock();o->active=0;o->owned=0;o->phase=FAULT;o->error=SCHEDULE;unlock();return;}
     if(!o->owned)return;
@@ -184,6 +229,28 @@ void glassly_microphone_link(uint32_t transport,uint32_t up,const uint8_t *peer)
     owner *o=get();if(!o || up || !peer)return;
     lock();if(o->owned && transport==o->transport && equal(o->peer,peer)){o->active=0;o->error=DISCONNECTED;}unlock();
 }
+#ifdef MM_BLE_MICROPHONE
+static uint16_t ble_channel(const uint8_t *peer){
+    owner *o=get();uint16_t channel=0xffffu;
+    if(!o)return channel;
+    lock();if(o->owned && o->transport==MM_MICROPHONE_BLE && (!peer || equal(o->peer,peer)))channel=o->channel;unlock();
+    return channel;
+}
+/* Replaces the stock recorder's transport choice (0420978e): 0 BLE, 1 SPP, 2 iAP2, 4 none. */
+uint32_t glassly_microphone_route(const uint8_t *peer){
+    if(peer && ble_channel(peer)!=0xffffu)return 0;
+    typedef uint32_t (*f)(const uint8_t *);
+    uint32_t link=FN(0x04246384u,f)(peer);
+    return link==2?0:link<2?link+1:link==3?3:4;
+}
+/* Replaces the stock channel lookup of that transport (04209a00). */
+uint32_t glassly_microphone_channel(uint32_t transport){
+    typedef uint32_t (*f)(void);
+    if(transport==1)return FN(0x04246392u,f)();
+    if(transport==2)return FN(0x042463b4u,f)();
+    return transport?0xffffu:ble_channel(0);
+}
+#endif
 static int allow(const uint8_t *peer,unsigned transport,uint32_t channel,const uint8_t *data,uint32_t n){
     owner *o=get();if(!o)return 0;
     uint32_t t=now();int result;

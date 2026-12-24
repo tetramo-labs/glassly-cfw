@@ -54,7 +54,7 @@ final class MicrophoneControlTests: XCTestCase {
 
     func testInvalidAndInconsistentState() throws {
         for change: [String: Any] in [["serial": -1], ["serial": 4_294_967_296 as UInt64], ["completed": 2],
-                                      ["pending": 1], ["phase": 6], ["error": 12], ["nativeActive": 0], ["result": "unexpected"],
+                                      ["pending": 1], ["phase": 6], ["error": 13], ["nativeActive": 0], ["result": "unexpected"],
                                       ["stateHex": ""], ["stateHex": "4d43010100010000a000a00002010101000000a000"]]
         {
             XCTAssertThrowsError(try MicrophoneSnapshot.decode(message(change)))

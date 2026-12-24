@@ -23,6 +23,7 @@ class MicrophoneMachine(CanaryMachine):
         if any(lo<=address and address+size<=hi for lo,hi in ((0x02011968,0x0201196d),(0x020127e0,0x020127e6),(0x02013c7c,0x02013c96))):
             if writing:assert self.app
             return 'native-recording-state'
+        if self.build.get('ble_microphone') and not writing and (address,size)==(0x0201223c,4):return 'empty-gatt-service-list'
         return super().region(address,size,writing)
     def native(self,name,args):
         if name.startswith('mic_'):

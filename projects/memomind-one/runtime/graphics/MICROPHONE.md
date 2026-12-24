@@ -24,7 +24,8 @@ A bounded JSON response carries the21-byte `MC` status in `stateHex`, plus
 shutdown. Poll status until the matching serial completes. Phases are idle0,
 configured1, starting2, streaming3, stopping4 and fault5. Errors are none0,
 busy1, no/unresolved link2, unsupported3, queue4, native5, expired6,
-disconnected7, cancelled8, start timeout9, owner changed10 and schedule11.
+disconnected7, cancelled8, start timeout9, owner changed10, schedule11 and,
+from revision31, packet12.
 Top-level `result` reports malformed, unsupported, busy or unavailable admission.
 
 The native app task0x13 owns start/stop/configuration. Native recording startup
@@ -42,6 +43,14 @@ remains stopping with `nativeActive=1`, rather than falsely reporting success.
 A failed timer reschedule cuts transmission and attempts shutdown synchronously.
 If shutdown also fails, another explicit stop is needed; this is not a proven
 hardware power-off guarantee. Foreign recording ownership is never stopped.
+
+From revision31 a phone on Bluetooth LE records without a2024 channel. It
+subscribes to characteristic0x9403 of service0x9400 and then configures as
+above. The route is fixed at configure time: a subscribed, accepted BLE phone
+comes first, then SPP or iAP2 as before. The52/11 start notification and each
+404-byte52/92 record arrive as one notification apiece, so a phone whose largest
+notification is under404 bytes gets error12. Unsubscribing or disconnecting
+ends the recording with error7.
 
 Mode11 and launcher destruction cancel queued configuration and release the
 microphone. Display frame release alone does not. Glassly's display clear uses

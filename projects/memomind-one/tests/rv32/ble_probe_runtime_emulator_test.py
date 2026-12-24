@@ -29,6 +29,7 @@ GM_BLE_LINK, GM_PHONE, ADVERTISING, LE_CONNECTED = 0x02012077, 0x02012088, 0x020
 PEER = bytes.fromhex("a1b2c3d4e5f6")
 OTHER = bytes.fromhex("010203040506")
 REVISION = 0
+CHARACTERISTICS = 2
 
 
 class BleMachine(SensorMachine):
@@ -78,7 +79,7 @@ class BleMachine(SensorMachine):
             self.gatt_calls.append(name)
             assert a0 in self.gatt_services
             desc = self.read(a1, 0x68)
-            assert desc[4] == 1 and struct.unpack_from("<H", desc, 8)[0] in (0x9401, 0x9402)
+            assert desc[4] == 1 and struct.unpack_from("<H", desc, 8)[0] in (0x9401, 0x9402, 0x9403)
             assert struct.unpack_from("<I", desc, 0x18)[0] == 0xffffffff and desc[0x1e] == 0x1e and desc[0x1f] == 0
             callbacks = struct.unpack_from("<III", desc, 0x58)
             assert callbacks == tuple(self.symbols[s] for s in ("glassly_ble_on_read", "glassly_ble_on_write", "glassly_ble_on_cccd"))
@@ -211,7 +212,7 @@ class BleLinkTests(unittest.TestCase):
         before = m.status()
         self.assertEqual((before["service"], before["gm"], before["ota"]), (0, 0, 0))
         self.assertEqual(m.probe(b"BP\x01\x01")["result"], "ok")
-        self.assertEqual(m.gatt_calls, ["gatt_register_service", "gatt_register_chara", "gatt_register_chara",
+        self.assertEqual(m.gatt_calls, ["gatt_register_service", *["gatt_register_chara"]*CHARACTERISTICS,
                                         "adv_resume", "gatt_run_registration", "gatt_add_listener"])
         self.assertEqual(m.listeners, [m.symbols["glassly_ble_on_link"]])
         s = m.status()
@@ -223,7 +224,7 @@ class BleLinkTests(unittest.TestCase):
     def test_boot_registration_appends_nodes_without_its_own_kick(self):
         m = BleMachine()
         m.call("glassly_ble_boot_register")
-        self.assertEqual(m.gatt_calls, ["gatt_register_service", "gatt_register_chara", "gatt_register_chara", "gatt_add_listener"])
+        self.assertEqual(m.gatt_calls, ["gatt_register_service", *["gatt_register_chara"]*CHARACTERISTICS, "gatt_add_listener"])
         m.assign_handles()
         s = m.status(); self.assertEqual((s["gm"], s["ota"], s["gmValue"]), (1, 1, 0x42))
 
@@ -443,8 +444,9 @@ def main():
     build = json.loads((G.BUILD/"build.json").read_text())
     G.PINNED_SHA = S.SCENE_SHA = build["blob_sha256"]
     assert build.get("ble_probe") is True, "Expected a --ble-probe build"
-    global REVISION
+    global REVISION, CHARACTERISTICS
     REVISION = build["cfw_revision"] & 0xff
+    CHARACTERISTICS = 3 if build.get("ble_microphone") else 2
     result = unittest.TextTestRunner(verbosity=2, failfast=True).run(unittest.defaultTestLoader.loadTestsFromTestCase(BleLinkTests))
     args.report.write_text(json.dumps({"passed": result.wasSuccessful(), "groups": result.testsRun, "runtimeSHA256": G.PINNED_SHA,
                                        "hardwareTested": False, "gattNativesMocked": True}, indent=2)+"\n")

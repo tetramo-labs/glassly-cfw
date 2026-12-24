@@ -61,6 +61,33 @@ drop count. Sequence starts at1, accepts UINT32_MAX once, then sets `exhausted`;
 further eligible events only increment drops, never wrap sequence. Stop and use
 a fresh nonce for a new session.
 
+## Revision 31 masks
+
+The mask is a set of bits; earlier revisions refuse the ones they do not know.
+
+| Bit | From | Records |
+| --- | --- | --- |
+| 1 | 1 | Buttons and navigation (class2) |
+| 2 | 1 | Every head IMU event (class3) |
+| 4 | 29 | Wear state (class8, id1 worn,0 not worn) |
+| 8 | 31 | Nod and shake (class3 ids1 and4), with their detector running |
+| 16 | 31 | Left and right (class3 ids7 and8), with their detector running |
+| 32 | 31 | Wake word hits (class9 id1) |
+
+Bits8 and16 turn the stock detector on; bit2 alone only observes it. The
+detector runs one pair at a time and nod/shake wins. Stock notifications turn
+nod/shake detection off when they close, so the timer asserts the wanted pair
+again every500 ticks. The end of the session turns off what it turned on.
+
+From revision31 a subscribe with the current nonce and a different mask changes
+the mask in place and keeps the sequence and the unread records, so a poll can
+still return records the new mask leaves out. A different nonce is still
+`session-conflict`.
+
+A wake word hit no longer opens the stock assistant, whether or not anyone
+subscribed to bit32. The bit does not switch the wake word itself on; that is
+service1 command0x38.
+
 ## Ownership and observation
 
 An independent hidden LVGL image child stores the callback tag for finding the

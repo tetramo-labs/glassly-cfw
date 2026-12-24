@@ -48,7 +48,7 @@ public struct MicrophoneSnapshot: Equatable, Sendable {
                         frames: UInt32(b[15]) | UInt32(b[16]) << 8 | UInt32(b[17]) << 16 | UInt32(b[18]) << 24,
                         nativeStatus: uint("nativeStatus"), pending: pending != 0, active: b[3] != 0,
                         streaming: b[13] != 0, nativeActive: nativeActive != 0,
-                        phase: UInt8(uint("phase", maximum: 5)), error: UInt8(uint("error", maximum: 11)))
+                        phase: UInt8(uint("phase", maximum: 5)), error: UInt8(uint("error", maximum: 12)))
     }
 }
 

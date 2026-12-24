@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--gesture-control', action='store_true', help='Revision 31 profile: head detection control and wake word')
     args = parser.parse_args(); out = args.output.resolve(); out.mkdir(parents=True, exist_ok=False)
     sources = [ROOT/'runtime/graphics/tests/test_input.c', ROOT/'runtime/graphics/graphics.c',
                ROOT/'runtime/graphics/scene_session.c', ROOT/'runtime/graphics/native_text.c',
@@ -26,6 +27,7 @@ def main():
     flags = ['-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
              '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-DMM_GRAPHICS_INPUT=1',
              '-DMM_GRAPHICS_SCENE=1', '-I'+str(ROOT/'runtime/graphics'), '-I'+str(ROOT/'runtime/portable')]
+    if args.gesture_control: flags += ['-DMM_GESTURE_CONTROL=1']
     command = ['clang', *flags, *map(str, sources), '-o', str(out/'test_input')]
     report = {'format': 'memomind-input-host-tests-v1', 'passed': False, 'source_sha256': hashes,
               'build_command': command, 'hardware_tested': False,
@@ -61,7 +63,7 @@ def main():
                 for record in reply['records']:
                     assert set(record) == {'tick', 'sequence', 'id', 'class'}
                     assert 0 <= record['tick'] <= 0xffffffff and 1 <= record['sequence'] <= 0xffffffff
-                    assert record['class'] in (2, 3)
+                    assert record['class'] in (2, 3, 8, 9)
         report['validated_json_replies'] = len(replies)
         report['source_drift'] = [p for p, digest in hashes.items() if hashlib.sha256((ROOT/p).read_bytes()).hexdigest() != digest]
         assert not report['source_drift']

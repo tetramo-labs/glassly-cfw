@@ -32,6 +32,9 @@ def jal(address,target):
     delta=target-address;require(-(1<<20)<=delta<(1<<20) and delta%2==0,'JAL range')
     ins=((delta>>20&1)<<31)|((delta>>1&1023)<<21)|((delta>>11&1)<<20)|((delta>>12&255)<<12)|(1<<7)|0x6f
     return struct.pack('<I',ins)
+def call(address,target):
+    delta=target-address;hi=(delta+0x800)>>12;lo=delta-(hi<<12)
+    return struct.pack('<II',((hi&0xfffff)<<12)|(1<<7)|0x17,((lo&4095)<<20)|(1<<15)|(1<<7)|0x67)
 BLE_ADV_STOP_SITES=(0x042e0ff6,0x042e1020,0x042e2062,0x042df852,0x042d5b56)
 def apply_ble_link(body,symbols,blob_bytes):
     def target(name):
@@ -47,6 +50,21 @@ def apply_ble_link(body,symbols,blob_bytes):
     stop=target('glassly_adv_stop')
     for address in BLE_ADV_STOP_SITES:
         patch(address,jal(address,0x042d556a),jal(address,stop),'ble-adv-stop')
+    return edits
+def apply_phone_input(body,symbols,blob_bytes):
+    """Revision 31: record to a BLE phone and hand wake word hits to the observer."""
+    def target(name):
+        address=symbols[name];require(ENTRY<=address<ENTRY+blob_bytes and address%2==0,name+' outside runtime')
+        return address
+    edits=[]
+    def patch(address,before,after,purpose):
+        off=address-BODY_BASE;require(len(before)==len(after) and body[off:off+len(before)]==before,purpose+' witness differs')
+        body[off:off+len(after)]=after
+        edits.append(dict(address=address,before=before.hex(),after=after.hex(),purpose=purpose))
+    patch(0x0420978e,bytes.fromhex('411122c406c60008'),jump(target('glassly_microphone_route')),'recording-transport')
+    patch(0x04209a00,bytes.fromhex('411122c600088547'),jump(target('glassly_microphone_channel')),'recording-channel')
+    patch(0x0424acc4,bytes.fromhex('b7e635049386862c'),call(0x0424acc4,target('glassly_wake_word')),'wake-word')
+    patch(0x0424acd2,jal(0x0424acd2,0x04248c54),bytes.fromhex('13000000'),'wake-word-stock-voice')
     return edits
 def construct(source,blob,build):
     require(build.get('minimal_launcher') and build.get('diagnostic_commands') and build.get('reset_undo_trim'),'Requires minimal launcher diagnostic profile')
@@ -136,6 +154,9 @@ def construct(source,blob,build):
         edits.append(dict(address=address,before=before,after=after.hex(),purpose='ble-boot-register'))
     if build.get('ble_probe') and revision>=25:
         edits+=apply_ble_link(body,build['symbols'],len(blob))
+    if build.get('ble_microphone') or build.get('gesture_control'):
+        require(build.get('ble_microphone') and build.get('gesture_control') and revision>=31,'Invalid phone input profile')
+        edits+=apply_phone_input(body,build['symbols'],len(blob))
     allowed={i for row in gates+edits for i in range(row['address']-BODY_BASE,row['address']-BODY_BASE+len(bytes.fromhex(row['after'])))}
     changed=[i for i,(a,b) in enumerate(zip(original,body)) if a!=b]
     require(set(changed)<=allowed and len(body)==len(original),'Change outside fixed lifecycle gates')

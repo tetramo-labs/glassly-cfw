@@ -5,6 +5,19 @@
 static uint8_t head_state,wear_state;
 #define MM_INPUT_HEAD_STATE head_state
 #define MM_INPUT_WEAR_STATE wear_state
+#ifdef MM_GESTURE_CONTROL
+static uint8_t detectors,wake_hits,voice_flags;
+static unsigned nod_on,nod_off,turn_on,turn_off,wake_unready,detect_refused;
+static void nod(unsigned on) {if(on){nod_on++;if(!detect_refused)detectors|=1;} else {nod_off++;detectors&=2;}}
+static void turn(unsigned on) {if(on){turn_on++;if(!detect_refused)detectors|=2;} else {turn_off++;detectors&=1;}}
+#define MM_INPUT_DETECTORS detectors
+#define MM_INPUT_NOD_ON() nod(1)
+#define MM_INPUT_NOD_OFF() nod(0)
+#define MM_INPUT_TURN(on) turn(on)
+#define MM_INPUT_WAKE_HITS wake_hits
+#define MM_INPUT_WAKE_READY() (!wake_unready)
+#define MM_INPUT_VOICE_FLAGS voice_flags
+#endif
 #include "../input.c" /* Production TU included for explicit sequence-exhaustion boundary injection. */
 #include <assert.h>
 #include <stdlib.h>
@@ -241,10 +254,49 @@ static void wear_state_reports(void) {
     head_state=0;stop(9,"ok");
     wear_state=1;subscribe(9,3,"ok");o=current();tick_once();assert(o->sequence==0);
     wear_state=0;stop(9,"ok");
-    uint8_t wide[7]={1,1,8};put32(wide+3,9);
+    uint8_t wide[7]={1,1,INPUT_MASKS+1};put32(wide+3,9);
     uint8_t e=8;void *r=command(wide,7,1,&e);assert(r && strstr(r,"invalid"));release(&r);
     assert(!images && !timers && !own_allocations);
 }
+#ifdef MM_GESTURE_CONTROL
+static void gesture_detection(void) {
+    subscribe(9,2,"ok");tick_once();assert(!nod_on && !turn_on);
+    subscribe(9,2|8|16,"ok");input_owner *o=current();
+    now_value+=20;tick_once();assert(nod_on==1 && !turn_on && detectors==1);
+    observe(3,1,0);observe(3,4,0);assert(o->sequence==2 && last_id(o)==4);
+    now_value+=20;tick_once();assert(nod_on==1);
+    detectors=0;now_value+=20;tick_once();assert(nod_on==1);
+    now_value+=500;tick_once();assert(nod_on==2 && detectors==1);
+    subscribe(9,16,"ok");now_value+=20;tick_once();assert(nod_off==1 && turn_on==1 && detectors==2);
+    observe(3,7,0);observe(3,8,0);assert(o->sequence==4 && last_id(o)==8);
+    observe(3,1,0);head_state=3;tick_once();assert(o->sequence==4);
+    detect_refused=1;detectors=0;now_value+=500;tick_once();now_value+=500;tick_once();assert(turn_on==3);
+    detect_refused=0;now_value+=500;tick_once();assert(turn_on==4 && detectors==2);
+    subscribe(9,1,"ok");now_value+=20;tick_once();assert(turn_off==1 && !detectors);
+    subscribe(9,8,"ok");now_value+=20;tick_once();assert(detectors==1);
+    stop(9,"ok");assert(!detectors && nod_off==2 && turn_off==1);
+    head_state=0;subscribe(9,8,"ok");tick_once();assert(detectors==1);
+    now_value+=MM_INPUT_LEASE_TICKS;tick_once();assert(!detectors && !images && !timers && !own_allocations);
+}
+static void mask_changes_keep_the_session(void) {
+    head_state=3;wear_state=1;subscribe(9,2,"ok");input_owner *o=current();
+    tick_once();assert(o->sequence==1);
+    subscribe(9,2|4|32,"ok");assert(current()==o && o->mask==38 && o->sequence==1);
+    tick_once();assert(o->sequence==2 && o->records[(o->head+1u)%MM_INPUT_CAPACITY].class_id==8);
+    subscribe(9,2|4,"ok");tick_once();assert(o->sequence==2);
+    head_state=wear_state=0;stop(9,"ok");
+}
+static void wake_word_hits(void) {
+    voice_flags=0xe5;wake_hits=255;subscribe(9,32,"ok");input_owner *o=current();
+    tick_once();assert(!o->sequence);
+    glassly_wake_word();assert(voice_flags==0x85 && !wake_hits);
+    tick_once();tick_once();assert(o->sequence==1 && last_id(o)==1 && o->records[o->head].class_id==9);
+    subscribe(9,1,"ok");glassly_wake_word();tick_once();assert(o->sequence==1);
+    subscribe(9,33,"ok");tick_once();assert(o->sequence==1);
+    wake_unready=1;glassly_wake_word();assert(wake_hits==1);tick_once();assert(o->sequence==1);
+    wake_unready=0;stop(9,"ok");
+}
+#endif
 static void acknowledgements_and_sessions(void) {
     subscribe(0xaabbccdd,3,"ok");input_owner *o=current();
     for(unsigned i=0;i<12;i++) {now_value=i;observe(2,0x1f7b,0);}
@@ -258,7 +310,10 @@ static void acknowledgements_and_sessions(void) {
     uint32_t renewed=o->renewed;now_value=20;
     poll(o->nonce,13,"invalid");assert(o->count==9 && o->renewed==renewed);
     poll(99,3,"session-conflict");stop(99,"session-conflict");
-    subscribe(99,3,"session-conflict");subscribe(o->nonce,1,"session-conflict");
+    subscribe(99,3,"session-conflict");
+#ifndef MM_GESTURE_CONTROL
+    subscribe(o->nonce,1,"session-conflict");
+#endif
     assert(o->renewed==renewed && o->sequence==12);
     subscribe(o->nonce,3,"ok");assert(o->renewed==20 && o->sequence==12 && o->count==9);
     now_value=21;execute((uint8_t[]){1,0},2,"ok");
@@ -324,7 +379,11 @@ static void malformed_worker_envelopes(void) {
     glassly_input_display(0);glassly_graphics_display(0);
 }
 int main(void) {
-    passive_and_validation();filter_and_masks();clear_all();head_state_transitions();clear_all();wear_state_reports();clear_all();acknowledgements_and_sessions();
+    passive_and_validation();filter_and_masks();clear_all();head_state_transitions();clear_all();wear_state_reports();clear_all();
+#ifdef MM_GESTURE_CONTROL
+    gesture_detection();clear_all();mask_changes_keep_the_session();clear_all();wake_word_hits();clear_all();
+#endif
+    acknowledgements_and_sessions();
     overflow_and_sequence_exhaustion();clear_all();lifecycle_and_failures();malformed_worker_envelopes();clear_all();
     assert(source_calls==0 && input_sends==sends);
     printf("PASS input: strict copied requests; all16777216 class/id pairs; ACK retention, overflow, exhaustion, wrap, hidden lifecycle and failures; %u replies\n",sends);

@@ -1,5 +1,49 @@
 # MemoMind One firmware investigation
 
+Revision 31 (`phone-input-001`) gives a phone on Bluetooth LE, which is how an
+iPhone connects, the glasses microphone, and gives every phone the stock head
+gesture detectors and the stock "Hey Memo" wake word.
+
+*Microphone.* Service 0x9400 gains a third characteristic, 0x9403, next to the
+GM (0x9401) and OTA (0x9402) ones. When the accepted phone has subscribed to it,
+the leased recording of service 15 command 0x77 goes there instead of to SPP or
+iAP2, with the same configuration, lease and 404-byte Opus frames, one frame per
+notification every 160 ms. A phone whose largest notification is smaller than a
+frame is refused with the new error 12. The stock recorder already has a BLE
+transport that its lookups never pick: they are replaced at `0420978e`
+(transport of a peer) and `04209a00` (channel of a transport). Its start message
+names no characteristic, so the runtime sends that one itself. The Bluetooth
+core is unpatched. A disconnect or an unsubscribe ends the recording.
+
+*Head gestures.* The stock firmware detects a nod or shake only while a
+notification or call is showing, and left/right only in its own lists. Observer
+mask 8 now runs nod/shake detection (`0422877c`/`04228892`) and mask 16
+left/right detection (`042286a2`) for as long as the subscription lives. The
+detector runs one pair at a time, so nod/shake wins when both are asked for.
+
+*Wake word.* The hook at `0424acc4` replaces the stock voice start of a wake word
+hit, so the stock assistant screen no longer covers Glassly; observer mask 32
+reports each hit as class 9 id 1. Listening for the word is still switched by
+the stock setting (service 1 command 0x38, status field `kws_wakeup`).
+
+A subscribe with the current nonce and another mask now changes the mask in
+place. The new code is built only for revision 31 and later
+(`-DMM_BLE_MICROPHONE`, `-DMM_GESTURE_CONTROL`); revision 30 rebuilds byte for
+byte from these sources. Revision 31 includes revision 30's panel power control,
+which has not been flashed either, because released apps use mode 42 on every
+revision from 30 up. Runtime 86,272 B (12,032 B free); the image, relabelled
+2.0.3.127 as before, is 2,245,193 B (`e2dd2e18…`). Emulator test
+`tests/rv32/phone_input_runtime_emulator_test.py`, and the BLE link, classic
+microphone and panel tests on the revision 31 runtime, pass. The offline
+regression (`regression-31-01`) passes 146 of 155 suites. The other nine
+(`firmware_transport`, `native_swift`, `scene`, `scene_session_host`,
+`scene_flash_store`, `exclusive_storage_native`, `exclusive_storage_callers`,
+`dashboard_ram_native`, `reset_undo_trim_host`) could not run: they need capture
+and analysis files that are not in this checkout, or an output directory under
+`analysis/`. Four Swift sources changed while it ran; no firmware source did.
+Records in `analysis/phone-input-20261224/`. Built 2026-12-24 and not flashed:
+untested on hardware, including which way the stock detector calls left.
+
 Revision 30 (`panels-001`) lets a phone turn one eye's panel off and back on,
 for wearers who show content on one eye only. Graphics mode 42 carries one byte
 of eyes (bit 0 left, bit 1 right; 1, 2 or 3, anything else is invalid) and

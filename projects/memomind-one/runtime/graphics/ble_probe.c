@@ -1,11 +1,15 @@
 /* MIT. Glassly BLE link: service 0x9400 carries the stock GM stream on 0x9401
  * and the stock OTA stream on 0x9402 for the bonded phone. */
 #include "ble_probe.h"
+#if defined(MM_BLE_MICROPHONE) && defined(MM_MICROPHONE_CONTROL)
+#include "microphone_native.h"
+#endif
 #define P mm_graphics_native
 #define FN(address,type) ((type)(uintptr_t)(address))
 #define BLE_SERVICE_UUID 0x9400u
 #define BLE_GM_UUID 0x9401u
 #define BLE_OTA_UUID 0x9402u
+#define BLE_RECORDING_UUID 0x9403u
 typedef void *(*register_service_fn)(const uint8_t *);
 typedef void *(*register_chara_fn)(void *,const uint8_t *);
 typedef uint32_t (*run_registration_fn)(void);
@@ -97,7 +101,11 @@ static uint8_t *find_chara(uint16_t uuid){
 static state *state_of(void *desc){
     if(!desc)return 0;
     uint8_t *node=(uint8_t *)desc-4;uint16_t uuid=*(uint16_t *)(node+8);
+#ifdef MM_BLE_MICROPHONE
+    if(uuid!=BLE_GM_UUID && uuid!=BLE_OTA_UUID && uuid!=BLE_RECORDING_UUID)return 0;
+#else
     if(uuid!=BLE_GM_UUID && uuid!=BLE_OTA_UUID)return 0;
+#endif
     if(*(uint16_t *)(node+0x18)==0xffffu)return 0;
     state *s=(state *)(node+0x24);
     if(s->magic!=STATE_MAGIC){
@@ -133,6 +141,23 @@ static void release_link(state *g){
     if(g->link==LINK_ACCEPTED)GM_BLE_LINK=0;
     g->link=LINK_NONE;g->cccd=0;drop_fragment(g);
 }
+#ifdef MM_BLE_MICROPHONE
+static void close_recording(void){
+    state *r=chara_state(BLE_RECORDING_UUID);
+    if(r)r->cccd=0;
+}
+uint16_t glassly_ble_recording(uint8_t peer[6],uint16_t *limit){
+    state *g=accepted();uint8_t *chr=find_chara(BLE_RECORDING_UUID);state *r=chr?state_of(chr+4):0;
+    if(!g || !r || !r->cccd)return 0;
+    for(unsigned i=0;i<6;i++)peer[i]=g->peer[i];
+    *limit=g->notify_max;
+    return *(uint16_t *)(chr+0x18);
+}
+int glassly_ble_recording_send(const uint8_t *data,uint16_t n){
+    uint8_t peer[6];uint16_t limit;
+    return glassly_ble_recording(peer,&limit) && n<=limit && NOTIFY(peer,find_chara(BLE_RECORDING_UUID),data,n);
+}
+#endif
 uint32_t glassly_ble_on_read(const uint8_t *msg,void *desc,uint8_t *buf,uint32_t len){
     (void)msg;state *s=state_of(desc);if(!s || !buf || len<4)return 0;
     for(unsigned i=0;i<4;i++)buf[i]=(uint8_t)(s->writes>>(i*8));
@@ -147,6 +172,14 @@ void glassly_ble_on_cccd(const uint8_t *msg,void *desc,uint32_t enabled){
 void glassly_ble_on_link(const uint8_t *conn,uint32_t peripheral,uint32_t connected){
     if(!conn || !peripheral || KNOWN_RING(conn))return;
     state *g=chara_state(BLE_GM_UUID),*o=chara_state(BLE_OTA_UUID);
+#ifdef MM_BLE_MICROPHONE
+    if(connected || (g && same_peer(conn,g->peer))){
+        close_recording();
+#ifdef MM_MICROPHONE_CONTROL
+        if(g)glassly_microphone_link(MM_MICROPHONE_BLE,0,g->peer);
+#endif
+    }
+#endif
     if(connected){
         if(g){
             release_link(g);
@@ -314,6 +347,9 @@ static void *register_nodes(void){
     if(!service)return 0;
     if(!find_chara(BLE_GM_UUID)){chara_desc(chr,BLE_GM_UUID);if(!REGISTER_CHARA(service,chr))return 0;}
     if(!find_chara(BLE_OTA_UUID)){chara_desc(chr,BLE_OTA_UUID);if(!REGISTER_CHARA(service,chr))return 0;}
+#ifdef MM_BLE_MICROPHONE
+    if(!find_chara(BLE_RECORDING_UUID)){chara_desc(chr,BLE_RECORDING_UUID);if(!REGISTER_CHARA(service,chr))return 0;}
+#endif
     return service;
 }
 void glassly_ble_boot_register(void){

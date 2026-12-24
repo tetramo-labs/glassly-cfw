@@ -20,6 +20,29 @@
 #ifndef MM_INPUT_WEAR_STATE
 #define MM_INPUT_WEAR_STATE (*(const volatile uint8_t *)(uintptr_t)0x02011a70u)
 #endif
+#ifdef MM_GESTURE_CONTROL
+/* The stock firmware detects a nod or shake only while a notification or call is
+ * showing, and left/right only in its own list screens. Bit 0 of this byte is
+ * nod/shake detection, bit 1 left/right; the detector runs one pair at a time. */
+#ifndef MM_INPUT_DETECTORS
+#include "flash_canary.h"
+#define MM_INPUT_DETECTORS (*(const volatile uint8_t *)(uintptr_t)0x0200f9afu)
+/* Argument 1 leaves out the stock 60 s timeout. */
+#define MM_INPUT_NOD_ON() ((void (*)(uint32_t))(uintptr_t)0x0422877cu)(1)
+#define MM_INPUT_NOD_OFF() ((void (*)(void))(uintptr_t)0x04228892u)()
+#define MM_INPUT_TURN(on) ((void (*)(uint32_t))(uintptr_t)0x042286a2u)(on)
+/* Boot-zeroed byte after the canary's own record. */
+#define MM_INPUT_WAKE_HITS (*(volatile uint8_t *)(uintptr_t)(MM_CANARY_REGISTRY+56))
+#define MM_INPUT_WAKE_READY() glassly_canary_layout_valid()
+#define MM_INPUT_VOICE_FLAGS (*(volatile uint8_t *)(uintptr_t)0x02013cceu)
+#endif
+#define INPUT_MASKS 63u
+#define INPUT_DETECT_PERIOD 500u
+#define DETECT_NOD 1u
+#define DETECT_TURN 2u
+#else
+#define INPUT_MASKS 7u
+#endif
 #define INPUT_WEAR_UNKNOWN 2u
 #define INPUT_MAGIC UINT32_C(0x474c4932)
 typedef struct {
@@ -31,6 +54,10 @@ typedef struct {
     uint32_t magic,renewed,nonce,sequence,ack,drops;
     void *parent,*image,*timer;
     uint8_t head,count,mask,exhausted,raised,worn;
+#ifdef MM_GESTURE_CONTROL
+    uint8_t detecting,wake_hits;
+    uint32_t detect_at;
+#endif
     input_record records[MM_INPUT_CAPACITY];
 } input_owner;
 _Static_assert(sizeof(input_record)==12,"Bounded record layout");
@@ -46,16 +73,40 @@ static void *input_reply(const char *text) {
 static int input_valid(const uint8_t *p,size_t n) {
     if (!p || n<2 || p[0]!=1) return 0;
     if (p[1]==0) return n==2;
-    if (p[1]==1) return n==7 && p[2]>=1 && p[2]<=7 && input_u32(p+3)!=0;
+    if (p[1]==1) return n==7 && p[2]>=1 && p[2]<=INPUT_MASKS && input_u32(p+3)!=0;
     if (p[1]==2) return n==10 && input_u32(p+2)!=0;
     if (p[1]==3) return n==6 && input_u32(p+2)!=0;
     return 0;
 }
+#ifdef MM_GESTURE_CONTROL
+static void input_detect_stop(input_owner *o,unsigned pairs) {
+    if (o->detecting&pairs&DETECT_NOD) MM_INPUT_NOD_OFF();
+    if (o->detecting&pairs&DETECT_TURN) MM_INPUT_TURN(0);
+    o->detecting&=(uint8_t)~pairs;
+}
+/* A stock notification turns nod/shake detection off when it closes, so the
+ * wanted pair is asserted again. Nod/shake wins when both pairs are asked for. */
+static void input_detect(input_owner *o,uint32_t now) {
+    unsigned want=o->mask&8u ? DETECT_NOD:o->mask&16u ? DETECT_TURN:0;
+    if (o->detecting==want && (uint32_t)(now-o->detect_at)<INPUT_DETECT_PERIOD) return;
+    input_detect_stop(o,(DETECT_NOD|DETECT_TURN)&~want);
+    o->detect_at=now;o->detecting=(uint8_t)want;
+    if (!want || MM_INPUT_DETECTORS&want) return;
+    if (want==DETECT_NOD) MM_INPUT_NOD_ON(); else MM_INPUT_TURN(1);
+}
+void glassly_wake_word(void) {
+    MM_INPUT_VOICE_FLAGS&=(uint8_t)~0x60u;
+    if (MM_INPUT_WAKE_READY()) MM_INPUT_WAKE_HITS++;
+}
+#endif
 static void input_deleted(void *event) {
     input_owner *o=IP.event_userdata(event);
     if (!o || o->magic!=INPUT_MAGIC) return;
     o->magic=0;
     void *timer=o->timer;o->timer=0;
+#ifdef MM_GESTURE_CONTROL
+    input_detect_stop(o,DETECT_NOD|DETECT_TURN);
+#endif
     if (timer) IP.timer_delete(timer);
     IP.free(o);
 }
@@ -81,6 +132,13 @@ static void input_tick(void *timer) {
         IP.image_delete(o->image); /* DELETE owns timer and owner destruction. */
         return;
     }
+#ifdef MM_GESTURE_CONTROL
+    input_detect(o,now);
+    if (MM_INPUT_WAKE_READY()) {
+        uint8_t hits=MM_INPUT_WAKE_HITS;
+        if (hits!=o->wake_hits) {o->wake_hits=hits;if (o->mask&32u) input_push(o,9,1,now);}
+    }
+#endif
     if (o->mask&4u) {
         unsigned worn=MM_INPUT_WEAR_STATE!=0;
         if (worn!=o->worn) {o->worn=(uint8_t)worn;input_push(o,8,worn,now);}
@@ -99,6 +157,9 @@ static input_owner *input_create(void *parent,uint8_t mask,uint32_t nonce,uint32
     input_owner *o=IP.alloc(sizeof(*o));if (!o) return 0;
     for (size_t i=0;i<sizeof(*o);i++) ((uint8_t *)o)[i]=0;
     o->magic=INPUT_MAGIC;o->parent=parent;o->mask=mask;o->nonce=nonce;o->renewed=now;o->worn=INPUT_WEAR_UNKNOWN;
+#ifdef MM_GESTURE_CONTROL
+    if (MM_INPUT_WAKE_READY()) o->wake_hits=MM_INPUT_WAKE_HITS;
+#endif
     o->image=IP.image_create(parent);
     if (!o->image) {IP.free(o);return 0;}
     /* Hidden still participates in child ownership and can invalidate/layout.
@@ -119,7 +180,13 @@ void glassly_input_observe(const void *envelope) {
     unsigned cls=e[1]&63u,id=(unsigned)e[4]|((unsigned)e[5]<<8);
     unsigned mask;
     if (cls==2 && ((id>=0x1f7b && id<=0x1f7f) || (id>=0x1fb0 && id<=0x1fb9))) mask=1;
-    else if (cls==3 && id>=1 && id<=8) mask=2;
+    else if (cls==3 && id>=1 && id<=8) {
+        mask=2;
+#ifdef MM_GESTURE_CONTROL
+        if (id==1 || id==4) mask|=8;
+        if (id==7 || id==8) mask|=16;
+#endif
+    }
     else return;
 #ifdef MM_WAKE_CONTROL
     if(cls==2)glassly_wake_observe((uint16_t)id);
@@ -205,6 +272,12 @@ void glassly_input_display(const void *envelope) {
         uint32_t nonce=op==1 ? input_u32(data+3):op>=2 ? input_u32(data+2):0;
         if (!op) result="ok";
         else if (op==1) {
+#ifdef MM_GESTURE_CONTROL
+            if (o && nonce==o->nonce) {
+                if (data[2]&~o->mask&4u) o->worn=INPUT_WEAR_UNKNOWN;
+                o->mask=data[2];
+            }
+#endif
             if (o && (nonce!=o->nonce || data[2]!=o->mask)) result="session-conflict";
             else {
                 if(!o) o=input_create(parent,data[2],nonce,now);

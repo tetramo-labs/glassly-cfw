@@ -68,6 +68,9 @@ def main():
         row=execute(0x0420a316,[1,PEER,7],transport=transport);rows.append(row)
         assert row['active']==1 and row['state']==1
         sends=[c for c in row['calls'] if c['name'] in ('spp','iap')];assert len(sends)==1 and sends[0]['payload']=='521100000001'
+    row=execute(0x0420a316,[1,PEER,7],transport=0);rows.append(row)
+    assert row['active']==1 and row['state']==1
+    sends=[c for c in row['calls'] if c['name'] in ('spp','iap','ble')];assert [c['name'] for c in sends]==['ble'] and sends[0]['args'][1]==0
     for busy,open_error in ((1,0),(0,9)):
         row=execute(0x0420a316,[1,PEER,7],busy=busy,open_error=open_error);rows.append(row)
         assert row['active']==0 and row['state']==int(bool(busy))

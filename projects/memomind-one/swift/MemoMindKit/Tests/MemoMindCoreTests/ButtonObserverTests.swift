@@ -61,10 +61,26 @@ final class ButtonObserverTests: XCTestCase {
         XCTAssertEqual(gesturesOnly.records.first?.imuGesture, .headRaise)
     }
 
+    func testDetectorMasksAdmitTheirOwnGestures() throws {
+        for (mask, id, valid) in [(8, 1, true), (8, 4, true), (8, 7, false), (16, 8, true), (16, 1, false), (8, 2, false), (2, 7, true)] {
+            let page = snapshot(sequence: 1, rows: [record(1, UInt16(id), cls: 3)], mask: mask)
+            let decoded = try? decode(JSONSerialization.data(withJSONObject: page))
+            XCTAssertEqual(decoded != nil, valid, "mask \(mask), gesture \(id)")
+        }
+    }
+
+    func testWakeWordHitSurvivesTheMaskThatDroppedIt() throws {
+        for mask in [38, 6] {
+            let page = snapshot(sequence: 1, rows: [record(1, 1, cls: 9)], mask: mask)
+            XCTAssertEqual(try decode(JSONSerialization.data(withJSONObject: page)).records.map(\.isWakeWord), [true])
+        }
+        XCTAssertThrowsError(try decode(JSONSerialization.data(withJSONObject: snapshot(sequence: 1, rows: [record(1, 2, cls: 9)], mask: 38))))
+    }
+
     func testMalformedMetadataAndRecordsRejected() throws {
         var cases = [[String: Any]]()
         for (key, value) in [("nonce", true as Any), ("sequence", 4_294_967_296 as Any), ("ack", 1 as Any),
-                             ("mask", 8 as Any), ("capacity", 33 as Any), ("active", 1 as Any), ("exhausted", true as Any)]
+                             ("mask", 64 as Any), ("capacity", 33 as Any), ("active", 1 as Any), ("exhausted", true as Any)]
         {
             var item = snapshot(); item[key] = value; cases.append(item)
         }

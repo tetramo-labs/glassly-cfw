@@ -39,7 +39,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [Even G2](../projects/even-g2/README.md)
 
-- [v72 · Faster opening after sleep](even-g2/72.md)
+- [v72 · Faster opening after sleep](even-g2/72.md) ([`4c7defd9`](https://github.com/tetramo-labs/glassly-cfw/commit/4c7defd945d1bc04b69d93f9bc77d547896b0d33))
 - [v71 · Start both lenses together](even-g2/71.md) ([`58294342`](https://github.com/tetramo-labs/glassly-cfw/commit/5829434295ecd72e677e2fa3d20e4c020fd62c30))
 - [v70 · Microphone startup retry](even-g2/70.md) ([`318d9713`](https://github.com/tetramo-labs/glassly-cfw/commit/318d971377c1a58e72e557cff2b1bceb40fe8f61))
 - [v69 · Fewer wakeups while blank](even-g2/69.md) ([`b28c6272`](https://github.com/tetramo-labs/glassly-cfw/commit/b28c62725ec40493035cb14420df677c35d5282f))

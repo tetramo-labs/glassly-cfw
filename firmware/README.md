@@ -34,7 +34,7 @@ by hand. It covers every file on the `app-assets` release, withdrawn revisions i
 | `from` | The vendor version the glasses ran before, or `glassly-cfw` when they already ran a Glassly revision. |
 | `installed` | How many people installed it from there and saw it start. One is enough for the app's check mark. |
 | `failed` | How many people tried and never got it to start. This includes lost Bluetooth connections. |
-| `good`, `bad` | How many people ran the app's test after installing it from there and called the results good or not good. The app offers the test until three people have answered. When `bad` is higher, the app warns before the install. |
+| `good`, `bad` | How many people ran the app's test after installing it from there and called the results good or not good. The app suggests the test after every install. When `bad` is higher, the app warns before the install. |
 
 The app lets people try a CFW on a vendor version with no row, with a stronger warning. `installsOn` still decides what
 is offered at all, so leave the upper end open unless a newer version is known not to work.

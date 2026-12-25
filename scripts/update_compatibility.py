@@ -55,12 +55,23 @@ def compatibility(installs, files, catalog):
     for install in installs:
         model, digest, source = install["model"], install["sha256"], install["from"]
         installed, failed = install["installed"], install["failed"]
+        good, bad = install.get("good", 0), install.get("bad", 0)
         if model not in glasses or digest not in files or model not in owners.get(digest, {model}):
             continue
         if not FROM.fullmatch(source) or not is_count(installed) or not is_count(failed) or installed + failed == 0:
             continue
+        if not is_count(good) or not is_count(bad):
+            continue
         glasses[model].append(
-            {"file": files[digest], "sha256": digest, "from": source, "installed": installed, "failed": failed}
+            {
+                "file": files[digest],
+                "sha256": digest,
+                "from": source,
+                "installed": installed,
+                "failed": failed,
+                "good": good,
+                "bad": bad,
+            }
         )
     return {"schema": 1, "glasses": {model: sorted(rows, key=version_key) for model, rows in glasses.items()}}
 

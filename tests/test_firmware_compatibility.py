@@ -25,7 +25,7 @@ class CompatibilityTests(unittest.TestCase):
         listed = rows(
             install(**{"from": "glassly-cfw"}),
             install(**{"from": "2.10.0.1"}),
-            install(**{"from": "2.4.1.8", "failed": 3}),
+            install(**{"from": "2.4.1.8", "failed": 3, "good": 2, "bad": 1}),
             install(sha256=OLD),
         )["Even Realities G2"]
         self.assertEqual(
@@ -39,8 +39,17 @@ class CompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             listed[1],
-            {"file": "g2-glassly-cfw-71.bin", "sha256": NEW, "from": "2.4.1.8", "installed": 1, "failed": 3},
+            {
+                "file": "g2-glassly-cfw-71.bin",
+                "sha256": NEW,
+                "from": "2.4.1.8",
+                "installed": 1,
+                "failed": 3,
+                "good": 2,
+                "bad": 1,
+            },
         )
+        self.assertEqual((listed[0]["good"], listed[0]["bad"]), (0, 0))
 
     def test_drops_reports_that_match_nothing_published(self):
         self.assertEqual(
@@ -52,6 +61,8 @@ class CompatibilityTests(unittest.TestCase):
                 install(installed=-1),
                 install(installed=True),
                 install(installed=0),
+                install(good=-1),
+                install(bad="1"),
             ),
             {"Even Realities G2": [], "NIMO": []},
         )

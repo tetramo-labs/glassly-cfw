@@ -70,8 +70,26 @@
       {
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
-        "from": "glassly-cfw",
+        "from": "2.5.0.14",
         "installed": 1,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
+        "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
+        "from": "2.5.1.12",
+        "installed": 2,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
+        "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
+        "from": "glassly-cfw",
+        "installed": 3,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -84,9 +102,27 @@
         "failed": 1,
         "good": 0,
         "bad": 0
+      },
+      {
+        "file": "g2-stock-2.3.0.24.evenota.bin",
+        "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979",
+        "from": "2.5.1.12",
+        "installed": 0,
+        "failed": 1,
+        "good": 0,
+        "bad": 0
       }
     ],
     "NIMO": [
+      {
+        "file": "nimo-glassly-cfw-18-ota2.bin",
+        "sha256": "143e1f4f8f6484768f35470ee38d38edb4c1e3c7b2b1ce0054ba369f563f137b",
+        "from": "1.1.6.5",
+        "installed": 2,
+        "failed": 0,
+        "good": 1,
+        "bad": 0
+      },
       {
         "file": "nimo-stock-1.1.6.4.bin",
         "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0",

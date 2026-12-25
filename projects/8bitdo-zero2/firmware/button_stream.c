@@ -30,8 +30,6 @@ int z2_stream_poll(struct z2_stream *s, int connected, uint16_t connection,
     } else if (s->observed != keys) {
         s->observed = keys;
         if (s->count == Z2_QUEUE_CAPACITY) {
-            /* Lost edges cannot be reconstructed. Discard stale transitions,
-             * then send the latest complete state with a resync marker. */
             s->head = s->count = 0;
             s->flags |= Z2_FLAG_OVERFLOW;
         }

@@ -2,13 +2,6 @@ import CoreBluetooth
 import Foundation
 import IOBluetooth
 
-/// `nimo scan [seconds]`   list NIMO peripherals advertising over LE (only the `_BLE` companion does).
-/// `nimo sdp`              dump the paired NIMO's classic service records.
-/// `nimo probe`            over the classic ATT bearer: handshake, version, battery, screen info.
-/// `nimo layout [--seconds S]`  probe, then show the vendor's golden Dynamic Layout frame for S seconds.
-/// Options: --name Nimo-XXXX, --output DIR (default captures/). Every frame is saved as JSON evidence.
-/// The Mac must already be paired with `Nimo-XXXX` (System Settings > Bluetooth).
-
 struct Options {
     var command = "probe"
     var name: String?
@@ -39,8 +32,6 @@ func log(_ s: String) {
     fflush(stdout)
 }
 
-// MARK: - LE scan (diagnostic only)
-
 final class Scanner: NSObject, CBCentralManagerDelegate {
     var central: CBCentralManager!
     var seen: Set<UUID> = []
@@ -57,8 +48,6 @@ final class Scanner: NSObject, CBCentralManagerDelegate {
         log("found \(name) rssi \(rssi) id \(p.identifier) services \((ad[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map(\.uuidString) ?? [])")
     }
 }
-
-// MARK: - classic device
 
 func pairedNimo(named want: String?) -> IOBluetoothDevice? {
     let devices = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).filter {
@@ -81,8 +70,6 @@ func dumpSDP(_ dev: IOBluetoothDevice) {
         }
     }
 }
-
-// MARK: - probe session over ATT
 
 final class Probe {
     let options: Options
@@ -280,7 +267,6 @@ case "ota-info":
             do {
                 attach = try await ota.command(0x02, Data(repeating: 0xFF, count: 5))
             } catch OtaLink.Failure.timeout {
-                // A half-open OTA session from an earlier host run answers nothing until the link drops.
                 log("attach timed out; resetting the link once")
                 ota.close()
                 try await MainActor.run { try ota.open() }

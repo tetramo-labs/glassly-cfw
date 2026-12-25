@@ -14,7 +14,6 @@ LOADER=ROOT/'jl-uboot-tool/data/loaderblobs/usb/bd19loader.bin'
 class BOT:
     def __init__(self, dev): self.dev,self.tag=dev,0
     def execute(self,cdb,out=None,n=0):
-        # A deliberately restricted transport: cannot erase/program flash/fuses.
         op=bytes(cdb[:2])
         assert cdb[0]==0x12 or op in (b'\xfb\x06',b'\xfb\x08',b'\xfd\x07',b'\xfd\x05',b'\xfc\x09',b'\xfc\x0a',b'\xfc\x0b',b'\xfc\x14',b'\xfc\x15',b'\xfc\x16')
         assert 1<=len(cdb)<=16 and not(out is not None and n)
@@ -95,8 +94,7 @@ def main():
         metadata={'inquiry':inquiry.hex(),'vendor':vendor,'product':product,'loader_sha256':hashlib.sha256(encoded).hexdigest()}
         for name,op in [('online',0xfc0a),('flash_id',0xfc0b),('buffer_size',0xfc14)]:
             data=bot.response(op); metadata[name]=data.hex(); print(name,data.hex(),flush=True)
-        # FC0A holds the complete JEDEC ID as a little-endian uint32.
-        # FC0B returns only bits 31..8, omitting the density byte.
+        # external(Gamebrick firmware): FC0B returns only bits 31..8 of the JEDEC ID, without the density byte; FC0A holds all of it.
         online=bytes.fromhex(metadata['online'])
         if online[0]!=3: raise RuntimeError(f'Expected SPI0 NOR, got {online[0]:#x}')
         jedec=int.from_bytes(online[2:6],'little')

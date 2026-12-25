@@ -50,7 +50,7 @@ class ScsiLinkTests(unittest.TestCase):
     def test_transport_allowlist_runs_before_the_link(self):
         link = ScsiLink(FakeSCSIDev, ['/dev/sg1']); link.try_open()
         t = Transport(link, [0x3000])
-        with self.assertRaises(RuntimeError): t.command(0xfb01, (0x3000).to_bytes(4, 'big'))  # writes not enabled
+        with self.assertRaises(RuntimeError): t.command(0xfb01, (0x3000).to_bytes(4, 'big'))
         self.assertEqual(len(FakeSCSIDev.devices['/dev/sg1']['log']), 1, 'nothing but the discovery INQUIRY reached the device')
         self.assertEqual(t.execute(INQUIRY, n=36), BD19)
     def test_wait_for_controller_polls_until_open(self):

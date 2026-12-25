@@ -142,42 +142,31 @@ static void start_active(uint8_t mask,uint32_t interval,const char *result){
 static void sample(void){uint8_t b[8];put(b,MAGIC);put(b+4,sample_generation);glassly_sensor_sample(b,sizeof(b));}
 static void active_sampling(void){
     reset();
-    /* Passive starts never touch the sensor or schedule samples. */
     command(1,3,"ok");assert(!sample_schedules && !settings && !storage.data->interval && !storage.data->forced);
     sample();assert(!reads);
-    /* An interval needs light in the mask and clamps to the stock range. */
     start_active(1,500,"invalid");start_active(2,0,"invalid");
     uint8_t six[6]={'S','C',1,1,3,244};char *s=send(six,6);assert(strstr(s,"invalid"));free(s);
-    /* Suspended (auto-brightness off): the start forces the sensor and the arena remembers it. */
     start_active(3,50,"ok");assert(storage.data->interval==100 && sample_interval==100 && sample_generation==storage.generation);
     assert(settings==1 && setting_values[0]==1 && storage.data->forced && (als_flags&8));
-    /* A restart releases the old arena's force before forcing again. */
     start_active(2,9000,"ok");assert(storage.data->interval==5000 && sample_interval==5000 && storage.active==2);
     assert(settings==3 && !setting_values[1] && setting_values[2]==1 && storage.data->forced && (als_flags&8));
     unsigned scheduled=sample_schedules;sample();assert(reads==1 && sample_schedules==scheduled+1 && storage.valid==2 && storage.count==1);
     uint8_t state[52];snapshot(state);assert(state[50]==200 && !state[51]);
-    /* A read failure publishes nothing and keeps sampling. */
     read_result=0;sample();assert(reads==2 && storage.count==1 && sample_schedules==scheduled+2);read_result=1;
-    /* Stale generation and the lease expiry stop the sampling without a read. */
     uint8_t stale[8];put(stale,MAGIC);put(stale+4,storage.generation+1);glassly_sensor_sample(stale,8);assert(reads==2);
     ticks+=LEASE;sample();assert(reads==2 && sample_schedules==scheduled+2 && storage.data);
-    /* The watchdog detaches the expired arena, releasing the force. */
     watch();assert(!storage.data && settings==4 && !setting_values[3] && !(als_flags&8));
-    /* Already running or already forced: no setting change, release leaves it alone. */
     settings=0;als_flags=2|4;start_active(3,250,"ok");assert(!settings && !storage.data->forced);command(2,0,"ok");assert(!settings);
     als_flags=2|8;start_active(3,250,"ok");assert(!settings && !storage.data->forced);command(2,0,"ok");assert(!settings);
-    /* Stop, restart, cleanup and release all undo a force exactly once. */
     als_flags=2;start_active(3,250,"ok");assert(settings==1 && setting_values[0]==1);
     start_active(3,300,"ok");assert(settings==3 && !setting_values[1] && setting_values[2]==1 && storage.data->forced);
     command(2,0,"ok");assert(settings==4 && !setting_values[3] && !(als_flags&8));
     settings=0;start_active(3,250,"ok");assert(settings==1);glassly_sensor_cleanup();assert(settings==2 && !setting_values[1]);
     settings=0;start_active(3,250,"ok");assert(settings==1);uint32_t gen=storage.generation;
     char *r=release_capture(gen,0);assert(strstr(r,"released") && settings==2 && !setting_values[1]);free(r);
-    /* A failed sample schedule cancels the start and its force. */
     settings=0;sample_schedule_error=11;start_active(3,250,"schedule-failed");assert(!storage.data && settings==2 && !setting_values[1]);
     sample_schedule_error=0;settings=0;start_active(3,250,"ok");sample_schedule_error=11;sample();assert(!storage.data && settings==2);
     sample_schedule_error=0;
-    /* Draining freezes sampling too. */
     settings=0;start_active(3,250,"ok");gen=storage.generation;r=seal(gen,0);free(r);reads=0;sample();assert(!reads && storage.data);
     r=release_capture(gen,0);free(r);assert(settings==2);
 }

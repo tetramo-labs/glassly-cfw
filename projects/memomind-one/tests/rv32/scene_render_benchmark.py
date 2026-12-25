@@ -32,10 +32,8 @@ class BenchMachine(M.FlashMachine):
         self.symbol_names = [n for _, n in symbols]
         self.symbol_starts = {a: n for a, n in symbols}
         self.profile = collections.Counter()
-        self.call_edges = collections.Counter()  # (caller, callee) -> entries, by block start at a symbol
+        self.call_edges = collections.Counter()
         self.last_symbol = "?"
-        # A 34 px native font whose glyphs are 16x26 at 4 bpp, like the stock
-        # resource font the dashboard text is drawn with on the glasses.
         self.uc.mem_write(S.FONT, struct.pack("<IIiiI", 0, 0, 34, 8, 0))
         pattern = bytes((0xF0 if (i // 8) % 2 else 0x0F) for i in range(GLYPH_W * GLYPH_H * GLYPH_BPP // 8 + 8))
         self.glyph_bits = self.allocate(len(pattern), "mock-glyph-bits", pattern, writable=False)

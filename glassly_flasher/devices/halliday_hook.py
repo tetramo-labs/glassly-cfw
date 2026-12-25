@@ -7,10 +7,7 @@ import struct
 from .base import FlashError
 
 Build = namedtuple("Build", "number firmware size sha256")
-# Stock AP images the hook accepts. size is the image length inside the larger partition, and sha256 is taken over
-# the installed image: the OTA ships ffffffff where the BES boot magic goes and the installer stamps the magic last.
-# An entry is added only after the hook and a glassly.o traced for that build have been written to developer glasses
-# and seen booting (AGENTS.md: a new kind is accepted in its own commit, citing that evidence).
+# external(Halliday firmware): the OTA ships ffffffff where the BES boot magic goes and stamps it last, so sha256 is of the installed image. A build is added only after it was seen booting. See AGENTS.md.
 BUILDS = (
     Build(2279, "1.2.0.202610232100", 6126500, "653dd00d029a7a619c6f74d9898efe4daf7e3057a9d99046e89e7a502556a18d"),
 )
@@ -20,9 +17,6 @@ SECTOR_SIZE = 0x2000
 MARKER = "/data/glassly.boot"
 DISABLE = "/data/glassly.off"
 SCRIPT = "/data/glassly.sh"
-# UI strings as (stock text, Glassly text), each found as a whole NUL-terminated entry of the packed string table, so
-# every replacement keeps the stock byte length. A string a build does not hold exactly once is left alone. The first
-# entry is the device name on the About screen.
 STRINGS = (
     (b"Halliday Glasses", b"Glassly G2 (CFW)"),
     (b"Waiting for Halliday AI's response...", b"Awaiting the Glassly AI's response..."),
@@ -40,7 +34,6 @@ STOCK_RCS = (
     b'if [ "$ADBDMODE" == "true" ]\nthen\necho "Start adbd and conn with background"\nadbd &\nsleep 1\nconn &\nfi\nfi\n'
 )
 START = b"sh " + SCRIPT.encode() + b" &"
-# The first hook, written to development glasses on 2026-12-06, loaded a module that was never installed.
 FIRST_START = b"insmod /data/glassly.o glassly"
 
 

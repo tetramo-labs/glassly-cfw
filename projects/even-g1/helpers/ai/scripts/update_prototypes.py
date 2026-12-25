@@ -19,14 +19,12 @@ MISSING_TYPES_FILE = "/media/files/ncs/missing_types.txt"
 PROGRAM = "/even_1.63/app_update_1.63.bin"
 BASE_URL = "http://127.0.0.1:8089"
 
-# C keywords to strip from signatures before sending to Ghidra
 C_KEYWORDS = {'static', 'const', 'volatile', 'inline', 'extern', 'struct', 'union',
               'enum', 'ALWAYS_INLINE', '__syscall', 'FUNC_NO_STACK_PROTECTOR',
               'FUNC_NORETURN', '__must_check', 'ZRESTRICT', 'restrict',
               'NRFX_STATIC_INLINE', 'NRFY_STATIC_INLINE', 'NRF_STATIC_INLINE',
               'LC3_HOT'}
 
-# Primitives that don't need validation
 PRIMITIVE_TYPES = {'void', 'int', 'char', 'bool', 'float', 'double', 'short', 'long',
                    'unsigned', 'signed', 'uint8_t', 'uint16_t', 'uint32_t', 'uint64_t',
                    'int8_t', 'int16_t', 'int32_t', 'int64_t', 'size_t', 'ssize_t',
@@ -35,20 +33,15 @@ PRIMITIVE_TYPES = {'void', 'int', 'char', 'bool', 'float', 'double', 'short', 'l
                    'undefined', 'undefined1', 'undefined2', 'undefined4', 'undefined8',
                    'byte', 'word', 'dword', 'qword', 'pointer'}
 
-# Cache for type validation results
 _type_cache = {}
 
 
 def strip_c_keywords(sig):
     """Strip C keywords from a signature for Ghidra."""
-    # Tokenize carefully - don't break apart multi-word identifiers
     result = sig
     for kw in C_KEYWORDS:
-        # Word-boundary replacement
         result = re.sub(rf'\b{re.escape(kw)}\b', '', result)
-    # Collapse whitespace
     result = re.sub(r'\s+', ' ', result).strip()
-    # Clean up artifacts like "* *" -> "**"
     result = re.sub(r'\*\s+\*', '**', result)
     return result
 
@@ -59,12 +52,8 @@ def extract_base_types(sig):
 
     types = set()
 
-    # Remove the function name and parens structure to get type tokens
-    # First strip C keywords
     clean = strip_c_keywords(sig)
 
-    # Find everything before the function name (return type area)
-    # and inside the parens (parameter types)
     m = re.match(r'^(.*?)\b(\w+)\s*\((.*)\)$', clean)
     if not m:
         return types
@@ -72,16 +61,13 @@ def extract_base_types(sig):
     ret_part = m.group(1).strip()
     params_str = m.group(3).strip()
 
-    # Extract return type
     ret_tokens = ret_part.split()
     for t in ret_tokens:
         clean_t = t.strip('*& ')
         if clean_t and re.match(r'^[a-zA-Z_]\w*$', clean_t):
             types.add(clean_t)
 
-    # Extract param types
     if params_str and params_str != 'void':
-        # Split by comma, respecting nested parens
         depth = 0
         current = ''
         params = []
@@ -99,19 +85,15 @@ def extract_base_types(sig):
             if p == '...':
                 continue
             tokens = p.split()
-            # All tokens except the last (param name) are type tokens
-            # But the last could also be a type if there's no name
             for t in tokens[:-1]:
                 clean_t = t.strip('*& ')
                 if clean_t and re.match(r'^[a-zA-Z_]\w*$', clean_t):
                     types.add(clean_t)
-            # If only one token, it's a type
             if len(tokens) == 1:
                 clean_t = tokens[0].strip('*& ')
                 if clean_t and re.match(r'^[a-zA-Z_]\w*$', clean_t):
                     types.add(clean_t)
 
-    # Remove primitives
     types -= PRIMITIVE_TYPES
 
     return types
@@ -130,8 +112,6 @@ def validate_type_exists(type_name):
             capture_output=True, text=True, timeout=10
         )
         output = r.stdout.strip()
-        # get_type_size returns "Type: X\nSize: N bytes\n..." if found
-        # or "Data type not found: X" if not found
         exists = 'not found' not in output.lower() and 'Size:' in output
         _type_cache[type_name] = (exists, output)
     except Exception as e:
@@ -149,8 +129,6 @@ def build_ghidra_prototype(ghidra_name, true_sig):
     sig = true_sig.strip().rstrip(';').strip()
     sig = strip_c_keywords(sig)
 
-    # Find and replace the function name with the Ghidra name
-    # The function name is the last identifier before the opening paren
     m = re.match(r'^(.*?)\b(\w+)\s*(\(.*\))$', sig)
     if not m:
         return None
@@ -159,7 +137,6 @@ def build_ghidra_prototype(ghidra_name, true_sig):
     params = m.group(3).strip()
 
     prototype = f"{ret_type} {ghidra_name}{params}"
-    # Clean up double spaces
     prototype = re.sub(r'\s+', ' ', prototype).strip()
 
     return prototype
@@ -221,7 +198,6 @@ def main():
     total = len([l for l in lines if l.strip()])
     print(f"Processing {total} functions...")
 
-    # First pass: validate all types to build the cache and identify missing types early
     print("\n--- Phase 1: Validating types ---")
     missing_types_log = []
     ready_functions = []
@@ -239,7 +215,6 @@ def main():
         addr, ghidra_name, ghidra_sig = parts[0], parts[1], parts[2]
         true_sig = parts[5]
 
-        # Extract types to validate
         types_needed = extract_base_types(true_sig)
 
         missing = []
@@ -257,7 +232,6 @@ def main():
         if (i + 1) % 200 == 0:
             print(f"  Type validation progress: {i+1}/{total}")
 
-    # Write missing types log
     with open(MISSING_TYPES_FILE, 'w') as f:
         for entry in missing_types_log:
             f.write(entry + '\n')
@@ -267,29 +241,24 @@ def main():
     print(f"  Skipped (missing types): {skipped_missing_types}")
     print(f"  Missing types log: {MISSING_TYPES_FILE}")
 
-    # Phase 2: Set prototypes
     print(f"\n--- Phase 2: Setting {len(ready_functions)} prototypes ---")
     success = 0
     failed = []
 
     for i, (addr, ghidra_name, ghidra_sig, true_sig, parts) in enumerate(ready_functions):
-        # Build the Ghidra-ready prototype
         prototype = build_ghidra_prototype(ghidra_name, true_sig)
         if not prototype:
             failed.append(f"{ghidra_name} at {addr} | could not build prototype from: {true_sig}")
             continue
 
-        # Get existing calling convention
         calling_conv = get_calling_convention(ghidra_sig)
 
-        # Set the prototype
         result = set_prototype(addr, prototype, calling_conv)
 
         if 'error' in result.lower() or 'fail' in result.lower():
             failed.append(f"{ghidra_name} at {addr} | set_prototype failed: {result[:100]} | attempted: {prototype}")
             continue
 
-        # Verify
         verified_name, verified_sig = verify_prototype(addr, ghidra_name)
         if verified_name != ghidra_name:
             failed.append(f"{ghidra_name} at {addr} | verification name mismatch: got {verified_name}")

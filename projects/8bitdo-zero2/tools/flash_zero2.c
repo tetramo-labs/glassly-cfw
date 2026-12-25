@@ -1,8 +1,3 @@
-/* Zero 2 YC3121 only. Protocol derived from the pinned macOS updater using
- * REA method metadata and isolated instruction emulation. See docs/findings.md.
- * No arbitrary addresses, retries, or images. Back up before erasing, verify
- * plaintext before committing version and resetting. Failure leaves BOOT mode.
- */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <CommonCrypto/CommonDigest.h>

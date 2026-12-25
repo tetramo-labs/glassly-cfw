@@ -1,6 +1,3 @@
-/* MIT. G2 commit1a6db4fd75de202a96599cc8f9f12fa721e7c3ce:
- * protobuf.c, settings_ext.c, zlib_glue.c, ring_battery.c, compass.c, ble_link.c.
- * Native layouts normalized at the caller boundary; see UPSTREAM_PORT.md. */
 #include "upstream.h"
 static void copy(uint8_t *d,const uint8_t *s,unsigned n){for(unsigned i=0;i<n;i++)d[i]=s[i];}
 static void w16(uint8_t *p,unsigned n){p[0]=(uint8_t)n;p[1]=(uint8_t)(n>>8);}
@@ -52,8 +49,6 @@ int mm_upstream_battery_query(const uint8_t *p,unsigned n,unsigned side,mm_upstr
 }
 int mm_upstream_settings_send(int type,int channel,uint8_t *buf,unsigned len,unsigned cap,const mm_upstream_extension *ext,unsigned count,unsigned side,mm_upstream_battery b,mm_upstream_send send,void *user){
     if(!buf || len>cap || !send || (count && !ext) || count>32)return -1;
-    /* Validate immutable descriptors before appending: avoid invalid extension
-     * pointers or descriptor mutation through an overlapping response buffer. */
     if(count && overlap(buf,cap,ext,count*(unsigned)sizeof *ext))return -1;
     for(unsigned i=0;i<count;i++)if((ext[i].length && !ext[i].data) || !ext[i].field || ext[i].field>0x1fffffffu || (ext[i].length && overlap(buf,cap,ext[i].data,ext[i].length)))return -1;
     if(channel==9){for(unsigned i=0;i<count;i++)len=mm_upstream_append(buf,len,cap,ext[i].field,ext[i].data,ext[i].length);

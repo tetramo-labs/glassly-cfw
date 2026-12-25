@@ -23,7 +23,6 @@ class Reporter:
     def cancelled(self):
         return False
 
-    # Only call while nothing has been written; a cancel mid-write must never abort the flash.
     def check_cancel(self):
         if self.cancelled():
             raise Cancelled('Cancelled. Nothing was written to the device.')

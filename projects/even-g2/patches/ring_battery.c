@@ -1,11 +1,6 @@
 #include <stdint.h>
 #include "protobuf.h"
 
-/* 2.3.0.24: SVC_RingBattery_Update (0x517ac0) receives the R1 report;
- * ux battery-sync calls the cache setter at 0x517b48. The dashboard's getter
- * 0x4ab556 calls 0x517b66, reading 0x2007837e (level) and +1 (charging).
- * 0x4806c8 is the dashboard's role-aware ring-connected predicate.
- * See docs/ring-battery.md for the disassembly evidence and wire contract. */
 #ifndef RING_BATTERY_CACHE
 #define RING_BATTERY_CACHE (*(volatile uint16_t *)0x2007837eu)
 #define RING_BATTERY_CONNECTED() (((unsigned (*)(void))0x004806c9u)())
@@ -14,9 +9,6 @@
     (((int (*)(int, int, unsigned char *, unsigned))0x0047f025u)(1, 9, buf, len))
 #endif
 
-/* Field 106: ['R','B',1,flags,level]; flags: connected=1, valid=2,
- * charging=4. Unknown/disconnected level is 255. Read only the stock cache;
- * do not open a second ring connection or disturb its battery-report cadence. */
 unsigned ring_battery_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
     unsigned char body[5] = {'R', 'B', 1, 0, 255};
     if (RING_BATTERY_CONNECTED()) {
@@ -32,7 +24,6 @@ unsigned ring_battery_append_status(unsigned char *buf, unsigned len, unsigned c
     return pb_append_bytes_field(buf, len, capacity, 106u, body, sizeof(body));
 }
 
-/* Image-handler mode 17, op 0: one settings-channel notification. */
 int ring_battery_control(const uint8_t *src, uint32_t len) {
     if (!src || len != 2 || src[0] != 17 || src[1] != 0) return -1;
     if (RING_BATTERY_SIDE() != 1) return 0;

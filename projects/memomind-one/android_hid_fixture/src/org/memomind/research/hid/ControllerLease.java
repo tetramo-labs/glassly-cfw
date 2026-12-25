@@ -1,6 +1,5 @@
 package org.memomind.research.hid;
 
-/** Monotonic-clock policy actually enforced by HidService, independent of Android. */
 public final class ControllerLease {
     public static final long WAIT_MS=120000, IDLE_MS=120000, SESSION_MS=600000;
     private long idleDeadline, hardDeadline;

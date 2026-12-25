@@ -219,7 +219,7 @@ class StockRegression(unittest.TestCase):
         self.assertEqual(len(image), len(stock))
         self.assertEqual(image[0x95CF9:0x95CF9 + 15], b'G1CFW/1 net bt:')
         with self.assertRaises(FirmwareError):
-            apply_profile(image, profile, key)  # Never patch twice or patch unknown firmware.
+            apply_profile(image, profile, key)
         broken = copy.deepcopy(profile)
         broken['patches'][0]['old'] = '00' * 15
         with self.assertRaises(FirmwareError):
@@ -247,13 +247,11 @@ class StockRegression(unittest.TestCase):
             self.assertEqual(image[stub['offset']:stub['offset'] + 4], bytes.fromhex('00207047'))
         self.assertEqual(struct.unpack_from('<I', image, 12)[0], patched.body_size)
         self.assertLessEqual(len(image), profile['max_image_bytes'])
-        # Only the listed patches differ inside the stock body.
         changed = [i for i in range(original.signed_end) if image[i] != stock[i]]
         allowed = set()
         for patch in profile['patches']:
             allowed.update(range(patch['offset'], patch['offset'] + len(bytes.fromhex(patch['old']))))
         self.assertTrue(set(changed) <= allowed)
-        # The hook is a Thumb-2 BL from the receive entry to cfw_rx inside the blob.
         hook = next(p for p in profile['patches'] if 'cfw_rx' in p['description'])
         site = 0xc000 + hook['offset']
         hw1, hw2 = struct.unpack_from('<HH', image, hook['offset'])
@@ -263,7 +261,7 @@ class StockRegression(unittest.TestCase):
         disp = (s_bit << 24) | (i1 << 23) | (i2 << 22) | (imm10 << 12) | (imm11 << 1)
         if disp & (1 << 24):
             disp -= 1 << 25
-        self.assertEqual(hw2 & 0xd000, 0xd000)  # BL, not B.W
+        self.assertEqual(hw2 & 0xd000, 0xd000)
         self.assertEqual(site + 4 + disp, profile['blob']['entry'])
         self.assertIn(profile['stock_image_hash'], [h for h in [profile['stock_image_hash']]])
         self.assertIn(json.loads((ROOT / 'profiles/g1-1.5.6-marker.json').read_text())['output_image_hash'],

@@ -1,4 +1,3 @@
-/* Small compiler-generated references for Q32S decoder/ABI validation. */
 typedef unsigned int u32;
 extern u32 opaque(u32,u32,u32,u32,u32);
 u32 shift_left(u32 x,u32 n) { return x<<n; }

@@ -136,7 +136,6 @@ struct Arguments {
         self.assumeYes = assumeYes
     }
 
-    /// "U+01F7" or bare hex → scalar value.
     static func scalar(_ text: String) -> UInt32? {
         let hex = text.hasPrefix("U+") || text.hasPrefix("u+") ? String(text.dropFirst(2)) : text
         guard let value = UInt32(hex, radix: 16), value <= 0x10FFFF else { return nil }

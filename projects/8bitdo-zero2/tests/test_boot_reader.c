@@ -1,4 +1,3 @@
-/* No device enumeration/open/transfer: exercise the response parser directly. */
 #define main boot_reader_main
 #include "../tools/read_boot_version.c"
 #undef main
@@ -27,14 +26,13 @@ int main(void) {
     packet[2] = 1; check(packet, 64, -1); packet[2] = 0;
     packet[4] = 8; check(packet, 64, 0);
     expected_command = 8; expected_bytes = 2;
-    check(packet, 64, 1); /* Can receive more bytes than the identity word. */
+    check(packet, 64, 1);
     packet[8] ^= 1; check(packet, 64, -1);
-    /* Narrow identification/register reads still require exact sizes and CRC. */
     for (unsigned n=2; n<=4; n+=2) {
         memset(packet, 0, sizeof(packet)); packet[1]=5; packet[4]=5; packet[6]=n;
         expected_command=5; expected_bytes=n; expected_address=n==2 ? 0xc8000 : 0xf856c;
         put32(packet+10,n); put32(packet+14,expected_address);
-        memset(packet+18,0xff,n); /* Accepted transport bytes are not a valid chip identification claim. */
+        memset(packet+18,0xff,n);
         crc=crc16(packet+18,n); packet[8]=crc; packet[9]=crc>>8;
         check(packet,64,1);
         check(packet,18+n-1,-1);

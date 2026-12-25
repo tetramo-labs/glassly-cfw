@@ -52,8 +52,6 @@ class WireTests(unittest.TestCase):
         self.assertEqual(scene.anim_entry(7, 0x107, 10, 0, [1, 2, 3, 15]), bytes.fromhex('0700 0701 0a00') + struct.pack('<4h', 1, 2, 3, 15))
         with self.assertRaises(ValueError):
             scene.anim_entry(7, 0x107, 10, 0, [1, 2, 3])
-        # G1CFW/40: a CSS cubic-bezier rides the entry as 0x80 + four bytes after the values (the host test's `cur_lin`);
-        # a linear curve entry and a code-0 entry both encode
         self.assertEqual(scene.anim_entry(6, 0x01, 4, 0, [500], (0, 0, 255, 255)), bytes.fromhex('0600 0100 0480 f401 0000ffff'))
         self.assertEqual(scene.anim_entry(6, 0x01, 4, 0, [500]), bytes.fromhex('0600 0100 0400 f401'))
         self.assertEqual(scene.rotation_entry(9, 1440, 350, 90, 10, curve=scene.CURVES['ease-in']), bytes.fromhex('0900 001c 0a80') + le(1440, 350, 90) + bytes.fromhex('6b00ffff'))
@@ -64,7 +62,7 @@ class WireTests(unittest.TestCase):
                          [(107, 0, 148, 255), (0, 0, 148, 255), (107, 0, 255, 255), (64, 26, 64, 255), (64, 26, 64, 255), (64, 26, 64, 255)])
 
     def test_utf8_cut_keeps_characters_whole(self):
-        text = '日' * 100  # 3 bytes each: 300 bytes
+        text = '日' * 100
         data = scene.utf8_cut(text)
         self.assertEqual(len(data), 240)
         self.assertEqual(data.decode('utf-8'), '日' * 80)
@@ -72,9 +70,7 @@ class WireTests(unittest.TestCase):
     def test_tween_entry_rules(self):
         old = scene.shape_slot(CIRCLE_FILL, 15, 0, [10, 10, 10])
         self.assertIsNone(scene.tween_entry(1, old, scene.shape_slot(RECT, 15, 1, [10, 10, 10]), 10, 0))
-        # a filled type cannot change its width through a tween
         self.assertIsNone(scene.tween_entry(1, old, scene.shape_slot(CIRCLE_FILL, 15, 3, [10, 10, 10]), 10, 0))
-        # a parameter outside the type's mask (p3 of a circle) is not tweenable
         self.assertIsNone(scene.tween_entry(1, old, scene.shape_slot(CIRCLE_FILL, 15, 0, [10, 10, 10, 1]), 10, 0))
         entry = scene.tween_entry(1, old, scene.shape_slot(CIRCLE_FILL, 3, 0, [20, 10, 10]), 10, curve=scene.CURVES['ease-out'])
         self.assertEqual(entry, bytes.fromhex('0100 0701 0a80') + struct.pack('<4h', 20, 10, 10, 3) + bytes.fromhex('000094ff'))
@@ -134,10 +130,9 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(scene.valid_transition({'durationMs': 400}), {'durationMs': 400})
 
     def test_content_hash_matches_the_phone(self):
-        # FNV-1a over "rect", undefined text/data, "border=1", undefined points and angles, in base 36
         self.assertEqual(scene.content_hash('a'), scene.content_hash('a'))
         self.assertNotEqual(scene.content_hash('a'), scene.content_hash('b'))
-        self.assertEqual(scene.content_hash(), 'ztntfp')  # (0x811c9dc5 >>> 0).toString(36)
+        self.assertEqual(scene.content_hash(), 'ztntfp')
         self.assertEqual(scene.element_content_hash({'type': 'rect', 'style': {'border': 1, 'fill': True}}),
                          scene.content_hash('rect', None, None, 'border=1,fill=true', None, None))
 
@@ -178,7 +173,7 @@ class EncoderTests(unittest.TestCase):
         self.assertEqual(g1.hide(), [scene.record(OBJ_HIDE, b'\x02')])
         records = g1.encode([{**ball, 'box': {'x': 100, 'y': 0, 'w': 21, 'h': 21}}])
         self.assertEqual([r[0] for r in records], [OBJ_PUT, OBJ_SHOW])
-        self.assertEqual(struct.unpack_from('<H', records[0], 5)[0], 2)  # version 2
+        self.assertEqual(struct.unpack_from('<H', records[0], 5)[0], 2)
 
     def test_anim_records_hold_at_most_16_entries(self):
         g1 = G1Scene(1)
@@ -308,7 +303,7 @@ class SvgPathTests(unittest.TestCase):
                          bytes([0]) + le(0, 0) + bytes([3]) + le(160, 320, 480, 320, 640, 0) + bytes([3]) + le(800, -320, 1120, -320, 1280, 0) + bytes([4]))
         self.assertEqual(svg_path('M0 0Q10 10 20 0T40 0Z'),
                          bytes([0]) + le(0, 0) + bytes([2]) + le(160, 160, 320, 0) + bytes([2]) + le(480, -160, 640, 0) + bytes([4]))
-        self.assertEqual(svg_path('M0.03 0.03L1e1 0Z')[1:5], le(0, 0))  # 0.48 rounds to 0
+        self.assertEqual(svg_path('M0.03 0.03L1e1 0Z')[1:5], le(0, 0))
 
     def test_errors_match_the_compiler(self):
         for d, message in [('M0 0L10 10', 'Expected explicitly closed filled path'), ('L0 0Z', 'Path must start with M'),
@@ -340,7 +335,6 @@ class PathObjectTests(unittest.TestCase):
         self.assertEqual(records[0], bytes.fromhex('081d00 0100 03 00 0100 0000') + commands)
         self.assertEqual(records[1], bytes.fromhex('201300 01000100 0501') + struct.pack('<hhHHHBBB', 10, 20, 256, 0, 1, 9, 0, 0))
         self.assertEqual(records[2], bytes.fromhex('210400 0301 0100'))
-        # x, y, scale and colour tween; the commands do not
         records = g1.encode([{**el, 'box': {'x': 50, 'y': 20, 'w': 100, 'h': 50}, 'pathScale': 512, 'style': {'color': 15}, 'transition': {'durationMs': 330, 'easing': 'linear'}}])
         self.assertEqual(records, [bytes.fromhex('210400 0301 0100'), bytes.fromhex('251000 2101 0100 0701 0a00') + le(50, 20, 512, 15)])
         records = g1.encode([{**el, 'path': svg_path('M0 0H30V30H0Z'), 'transition': {'durationMs': 330}}])
@@ -360,21 +354,16 @@ class RotationTests(unittest.TestCase):
         bar = {'id': 'r', 'type': 'rect', 'box': {'x': 300, 'y': 80, 'w': 100, 'h': 20}, 'style': {'fill': True}, 'rotationQ8': 90 * 256, 'change': 'created'}
         records = g1.encode([bar])
         self.assertEqual([r[0] for r in records], [OBJ_PUT, OBJ_SHOW, OBJ_ANIM])
-        # the host test's example: angle 1440 (90 deg) about the centre (350, 90), frames 0 (no curve on a snap)
         self.assertEqual(records[2], bytes.fromhex('250e00 2101 0100 001c 0000') + le(1440, 350, 90))
         self.assertEqual(g1.encode([bar]), [])
-        # the rotation glides back with a transition about the pivot the glasses hold; nothing else changes
         records = g1.encode([{**bar, 'rotationQ8': 0, 'transition': {'durationMs': 330, 'easing': 'linear'}}])
         self.assertEqual(records, [bytes.fromhex('210400 0301 0100'), bytes.fromhex('250a00 2101 0100 0004 0a00') + le(0)])
-        # a geometry tween and a rotation ride one entry; the new pivot is snapped first while the angle is still 0
         records = g1.encode([{**bar, 'box': {'x': 200, 'y': 80, 'w': 100, 'h': 20}, 'rotationQ8': 45 * 256, 'pivotX': 250, 'pivotY': 90, 'transition': {'durationMs': 330}}])
         self.assertEqual(records, [bytes.fromhex('210400 0301 0100'), bytes.fromhex('250c00 2101 0100 0018 0000') + le(250, 90),
                                    bytes.fromhex('251a00 2101 0100 1f05 0a80') + le(200, 80, 100, 20, 0, 15, 720) + bytes.fromhex('401a40ff')])
-        # a border adds a second slot: a new object with its own snap; the first slot is unchanged and keeps its rotation
         records = g1.encode([{**bar, 'box': {'x': 200, 'y': 80, 'w': 100, 'h': 20}, 'style': {'fill': True, 'border': 2}, 'rotationQ8': 45 * 256, 'pivotX': 250, 'pivotY': 90}])
         self.assertEqual([r[0] for r in records], [OBJ_PUT, OBJ_SHOW, OBJ_ANIM])
         self.assertEqual(records[2], bytes.fromhex('250e00 2101 0200 001c 0000') + le(720, 250, 90))
-        # a rotated shape that moves with a transition carries its pivot along in the same glide
         records = g1.encode([{**bar, 'box': {'x': 100, 'y': 80, 'w': 100, 'h': 20}, 'style': {'fill': True, 'border': 2}, 'rotationQ8': 45 * 256, 'transition': {'durationMs': 330}}])
         self.assertEqual(records[1][5:5 + 6], bytes.fromhex('0100 1f1d 0a80'))
         self.assertEqual(records[1][-4:], bytes.fromhex('401a40ff'))
@@ -417,17 +406,15 @@ class VectorSuiteTests(unittest.TestCase):
         self.assertEqual([cmd for cmd, _ in records], [ASSET_PUT, OBJ_PUT, OBJ_SHOW])
         asset = records[0][1]
         self.assertEqual(asset[:8], struct.pack('<HBBHH', 1, 3, 0, 1, 0))
-        self.assertEqual(scene.path_commands(asset[8:])[0], (0, [533, 533]))      # 80 px * 16 * 200/480
+        self.assertEqual(scene.path_commands(asset[8:])[0], (0, [533, 533]))
         self.assertEqual(records[1][1], struct.pack('<HHBB', 1, 1, KIND_PATH, 1) + struct.pack('<hhHHHBBB', 0, 0, 256, 0, 1, 15, 0, 0))
         self.assertEqual(records[2][1], bytes.fromhex('0301 0100'))
-        # the same commands with the other rule are a new asset and version
         records = self.records('fill-nonzero-same-winding')
         self.assertEqual(records[0][1][:8], struct.pack('<HBBHH', 1, 3, 0, 0, 0))
         self.assertEqual(struct.unpack_from('<H', records[1][1], 2)[0], 2)
 
     def test_ops_merge_into_one_entry_per_object(self):
-        # the first rotation snaps the pivot in its own record, then glides the angle alone
-        linear = bytes.fromhex('0000ffff')   # the fixtures' curves ride verbatim behind easing 0x80
+        linear = bytes.fromhex('0000ffff')
         records = self.records('rotation-quarter-turn')
         self.assertEqual(records, [(OBJ_ANIM, bytes.fromhex('2101 0100 0018 0000') + le(58, 50)), (OBJ_ANIM, bytes.fromhex('2101 0100 0004 1580') + le(1440) + linear)])
         self.assertEqual(self.records('rotation-full-turn'), [(OBJ_ANIM, bytes.fromhex('2101 0100 0004 3780') + le(7200) + linear)])
@@ -437,7 +424,6 @@ class VectorSuiteTests(unittest.TestCase):
         records = self.records('path-move-scale-color-rotate')
         self.assertEqual(records, [(OBJ_ANIM, bytes.fromhex('2101 0100 0018 0000') + le(125, 75)),
                                    (OBJ_ANIM, bytes.fromhex('2101 0100 0705 1e80') + le(125, 75, 512, 9, 1440) + linear)])
-        # finish snaps everything this port tweened on the slot since its PUT: the glide's x,y and the rotation
         self.assertEqual(self.records('rotation-finish'), [(OBJ_ANIM, bytes.fromhex('2101 0100 031c 0000') + le(133, 83, 0, 150, 92))])
         self.assertEqual(self.by_name['rotation-freeze']['message'], b'')
         self.assertEqual(self.by_name['all-geometric-shapes-rotate-finish']['message'], b'')
@@ -448,7 +434,6 @@ class VectorSuiteTests(unittest.TestCase):
         self.assertEqual(records[0][1][:6], struct.pack('<HHBB', 21, 1, 4, 1))
         self.assertEqual(records[0][1][6:10], bytes([1, 0, 15, 3]))
         self.assertEqual(records[-1][1], bytes([3, 13]) + b''.join(struct.pack('<H', i) for i in range(21, 34)))
-        # 13 pivot snaps in one record, then 13 angle glides in another (each under the 16-entry limit)
         anim = self.records('all-geometric-shapes-rotate-halfway')
         self.assertEqual([cmd for cmd, _ in anim], [OBJ_ANIM, OBJ_ANIM])
         self.assertEqual((anim[0][1][1], anim[1][1][1]), (13, 13))

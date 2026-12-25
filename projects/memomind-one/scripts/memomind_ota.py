@@ -134,7 +134,6 @@ def repack(data, replacements):
         packed = bytearray(lzma.compress(bytes(raw), format=lzma.FORMAT_ALONE,
                           filters=[{"id": lzma.FILTER_LZMA1, "dict_size": 32768,
                                     "lc": 3, "lp": 0, "pb": 2}]))
-        # Python encodes unknown size; the observed vendor format stores it.
         struct.pack_into("<Q", packed, 5, len(raw))
         stream.update(raw=bytes(raw), packed=bytes(packed))
     header = bytearray(data[:STREAM_START])

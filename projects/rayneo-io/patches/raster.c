@@ -1,18 +1,3 @@
-/* The direct-framebuffer family (G2 image-handler modes 3, 6, 8, 9, 11, 15,
- * 19, 20 and 36; g2flash zlib_glue.c image_dispatch), drawn straight into
- * the lens canvases the display thread composes from (disp.c). Wire formats
- * are the G2's with the canvas at 540x220, so the phone's G2 encoders apply
- * with the IDENT size: mode-3 boxes are [left/4][top/2][w/4][h/2] bytes, RLE
- * runs are pixel nibbles top-down, left to right, crossing rows, decoded
- * here as L8 runs. These messages carry no epoch/request header and get an
- * ACK or a NACK only; a bundle (8) also relays the REPLY of its last cache
- * segment. A raster message takes the canvas over from the retained scene
- * (cfw_scene_takeover): the next SHOW/HIDE takes it back. The page lease
- * stands in for the G2's framebuffer lease: a closed page NACKs everything
- * (link.c) and closing zeroes the canvases, so the phone resends a keyframe
- * after reopening. A malformed message is NACKed; pixels it decoded before
- * failing stay on the canvas, as on the G2, so the phone resends a keyframe
- * after any NACK. */
 #include "cfw.h"
 
 int cfw_raster_mode(uint8_t mode) {
@@ -22,7 +7,6 @@ int cfw_raster_mode(uint8_t mode) {
            m == MSG_TEXT_BUILTIN || m == MSG_DRAW_IMAGE || m == MSG_DRAW_STRING || m == MSG_SHAPES;
 }
 
-/* ---- RLE -> L8 box -------------------------------------------------------- */
 typedef struct { uint8_t *canvas; int left, top, w, h, row, col; uint32_t left_px; } rs_box;
 
 static int rs_emit(rs_box *b, uint8_t v, uint32_t n) {
@@ -39,7 +23,6 @@ static int rs_emit(rs_box *b, uint8_t v, uint32_t n) {
     return 1;
 }
 
-/* Decode `n` bytes of RLE into the box; 1 when it covered the box exactly. */
 static int rs_decode(uint8_t *canvas, int left, int top, int w, int h, const uint8_t *p, uint32_t n) {
     rs_box b = { canvas, left, top, w, h, 0, 0, (uint32_t)w * (uint32_t)h };
     uint32_t i = 0;
@@ -66,9 +49,6 @@ static int box_ok(int l, int t, int w, int h) {
     return w > 0 && h > 0 && l >= 0 && t >= 0 && l + w <= CFW_W && t + h <= CFW_H;
 }
 
-/* ---- one message for one lens ---------------------------------------------- */
-/* `present` is set at the top level: a bundle applies its segments with it
- * clear and presents once. Returns 1 applied, 0 refused (NACK). */
 static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, uint32_t len, int first, int present,
                         uint8_t *reply_mode, uint8_t *status, uint16_t *request, uint8_t *extra, uint8_t *extra_len) {
     if (!len) return 0;
@@ -85,8 +65,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         break;
     }
     case MSG_RASTER_BOX: {
-        /* [3][l/4][t/2][w/4][h/2][fid u16][rle] or [0x83][L box][R box][fid][rle]
-         * (the boxes share a size); the fid is diagnostic on the G2, ignored */
         uint32_t hdr = stereo ? 11u : 7u;
         if (len < hdr + 1u) return 0;
         if (stereo && (msg[3] != msg[7] || msg[4] != msg[8])) return 0;
@@ -98,7 +76,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         break;
     }
     case MSG_COPY: {
-        /* [9][sL][sT][sW][sH][dL][dT][dW][dH] u16 each; 0x89 carries a set per lens */
         if (len != (stereo ? 33u : 17u)) return 0;
         const uint8_t *q = msg + 1 + (stereo && right ? 16 : 0);
         int sl = rd16(q), st = rd16(q + 2), sw = rd16(q + 4), sh = rd16(q + 6);
@@ -115,7 +92,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         break;
     }
     case MSG_TEXT_BUILTIN: {
-        /* [15][x i16][y i16][opt][len][bytes]: len must cover the rest exactly */
         if (len < 7 || msg[6] != len - 7u) return 0;
         for (uint32_t i = 7; i < len; i++) if (!msg[i]) return 0;
         cfw_scene_takeover(ctx, L);
@@ -136,8 +112,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         break;
     }
     case MSG_SHAPES: {
-        /* [36][count][records]: every record sized and its assets resolved
-         * before any pixel is drawn; the list must end with the message */
         if (len < 2) return 0;
         uint32_t count = msg[1], pos = 2;
         for (uint32_t i = 0; i < count; i++) {
@@ -156,10 +130,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         break;
     }
     case MSG_CLEANUP: {
-        /* release the raster and blank this lens; the first lens also drops
-         * the object cache under a new epoch, so the phone's next cache
-         * message is STALE and it starts over with a RESET (G2 mode 11 frees
-         * the cache and the shadow) */
         if (first) {
             cfw_scene_reset(ctx, 0);
             ctx->stream.epoch ^= 0x8000u;
@@ -170,9 +140,6 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
         return 1;
     }
     case MSG_BUNDLE: {
-        /* [8][count]{[len u16][segment]}: top level only; segments are the
-         * raster modes and the cache messages; applied in order, presented
-         * once; a failing segment NACKs the bundle (earlier ones stay applied) */
         if (!present || len < 2) return 0;
         uint32_t count = msg[1], pos = 2;
         uint8_t hold = ctx->disp_hold;
@@ -194,7 +161,7 @@ static int raster_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
             pos += seglen;
         }
         ctx->disp_hold = hold;
-        cfw_page_present(ctx);          /* deferred while the packet's hold stands */
+        cfw_page_present(ctx);
         return ok;
     }
     default:

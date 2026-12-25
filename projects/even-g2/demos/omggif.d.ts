@@ -12,8 +12,6 @@ declare module "omggif" {
       disposal: number;
       delay: number;
     };
-    // Composites frame `frame` onto `pixels` (width*height*4 RGBA), honoring
-    // transparency. Call frames in order with the same buffer for compositing.
     decodeAndBlitFrameRGBA(frame: number, pixels: Uint8Array): void;
   }
 }

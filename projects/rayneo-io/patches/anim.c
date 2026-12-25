@@ -1,27 +1,7 @@
-/* Animation engine for the object cache: the SHOW ops of the G2 Glassly CFW
- * (scene.c) on the RayNeo page. Objects carry a from/to geometry, color and
- * stroke width, a frame count and a cubic-bezier easing; an LVGL timer
- * (CFW_ANIM_PERIOD_MS) advances every active object one frame, re-renders the
- * canvas and, once nothing moves, reports SETTLED for a tagged SHOW.
- *
- * Ops (after the refs of a SHOW; id 0xffffffff = every active object for
- * VISIBLE/MOVE/GLIDE/FREEZE/FINISH):
- *   [2][id][visible u8]                                   VISIBLE
- *   [3][id][dx i16][dy i16]                               MOVE   (jump)
- *   [4][id][dx i16][dy i16][frames u8][curve x4]          GLIDE  (eased move)
- *   [5][id][mask u16][frames u8][curve x4][i16 per bit]   TWEEN  (bits 0-7 = p0..p7,
- *                                                         0x100 color, 0x200 width)
- *   [6][id]  FREEZE      [7][id]  FINISH
- *   [9][id][angle i32 deg*256][pivot x i16][pivot y i16][ms u16][curve x4]  ROTATE
- *          (geometry 1..13 and paths; an independent channel clocked in ms)
- * Easing is Q15 with no 64-bit division (as on the G2). Everything here runs
- * on the LVGL thread: the message handler applies, the timer advances. */
 #include "cfw.h"
 
-/* ---- easing (Q15) ---------------------------------------------------------- */
 static uint32_t an_ease_byte_q15(uint8_t b) { return ((uint32_t)b * 32768u + 127u) / 255u; }
 
-/* One axis of a cubic bezier with P0 = 0 and P3 = 1. */
 static uint32_t an_ease_axis(uint32_t t, uint32_t p1, uint32_t p2) {
     uint32_t mt = 32768u - t;
     uint64_t a = ((uint64_t)3u * mt * mt) >> 15;
@@ -33,7 +13,6 @@ static uint32_t an_ease_axis(uint32_t t, uint32_t p1, uint32_t p2) {
     return (uint32_t)((a * p1 + b * p2 + (c << 15)) >> 15);
 }
 
-/* Progress (Q15) at normalized time u (Q15): solve x(t) = u by bisection, evaluate y(t). */
 static uint32_t an_ease_progress(uint32_t u, const uint8_t *curve) {
     if (u == 0) return 0;
     if (u >= 32768u) return 32768u;
@@ -56,8 +35,6 @@ static int32_t an_lerp_q15(int32_t from, int32_t to, uint32_t prog) {
 static int16_t an_sat16(int32_t v) { return (int16_t)(v < -32768 ? -32768 : (v > 32767 ? 32767 : v)); }
 static uint8_t an_sat8(int32_t v) { return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v)); }
 
-/* ---- per-type parameter roles (G2 shapes.c) -------------------------------- */
-/* Which params are x / y coordinates (glides translate exactly these). */
 static const uint8_t an_xmask_tab[19] = {
     0x00, 0x05, 0x01, 0x01, 0x01, 0x01, 0x15, 0x15, 0x55, 0x55,
     0x15, 0x55, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
@@ -73,7 +50,6 @@ static void an_masks(uint8_t type, uint8_t *xm, uint8_t *ym) {
     *ym = an_ymask_tab[type];
 }
 
-/* Parameters a TWEEN may target (bits 0-7 = p0..p7, 0x100 color, 0x200 width). */
 static uint32_t an_tween_mask(uint8_t type) {
     switch (type) {
     case SH_LINE:        return 0x30fu;
@@ -84,12 +60,11 @@ static uint32_t an_tween_mask(uint8_t type) {
     case SH_QUAD: case SH_QUAD_FILL: case SH_BEZIER3: return 0x3ffu;
     case SH_IMAGE: case SH_TEXT_CACHED: return 0x103u;
     case SH_TEXT_INLINE: return 0x10fu;
-    case SH_PATH:        return 0x107u;   /* x, y, Q8 scale, color */
+    case SH_PATH:        return 0x107u;
     default:             return 0;
     }
 }
 
-/* ---- per-object motion ----------------------------------------------------- */
 static void an_snap_end(cfw_object *o) {
     for (uint32_t k = 0; k < 8; k++) o->p[k] = o->to[k];
     o->color = o->color_to;
@@ -98,7 +73,6 @@ static void an_snap_end(cfw_object *o) {
     o->frame = 0;
 }
 
-/* The rotation channel runs on the ms tick, not on frames (G2 scene.c). */
 static void an_rot_advance(cfw_rotation *t, uint32_t now) {
     if (!t->duration) return;
     uint32_t elapsed = now - t->started;
@@ -118,7 +92,6 @@ static void an_freeze(cfw_object *o) {
     o->rotation.duration = 0;
 }
 
-/* Begin an eased move from the current values to `to`, `color_to`, `width_to` over `frames`. */
 static void an_animate(cfw_object *o, const int16_t *to, uint8_t color_to, uint8_t width_to,
                        uint8_t frames, const uint8_t *curve) {
     if (frames <= 1u) {
@@ -143,7 +116,6 @@ static void an_glide(cfw_object *o, int32_t dx, int32_t dy, uint8_t frames, cons
     an_masks(o->type, &xm, &ym);
     int16_t to[8];
     for (uint32_t k = 0; k < 8; k++) {
-        /* compose with an in-flight glide: continue toward the old target plus the delta */
         int32_t base = o->frames ? o->to[k] : o->p[k];
         if (xm & (1u << k)) base += dx;
         if (ym & (1u << k)) base += dy;
@@ -154,7 +126,6 @@ static void an_glide(cfw_object *o, int32_t dx, int32_t dy, uint8_t frames, cons
     an_animate(o, to, c, w, frames, curve ? curve : linear);
 }
 
-/* Advance every active object one frame; 1 while any is still moving. */
 static int an_advance(cfw_lens *L) {
     int moving = 0;
     uint32_t now = fw_tick();
@@ -184,14 +155,12 @@ int cfw_anim_any(const cfw_lens *L) {
     return 0;
 }
 
-/* ---- ops ------------------------------------------------------------------- */
 static uint32_t an_popcount10(uint32_t v) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < 10; i++) n += (v >> i) & 1u;
     return n;
 }
 
-/* Byte length of the op at p, or 0 when malformed (syntax only). */
 uint32_t cfw_op_len(const uint8_t *p, uint32_t avail) {
     if (avail < 5u) return 0;
     uint32_t need;
@@ -221,8 +190,6 @@ uint32_t cfw_op_len(const uint8_t *p, uint32_t avail) {
     return need;
 }
 
-/* Semantic check against the incoming active set (objects marked `active`):
- * ST_APPLIED, or a REFUSED reason in *reason. */
 uint8_t cfw_op_check(customCfwContext *ctx, cfw_lens *L, const uint8_t *p, uint8_t *reason) {
     uint32_t id = rd32(p + 1);
     if (id == OP_ALL_OBJECTS) return ST_APPLIED;
@@ -277,7 +244,7 @@ static void an_apply_one(cfw_object *o, const uint8_t *p) {
     case OP_ROTATE: {
         cfw_rotation *t = &o->rotation;
         uint32_t now = fw_tick();
-        an_rot_advance(t, now);            /* retarget from the elapsed current angle */
+        an_rot_advance(t, now);
         t->from = t->angle; t->to = (int32_t)rd32(p + 5);
         t->px = (int16_t)rd16(p + 9); t->py = (int16_t)rd16(p + 11);
         t->duration = (uint16_t)rd16(p + 13); t->started = now;
@@ -303,10 +270,6 @@ void cfw_anim_freeze_all(cfw_lens *L) {
     for (uint32_t i = 0; i < L->active_count; i++) an_freeze(&L->objects[L->active_list[i]]);
 }
 
-/* ---- settle + timer -------------------------------------------------------- */
-/* SETTLED per lens, as each G2 lens reports its own. Revision 8 appends the
- * animation's statistics: [elapsed ms u16][ticks u16][frames u16][renders u16]
- * [pan requests u16][presented u16][render max ms u8][tick gap max ms u8]. */
 void cfw_anim_settled(customCfwContext *ctx, cfw_lens *L) {
     if (!L->settle_pending) return;
     L->settle_pending = 0;
@@ -323,7 +286,6 @@ void cfw_anim_settled(customCfwContext *ctx, cfw_lens *L) {
     cfw_put16(b + 13, presented);
     b[15] = ctx->anim_render_max_ms;
     b[16] = ctx->anim_gap_max_ms;
-    /* revision 9: the present gate, the display hook's costs and skipped renders */
     b[17] = ctx->present_gate;
     b[18] = ctx->hook_compose_max_ms;
     b[19] = ctx->hook_update_max_ms;
@@ -335,15 +297,7 @@ void cfw_anim_stop(customCfwContext *ctx) {
     ctx->anim_active = 0;
 }
 
-/* One animation frame, driven by the page's service timer (page.c) every
- * CFW_ANIM_PERIOD_MS while anything moves: no LVGL timer is created or
- * deleted per animation (the first revision 5 build lost frames that way). */
-/* Frames are due every `period` ms of wall time, whatever the timer's phase:
- * the first build gated on "at least a period since the last frame", which
- * with a 25 ms timer meant a frame every 50 ms and glides half speed. Now a
- * tick advances every whole period elapsed (bounded catch-up when a render
- * ran long) and keeps the remainder, so N frames take N periods. */
-#define ANIM_CATCH_UP 8u   /* a tick after a long gap advances up to this many frames (the UI loop iterates ~190 ms apart while presenting) */
+#define ANIM_CATCH_UP 8u
 void cfw_anim_tick(customCfwContext *ctx) {
     if (!ctx->anim_active) return;
     if (!ctx->page_open) { cfw_anim_stop(ctx); return; }
@@ -361,7 +315,6 @@ void cfw_anim_tick(customCfwContext *ctx) {
     ctx->anim_last_tick += steps * period;
     ctx->anim_steps = (uint16_t)(ctx->anim_steps + steps);
     int moving = 0, rendered = 0;
-    /* One stereo frame: snapshot backpressure before either lens renders. */
     int pending = ctx->disp_pan_pending;
     uint8_t hold = ctx->disp_hold;
     ctx->disp_hold = 1;
@@ -370,11 +323,8 @@ void cfw_anim_tick(customCfwContext *ctx) {
         if (L->raster || !cfw_anim_any(L)) continue;
         int still = 0;
         for (uint32_t s = 0; s < steps; s++) { still = an_advance(L); if (!still) break; }
-        L->canvas_valid = 0; /* keep the static prefix cached, but do not copy stale motion */
+        L->canvas_valid = 0;
         if (still) moving = 1;
-        /* a frame the display thread could not show yet is not worth drawing
-         * (the G2 skips frames while its display task is busy); the final
-         * frame always lands */
         if (still && pending && !(ctx->tuning & TUNE_RENDER_ALWAYS)) { ctx->anim_skipped++; continue; }
         uint32_t t0 = fw_tick();
         cfw_scene_render(ctx, L);
@@ -389,8 +339,6 @@ void cfw_anim_tick(customCfwContext *ctx) {
     if (!moving) cfw_anim_stop(ctx);
 }
 
-/* After a SHOW/HIDE: run the frame timer while anything moves in either
- * lens; a lens with nothing moving settles now. */
 void cfw_anim_arm(customCfwContext *ctx) {
     int any = 0;
     for (unsigned e = 0; e < 2; e++) {

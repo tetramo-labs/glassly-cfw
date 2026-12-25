@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds glassly.o for Halliday G2 build 2279. Offline; touches no device.
 set -eu
 cd "$(dirname "$0")"
 if [ -z "${LLVM_BIN:-}" ]; then
@@ -16,7 +15,6 @@ flags="--target=arm-none-eabi -mcpu=cortex-m33 -mthumb -mfloat-abi=soft -Oz -mno
   -mllvm -disable-ifcvt-triangle-false -mllvm -disable-ifcvt-triangle-rev -mllvm -disable-ifcvt-diamond \
   -mllvm -disable-ifcvt-forked-diamond -mllvm -disable-early-ifcvt \
   -DMM_RASTER_COMMANDS -DMM_COMMAND_BUNDLES -DMM_RECT_COPY -I. -I$core/portable -I$core/nimo"
-# The scene core is the NIMO runtime's copy, compiled as it stands; -ffile-prefix-map keeps this checkout's path out of the object.
 objects=""
 for source in glassly.c scene_port.c freestanding.c "$core/nimo/scene_session.c" "$core/portable/scene.c" "$core/portable/geometry.c" \
   "$core/portable/vector.c" "$core/portable/rle.c" "$core/portable/raster_commands.c" "$core/portable/rect_copy_commands.c"; do

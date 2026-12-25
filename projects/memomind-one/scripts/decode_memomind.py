@@ -84,8 +84,6 @@ def decode(capture, firmware, output, start_epoch=None):
         if not math.isfinite(start_epoch):
             raise ValueError("start_epoch must be a finite Unix timestamp")
         display_filter += f" && frame.time_epoch >= {start_epoch:.9f}"
-    # Use a display filter only: earlier packets remain available to TShark's
-    # HCI/L2CAP/RFCOMM dissection, including channel setup and fragmentation.
     output.mkdir(parents=True, exist_ok=False)
     fields = ["frame.number", "frame.time_epoch", "hci_h4.direction", "bthci_acl.chandle",
               "btrfcomm.channel", "data.data"]

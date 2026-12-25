@@ -31,7 +31,6 @@ class Replay:
         command = data[6:-2].hex()
         self.writes.append(command[:4])
         if command.startswith("3030"):
-            # Minimal success response in place of the device-specific identity.
             self.notify("0005214000047070010cec")
         elif command == "8103":
             for packet in (
@@ -192,7 +191,6 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ring.writes, ["3030", "8118", "8104", "8163", "3901", "8103"])
 
     async def test_only_valid_gesture_is_acknowledged(self):
-        # Two synthetic packets. The first has a deliberately invalid CRC.
         ring = Replay(("000c2140000c81611a0c1412312601050000", "000c2140000d81611a0c141231260104c69f"))
         await live.session(ring, self.args)
         self.assertEqual(ring.writes, ["3030", "8118", "8104", "8163", "3901", "8103", "8152"])

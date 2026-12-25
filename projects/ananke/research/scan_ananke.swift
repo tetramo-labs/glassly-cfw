@@ -1,8 +1,6 @@
 import Foundation
 import CoreBluetooth
 
-// Advertisement-only discovery: no connection, GATT access, or writes.
-// Names are candidates, never sufficient identity for an automatic connection.
 final class Scanner: NSObject, CBCentralManagerDelegate {
     var central: CBCentralManager!
     var seen = Set<UUID>()

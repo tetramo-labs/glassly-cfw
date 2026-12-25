@@ -4,21 +4,6 @@
 #include "texture_cache.h"
 #include "shapes.h"
 
-/* ---- Software vector rasterizer for the packed-4bpp shadow ------------------
- *
- * Everything here is integer math (no floats, no 64-bit division) and writes
- * through two clipped primitives: a single pixel and a horizontal span. Solid
- * spans fill whole bytes (two pixels) at a time. Circles, rings and rounded
- * corners are scan-converted exactly per row from an integer square root; every
- * polygonal shape (triangles, quads, wide lines, pie sectors) goes through one
- * even-odd scanline filler working in 1/16 px units (Q4), sampled at pixel
- * centers, so shared edges never gap or double-cover. Curves and arcs are
- * flattened to short line segments. Hairlines (width <= 1) use Bresenham.
- *
- * Coordinates are clamped to +-1024 px before any Q4 math so intermediate
- * products stay within 32 bits; anything that far outside the 640x480 panel is
- * invisible anyway. */
-
 #define CFW_Q4          16
 #define CFW_COORD_MAX   1023
 #define CFW_COORD_MIN   (-1024)
@@ -43,7 +28,6 @@ static uint32_t cfw_isqrt(uint32_t v) {
     return res;
 }
 
-/* Floor division for den > 0 (C's / truncates toward zero). */
 static int32_t cfw_div_floor(int32_t num, int32_t den) {
     int32_t q = num / den;
     if ((num % den) != 0 && num < 0) q--;
@@ -54,8 +38,6 @@ static int32_t cfw_clamp(int32_t v, int32_t lo, int32_t hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-/* ---- pixel + span ---------------------------------------------------------- */
-
 static void rs_pixel(const cfw_raster *r, int32_t x, int32_t y, uint8_t c) {
     if (x < 0 || y < 0 || x >= r->w || y >= r->h) return;
     uint8_t *p = r->buf + (uint32_t)y * r->stride + ((uint32_t)x >> 1);
@@ -63,7 +45,6 @@ static void rs_pixel(const cfw_raster *r, int32_t x, int32_t y, uint8_t c) {
     else       *p = (uint8_t)((*p & 0x0fu) | (uint8_t)(c << 4));
 }
 
-/* Inclusive [x0, x1] on row y; empty when x0 > x1. */
 static void rs_hspan(const cfw_raster *r, int32_t x0, int32_t x1, int32_t y, uint8_t c) {
     if (y < 0 || y >= r->h || x0 > x1 || x1 < 0 || x0 >= r->w) return;
     if (x0 < 0) x0 = 0;
@@ -83,8 +64,6 @@ static void rs_hspan(const cfw_raster *r, int32_t x0, int32_t x1, int32_t y, uin
     for (int32_t i = x0 >> 1; i <= (x1 >> 1); i++) row[i] = v;
 }
 
-/* A raster narrower than its stride is a view into a wider buffer (a partial
- * render): clear row by row and leave the columns outside it alone. */
 static void cfw_raster_clear(const cfw_raster *r, uint8_t color) {
     uint32_t bytes = ((uint32_t)r->w + 1u) >> 1;
     uint8_t c = (uint8_t)((color & 0x0fu) * 0x11u);
@@ -101,8 +80,6 @@ static void cfw_raster_clear(const cfw_raster *r, uint8_t color) {
     }
 }
 
-/* ---- rectangles and circles ------------------------------------------------ */
-
 static void rs_fill_rect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t c) {
     if (w <= 0 || h <= 0) return;
     int32_t y0 = y < 0 ? 0 : y;
@@ -111,8 +88,6 @@ static void rs_fill_rect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, i
     for (int32_t row = y0; row < y1; row++) rs_hspan(r, x, x + w - 1, row, c);
 }
 
-/* Half-width (Q4) of a circle of radius rad16 at vertical offset dy16 from its
- * center, or -1 when the row misses the circle. */
 static int32_t rs_chord_half(int32_t rad16, int32_t dy16) {
     if (dy16 < 0) dy16 = -dy16;
     if (dy16 >= rad16) return -1;
@@ -121,15 +96,12 @@ static int32_t rs_chord_half(int32_t rad16, int32_t dy16) {
     return (int32_t)cfw_isqrt(rr - dd);
 }
 
-/* First/last pixel covered by the continuous span [a16, b16). */
 static int rs_span_pixels(int32_t a16, int32_t b16, int32_t *first, int32_t *last) {
     *first = cfw_div_floor(a16 + 7, CFW_Q4);
     *last = cfw_div_floor(b16 + 7, CFW_Q4) - 1;
     return *first <= *last;
 }
 
-/* Pixel extents of the rounded rectangle (x,y,w,h,rad) on `row`. Corners are
- * quarter circles of radius rad (clamped to half the shorter side). */
 static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
                         int32_t row, int32_t *l, int32_t *rt) {
     if (w <= 0 || h <= 0 || row < y || row >= y + h) return 0;
@@ -154,7 +126,6 @@ static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
     return 1;
 }
 
-/* Rounded rectangle: filled when wd <= 0, else a border of width wd. */
 static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32_t h,
                      int32_t rad, int32_t wd, uint8_t c) {
     if (w <= 0 || h <= 0) return;
@@ -175,11 +146,8 @@ static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32
     }
 }
 
-/* Circle centered on pixel (cx,cy): filled when wd <= 0, else a ring of width wd. */
 static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int32_t wd, uint8_t c) {
     if (rad < 0) return;
-    /* radius r + 1/2 around the pixel center: an odd 2r+1 px diameter, so a
-     * radius-1 dot is a 3x3 block and a ring of width wd is exactly wd px thick */
     int32_t rad16 = rad * CFW_Q4 + 8;
     int32_t in16 = wd > 0 && rad > wd ? (rad - wd) * CFW_Q4 + 8 : -1;
     int32_t cx16 = cx * CFW_Q4 + 8;
@@ -200,8 +168,6 @@ static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, 
         }
     }
 }
-
-/* ---- polygons (Q4 vertices, even-odd, center sampled) ---------------------- */
 
 static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_t *py,
                             uint32_t n, uint8_t c) {
@@ -230,7 +196,7 @@ static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_
             if (yc < ay || yc >= by) continue;
             xs[k++] = ax + cfw_div_floor((yc - ay) * (bx - ax), by - ay);
         }
-        for (uint32_t i = 1; i < k; i++) {          /* insertion sort */
+        for (uint32_t i = 1; i < k; i++) {
             int32_t v = xs[i];
             uint32_t j = i;
             while (j > 0 && xs[j - 1] > v) { xs[j] = xs[j - 1]; j--; }
@@ -243,8 +209,6 @@ static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_
         }
     }
 }
-
-/* ---- lines ----------------------------------------------------------------- */
 
 static void rs_hairline(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t c) {
     int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1;
@@ -261,9 +225,6 @@ static void rs_hairline(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1,
     }
 }
 
-/* Line between Q4 points. Widths >= 2 become a filled quad with square caps
- * (half a width past each end), so consecutive segments of a flattened curve
- * overlap instead of leaving wedge gaps at the joints. */
 static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
                        int32_t wd, uint8_t c) {
     if (wd <= 1) {
@@ -273,7 +234,7 @@ static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, 
     }
     int32_t dx = x1 - x0, dy = y1 - y0;
     uint32_t len = cfw_isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
-    int32_t hw = wd * 8;                                 /* half width in Q4 */
+    int32_t hw = wd * 8;
     if (len == 0) {
         int32_t px[4] = { x0 - hw, x0 + hw, x0 + hw, x0 - hw };
         int32_t py[4] = { y0 - hw, y0 - hw, y0 + hw, y0 + hw };
@@ -294,7 +255,6 @@ static void rs_line(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int
     rs_line_q4(r, cfw_pix_q4(x0), cfw_pix_q4(y0), cfw_pix_q4(x1), cfw_pix_q4(y1), wd, c);
 }
 
-/* Closed polygon outline through integer vertices. */
 static void rs_stroke_poly(const cfw_raster *r, const int32_t *px, const int32_t *py,
                            uint32_t n, int32_t wd, uint8_t c) {
     for (uint32_t i = 0; i < n; i++) {
@@ -302,8 +262,6 @@ static void rs_stroke_poly(const cfw_raster *r, const int32_t *px, const int32_t
         rs_line(r, px[i], py[i], px[j], py[j], wd, c);
     }
 }
-
-/* ---- curves ---------------------------------------------------------------- */
 
 static void rs_bezier2(const cfw_raster *r, int32_t x0, int32_t y0, int32_t cx, int32_t cy,
                        int32_t x1, int32_t y1, int32_t wd, uint8_t c) {
@@ -330,7 +288,6 @@ static void rs_bezier3(const cfw_raster *r, int32_t x0, int32_t y0, int32_t ax, 
     }
 }
 
-/* sin(deg) * 32768 for 0..90 degrees. */
 static const uint16_t cfw_sin_q15[91] = {
     0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813,
     7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848,
@@ -352,8 +309,6 @@ static int32_t cfw_sin_deg(int32_t a) {
 
 static int32_t cfw_cos_deg(int32_t a) { return cfw_sin_deg(a + 90); }
 
-/* Q4 point on the circle (cx,cy,rad) at integer degrees. 0 = +x, angles grow
- * toward +y (clockwise on screen). */
 static void rs_arc_point(int32_t cx, int32_t cy, int32_t rad, int32_t deg, int32_t *x, int32_t *y) {
     int32_t r16 = rad * CFW_Q4;
     *x = cfw_pix_q4(cx) + ((r16 * cfw_cos_deg(deg) + 16384) >> 15);
@@ -397,10 +352,6 @@ static void rs_pie(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int
     }
 }
 
-/* ---- records --------------------------------------------------------------- */
-
-/* Which parameters are x / y coordinates, per type (used for clamping and for
- * glides, which translate exactly these). PATH: p0/p1 translate the asset. */
 static const uint8_t cfw_shape_xmask_tab[CFW_SHAPE_TYPE_MAX + 1] = {
     0x00, 0x05, 0x01, 0x01, 0x01, 0x01, 0x15, 0x15, 0x55, 0x55,
     0x15, 0x55, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
@@ -410,9 +361,6 @@ static const uint8_t cfw_shape_ymask_tab[CFW_SHAPE_TYPE_MAX + 1] = {
     0x2a, 0xaa, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02, 0x02,
 };
 
-/* Parameters a TWEEN may target (bits 0-7 = p0..p7, 0x100 color, 0x200 width).
- * Asset-bearing records may only move (and fade for inline text); an asset id
- * is an identity, never an animation target. */
 static uint32_t cfw_shape_tween_mask(uint8_t type) {
     switch (type) {
     case CFW_SHAPE_LINE:        return 0x30fu;
@@ -423,12 +371,11 @@ static uint32_t cfw_shape_tween_mask(uint8_t type) {
     case CFW_SHAPE_QUAD: case CFW_SHAPE_QUAD_FILL: case CFW_SHAPE_BEZIER3: return 0x3ffu;
     case CFW_SHAPE_IMAGE: case CFW_SHAPE_TEXT: case CFW_SHAPE_TEXT_CACHED: return 0x103u;
     case CFW_SHAPE_TEXT_INLINE: return 0x10fu;
-    case CFW_SHAPE_PATH:        return 0x107u;   /* x, y, Q8 scale, color */
+    case CFW_SHAPE_PATH:        return 0x107u;
     default:                    return 0;
     }
 }
 
-/* Byte length of the record at `rec`, or 0 when it is truncated or malformed. */
 static uint32_t cfw_shape_record_len(const uint8_t *rec, uint32_t avail) {
     if (avail < 1u) return 0;
     uint32_t type = rec[0];
@@ -444,7 +391,6 @@ static uint32_t cfw_shape_record_len(const uint8_t *rec, uint32_t avail) {
         if (len == 0 || len > CFW_SHAPE_INLINE_MAX || CFW_SHAPE_INLINE_HDR + len > avail) return 0;
         return CFW_SHAPE_INLINE_HDR + len;
     }
-    /* PATH */
     if (avail < CFW_SHAPE_PATH_HDR) return 0;
     uint32_t len = rd16(rec + 10);
     if (len == 0 || len > CFW_PATH_MAX_BYTES || CFW_SHAPE_PATH_HDR + len > avail) return 0;
@@ -489,8 +435,8 @@ static void cfw_shape_decode_wire(const uint8_t *rec, cfw_shape *out) {
     case CFW_SHAPE_PATH:
         out->p[0] = (int16_t)rd16(rec + 4);
         out->p[1] = (int16_t)rd16(rec + 6);
-        out->p[2] = (int16_t)rd16(rec + 8);        /* Q8 scale, 0..2048 */
-        out->p[3] = (int16_t)rd16(rec + 10);       /* command bytes */
+        out->p[2] = (int16_t)rd16(rec + 8);
+        out->p[3] = (int16_t)rd16(rec + 10);
         out->text = rec + CFW_SHAPE_PATH_HDR;
         return;
     default:
@@ -500,7 +446,6 @@ static void cfw_shape_decode_wire(const uint8_t *rec, cfw_shape *out) {
     }
 }
 
-/* Decode a record whose length cfw_shape_record_len already accepted. */
 static void cfw_shape_decode(const uint8_t *rec, cfw_shape *out) {
     uint8_t xm, ym;
     cfw_shape_decode_wire(rec, out);
@@ -524,8 +469,6 @@ static int cfw_shape_valid(const cfw_shape *s, int allow_path) {
     return 1;
 }
 
-/* IMAGE/TEXT records draw their resolved asset regions with the mode 19/20/15
- * renderers. Unresolved assets draw nothing. */
 static void cfw_shape_draw_texture(const cfw_raster *r, const cfw_shape *s, cfw_rectlist *rl) {
     if (s->asset == 0 || s->asset_len == 0) return;
     int32_t x = s->p[0], y = s->p[1];
@@ -539,7 +482,7 @@ static void cfw_shape_draw_texture(const cfw_raster *r, const cfw_shape *s, cfw_
     if (s->type == CFW_SHAPE_TEXT) {
         customCfwContext *ctx = peekCustomCfwContext();
         if (ctx == 0) return;
-        uint8_t *buf = ctx->shape_text_buf;            /* context scratch: see cfw_context.h */
+        uint8_t *buf = ctx->shape_text_buf;
         buf[0] = (uint8_t)x; buf[1] = (uint8_t)((uint32_t)x >> 8);
         buf[2] = (uint8_t)y; buf[3] = (uint8_t)((uint32_t)y >> 8);
         buf[4] = s->color;
@@ -555,7 +498,6 @@ static void cfw_shape_draw_texture(const cfw_raster *r, const cfw_shape *s, cfw_
                                    s->asset, len, rl);
 }
 
-/* Built-in font string from the record itself, clipped to its box when w/h > 0. */
 static void cfw_shape_draw_inline_text(const cfw_raster *r, const cfw_shape *s, cfw_rectlist *rl) {
     uint32_t len = (uint16_t)s->p[4];
     if (s->text == 0 || len == 0 || len > CFW_SHAPE_INLINE_MAX) return;
@@ -568,7 +510,7 @@ static void cfw_shape_draw_inline_text(const cfw_raster *r, const cfw_shape *s, 
     if (ctx == 0) return;
     _Static_assert(sizeof(ctx->shape_text_buf) >= 6u + CFW_SHAPE_INLINE_MAX, "shape_text_buf too small");
     _Static_assert(sizeof(ctx->shape_tokens) / sizeof(ctx->shape_tokens[0]) >= CFW_SHAPE_INLINE_MAX, "shape_tokens too small");
-    uint8_t *buf = ctx->shape_text_buf;                /* context scratch: see cfw_context.h */
+    uint8_t *buf = ctx->shape_text_buf;
     buf[0] = (uint8_t)x; buf[1] = (uint8_t)((uint16_t)x >> 8);
     buf[2] = (uint8_t)y; buf[3] = (uint8_t)((uint16_t)y >> 8);
     buf[4] = s->color;
@@ -588,7 +530,7 @@ static void cfw_shape_draw(const cfw_raster *r, const cfw_shape *s, cfw_rectlist
         cfw_shape_draw_texture(r, s, rl);
         return;
     }
-    if (s->type == CFW_SHAPE_PATH) return;             /* paths draw through cv_path_draw */
+    if (s->type == CFW_SHAPE_PATH) return;
     uint8_t xm, ym;
     cfw_shape_masks(s->type, &xm, &ym);
     int32_t p[CFW_SHAPE_PARAMS];
@@ -650,10 +592,6 @@ static void cfw_shape_draw(const cfw_raster *r, const cfw_shape *s, cfw_rectlist
     }
 }
 
-/* Mode 36 payload: [count:u8][record x count]. Draws straight into the shadow,
- * so it composes with the other shadow modes inside a mode-8 batch. The whole
- * list is validated, and every asset reference resolved, before any pixel is
- * written. Paths are retained-only. */
 static int cfw_shapes_immediate(uint8_t *shadow, uint32_t stride,
                                 uint32_t panel_w, uint32_t panel_h,
                                 const uint8_t *src, uint32_t len,

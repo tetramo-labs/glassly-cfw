@@ -46,7 +46,6 @@ def main():
         elif m == 'movt' and insn.operands[0].reg in pending:
             val = (insn.operands[1].imm << 16) | pending.pop(insn.operands[0].reg)
             note(val, insn.address, 'movw/movt')
-    # Pointer literals anywhere in the image (pools, tables, .data init image).
     for off in range(img.hdr, len(img.raw) - 3, 4):
         word = int.from_bytes(img.raw[off:off + 4], 'little')
         if word & 1 and inside(word):

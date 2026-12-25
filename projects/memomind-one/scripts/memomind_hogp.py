@@ -246,7 +246,6 @@ class HogpClient:
                 self.parser.feed(self.transport.read(remaining))
             return self.drain_events()
         except TimeoutError:
-            # An idle read has no mutating request in flight.
             return self.drain_events()
         except Exception:
             self.failed = True

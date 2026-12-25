@@ -2,10 +2,7 @@ import Foundation
 @testable import MemoMindCore
 import XCTest
 
-/// Synthetic repertoires behind a fake mode-15 draw; nothing here touches a device.
 final class FontProbeTests: XCTestCase {
-    /// A glasses font that draws a string only when every scalar is in `runs`,
-    /// as the native adapter does.
     private func font(_ runs: [ClosedRange<UInt32>], log: ((Data) -> Void)? = nil) -> (Data) throws -> Bool {
         { data in
             log?(data)
@@ -38,7 +35,6 @@ final class FontProbeTests: XCTestCase {
         XCTAssertEqual(report.blocks.map(\.name), ["c"], "settled blocks are dropped")
         XCTAssertEqual(report.blocks[0].first, 0x1F7, "the resumed block starts at --from")
         XCTAssertEqual(report.runs, [FontProbe.Run(first: 0x1F7, last: 0x24F)])
-        // Calibration strings aside, nothing below the resume point is sent.
         let probed = sent.dropFirst(2).flatMap { String(decoding: $0, as: UTF8.self).unicodeScalars.map(\.value) }
         XCTAssertEqual(probed.min(), 0x1F7)
         XCTAssertEqual(try FontProbe.probe(blocks: blocks, from: 0x300, draw: font([ascii])).blocks, [], "past the last block: nothing to sweep")
@@ -46,7 +42,6 @@ final class FontProbeTests: XCTestCase {
 
     func testMissBudgetStopsAtABlockBoundaryAndSampledForcesTheCheapResolution() throws {
         let blocks = [FontProbe.Block("a", 0x100, 0x17F), FontProbe.Block("b", 0x180, 0x1FF), FontProbe.Block("c", 0x200, 0x27F)]
-        // Only ASCII draws: every block is absent.
         let exact = try FontProbe.probe(blocks: blocks, draw: font([ascii]))
         XCTAssertEqual(exact.blocks.map(\.absent), [128, 128, 128], "exact resolution settles each scalar")
         XCTAssertGreaterThan(exact.misses, 384, "one miss per scalar plus the chunks")
@@ -61,8 +56,6 @@ final class FontProbeTests: XCTestCase {
         XCTAssertEqual(budgeted.blocks.map(\.name), ["a"])
         XCTAssertEqual(budgeted.blocks[0].last, resume - 1, "a stopped block is clipped to what it settled")
         XCTAssertTrue(budgeted.runs.allSatisfy { $0.last < resume }, "nothing at or above the resume point counts as present")
-        // Mid-chunk stop: an exact block of absent scalars settles them in order, so the resume point
-        // is the lowest scalar of the refused string and the run below it is kept.
         let partial = try FontProbe.probe(blocks: [FontProbe.Block("p", 0x100, 0x11F)], missBudget: 8, draw: font([ascii, 0x100 ... 0x10F]))
         XCTAssertEqual(partial.runs, [FontProbe.Run(first: 0x100, last: 0x10F)])
         XCTAssertNotNil(partial.nextScalar)
@@ -114,8 +107,6 @@ final class FontProbeTests: XCTestCase {
         XCTAssertEqual(report.blocks.map(\.absent), [1, 95, 109])
         XCTAssertEqual(report.blocks.map(\.unresolved), [0, 0, 0])
         XCTAssertEqual(report.requests, 2 + report.blocks.map(\.requests).reduce(0, +))
-        // Every absent scalar has to be refused on its own, so a refused chunk costs
-        // about two requests per scalar; a drawn chunk costs one.
         XCTAssertLessThanOrEqual(report.requests, 2 + 2 * (96 + 96 + 112))
         XCTAssertGreaterThan(report.requests, 96 + 96 + 112)
         XCTAssertEqual(report.swiftRanges, "0x0020 ... 0x007E, 0x00E9 ... 0x00E9, 0x2013 ... 0x2014, 0x2026 ... 0x2026")
@@ -123,15 +114,12 @@ final class FontProbeTests: XCTestCase {
     }
 
     func testSampledBlocksSettleWhatTheSamplesReachAndLeaveTheRestUnresolved() throws {
-        // GB2312-like: a long ideograph run, then a short run no chunk sample lands on.
         let runs: [ClosedRange<UInt32>] = [ascii, 0x4E00 ... 0x5000, 0x5060 ... 0x5063]
         let blocks = [FontProbe.Block("CJK Unified Ideographs", 0x4E00, 0x51FF, .sampled)]
         var strings = 0
         let report = try FontProbe.probe(blocks: blocks, draw: font(runs) { _ in strings += 1 })
         XCTAssertEqual(report.runs, [.init(first: 0x4E00, last: 0x5000)])
         let block = try XCTUnwrap(report.blocks.first)
-        // 1024 scalars in chunks of 85: six drawn whole, the seventh (0x4FFE..0x5052)
-        // bisected because its first sample draws, the rest silent, the last one 4 wide.
         XCTAssertEqual(block.present, 0x201)
         XCTAssertEqual(block.absent, 85 - 3)
         XCTAssertEqual(block.unresolved, 5 * 85 + 4, "silent chunks stay whole, the short last one too")

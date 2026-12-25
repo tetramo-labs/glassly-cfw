@@ -1,0 +1,171 @@
+# NIMO firmware notes
+
+What the source comments recorded about the stock firmware, its addresses and the wire formats, as of
+2026-12-24. Comments are banned in this repository, so add new findings here. Code that has changed since
+is right where it and these notes differ.
+
+## runtime/nimo/ancs.c
+
+```text
+Notification relay for the stock ANCS client (GLASSLYCFW/10). The stock
+1.1.5.1 application fetches each iOS notification into its record at
+0x02084328, applies its app whitelist and hands a ten-word intake struct to
+ancs_intake (0x0428c846), which queues the stock popup. While the phone
+holds the 90 s lease it renews with 0x7E/0x27, the intake call is diverted
+here and the notification goes to the phone as 0x7E/0x28 records in the G2
+relay's format, which the phone decodes with its existing code; the
+whitelist answers "allowed" under the lease so the phone's own filter
+decides. Without a lease the stock behaviour is untouched. Runs on the
+stock ANCS task: no heap, no UI calls. MIT.
+```
+
+## runtime/nimo/entry.S
+
+```text
+Router gate. The stock command router (0x0426dfa8) jumps here from its
+unrouted branch (0x0426e02e) with s1=cmd, s2=key, s5=payload, s4=len live.
+The runtime gets first look; anything it leaves goes on to the stock
+NOT_SUPPORTED reply exactly as before.
+```
+
+```text
+Flush gate. The frame task's only panel write (0x041fd63c) calls here with
+`auipc ra; jalr ra` in place of `c.mv a4,s2; c.li s3,0; c.lw a5,16(a5);
+c.jalr a5`, so ra = 0x041fd644 and a0..a3 hold the flush arguments. Replays
+the two register moves, then either tail-calls the panel op (stock path) or,
+while the runtime owns the panel, reports the rows as sent without writing
+them; the frame task's own bookkeeping runs on unchanged. Only temporaries
+the call would clobber anyway are used.
+```
+
+```text
+Kick gate. The frame kick (0x041f703c) jumps here from its entry with
+`auipc t1; jalr x0` in place of `lbu a5,1157(gp); c.beqz a5,0x041f705c;
+c.addi sp,-32`, so ra is still the kick's caller. While the runtime owns
+the panel the kick does nothing and reports success: no commit, so the
+stock framebuffer indices stay pinned and the canvas buffer has no stock
+writer. Otherwise it replays the three instructions and rejoins the kick.
+Only temporaries are used, which the kick's callers do not keep.
+```
+
+```text
+Input gate. The stock UI dispatcher (0x04208dd2, UI task) jumps here from
+its entry with `auipc t1; jalr x0` in place of `c.addi16sp sp,-128;
+c.swsp s0,120(sp); c.swsp s1,116(sp); c.swsp s3,108(sp)`, so a0 = message
+id, a1 = parameter bytes, a2 = their length and ra = the dispatcher's
+caller. Head/touch messages, auto-brightness and the private peer records
+(notifications 0x7e28, light readings 0x7e2d) pass through glassly_input, which decides from the relevant lease whether
+to consume them. Other messages replay the prologue and rejoin stock.
+```
+
+```text
+Notification intake gate. The stock ANCS attribute handler (0x04273e38)
+calls ancs_intake at 0x04274006 with `auipc ra; jalr ra` in place of
+`jal ra,0x0428c846; li a2,0x1ca`, so a0 = the intake struct and ra =
+0x0427400e. While the phone holds the relay lease the notification goes
+to it and the stock intake never runs; otherwise the stock intake is
+called as before. Either way the displaced `li a2,0x1ca` is replayed.
+```
+
+```text
+Whitelist gate. The stock ANCS app whitelist check (0x042767d0, a0 = app
+id) jumps here from its entry with `auipc t1; jalr x0` in place of
+`c.addi sp,-16; c.swsp s0,8(sp); c.swsp s1,4(sp); c.swsp ra,12(sp)`.
+Under the relay lease every app is allowed, so the phone's own filter
+decides; otherwise the four instructions are replayed and the stock check
+continues at 0x042767d8.
+```
+
+```text
+Head gate. The head detector's result call in the accelerometer drain
+(0x0422c7c8: `jal 0x041faeca; jal 0x04277b18`, a0 = 1 for head-up) calls
+here instead. The phone hears the event first, then the stock head
+callback and stillness reset run as before; returns to 0x0422c7d0.
+```
+
+```text
+IMU gate. The drain's batch copy (0x0422c5e0: `jal 0x0422c3a4; lhu
+a1,-556(s0)`, a0 = FIFO records, a1 = count, s0 = the drain's frame) calls
+here instead. The stock copy runs first, then the batch goes to the IMU
+ring; the displaced reload of the count is replayed before returning to
+0x0422c5e8.
+```
+
+## runtime/nimo/glassly.h
+
+Before `glassly_ancs_control`:
+
+```text
+Breadcrumbs (ram.h): a lane starts a stage with its command's identity and
+moves through the later stages; each lane has a single writer.
+Notification relay (ancs.c): the router answers 0x27 with the STATUS record;
+the stock ANCS client's completed notifications reach glassly_ancs_intake
+through the call hook at 0x04274006 and its whitelist check asks
+glassly_ancs_leased through the hook at 0x042767d0.
+```
+
+## runtime/nimo/ram.h
+
+```text
+The runtime's fixed RAM on 1.1.5.1. GLASSLYCFW/6 carves 0x0209be74..0x0209cf74 off the
+start of the only heap region (heap table entry 0x04414f5c: the region now
+starts at 0x0209cf74) and widens the boot .bss clear (lui at 0x041c3b96) to
+0x0209ce74. So the 4 KB block is zero after every boot, the 256 breadcrumb
+bytes above it keep what the previous boot left there (the record is
+trusted only behind its two magic words), and no stock code touches either.
+Zero is a valid state for every block field. Also included by entry.S: keep
+the offsets below in step. MIT.
+```
+
+## runtime/nimo/stock.h
+
+```text
+Stock app entry points the runtime calls (XIP addresses, app load
+0x041b4020). Addresses in these notes refer to 1.1.5.1. Rebuild against another
+firmware only after re-finding every one. With NIMO_HOST the same names are
+plain functions and variables a host test provides.
+```
+
+Before `nimo_set_brightness_fn`:
+
+```text
+Brightness 0..32, not persisted; takes the display mutex itself. Returns the
+panel op's result (0x04202646): 0 set, 1 panel down or level out of range;
+3/7 when the panel has no op. The op keeps the level it set (u16 below).
+```
+
+Before `nimo_critical_enter`:
+
+```text
+Critical section: masks interrupts (csrrci mstatus, MIE) with a nesting
+count; the OS wrappers the GUI task guards its own async ring with
+(0x041fa74e -> 0x0200a432, 0x041fa760 -> 0x0200a45c). The core has no A
+extension: shared read-modify-writes go through these, never AMOs. Keep
+sections a few instructions long, with no call inside.
+```
+
+Before `NIMO_FB`:
+
+```text
+The two stock framebuffers, 75,600 bytes each (540x280 GRAY4, stride 270).
+LVGL's flush, the frame task, the scroller and the clear routine write the
+back one (index byte 0x020120fb); the frame commit 0x041fdb08 copies back to
+front (index 0x0201198a) and is the only code that writes either index. It
+runs only through the frame kick 0x041f703c, which the kick gate skips while
+the runtime owns the panel. The build re-checks both claims.
+```
+
+## runtime/nimo/text.h
+
+```text
+src is [x s16][y s16][options][len][len UTF-8 bytes], the MemoMind/G2
+built-in text record: y is the top of the font's line, options' low nibble
+the level a full-ink pixel gets, 0x10 leaves zero pixels untouched, 0x20
+inverts. Bytes 1..31 move the pen by (byte - 11) px. Kerning is not applied,
+so a line is as wide as the sum of its glyph advances.
+
+The whole string is checked first: malformed UTF-8 or a character the face
+lacks returns -1 with the pixels and dirty unchanged. Glyphs are clipped to
+target; the box they cover is added to dirty as one entry (the last
+entry grows instead of filling the list). No allocation; user is unused.
+```

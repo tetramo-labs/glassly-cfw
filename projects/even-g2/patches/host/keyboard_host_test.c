@@ -72,7 +72,7 @@ static void isolation(void) {
         for(unsigned e=2;e<0x7c;e++) if(e!=0x20) {h.event=e;assert(!kb_event(&s,&h));}
     }
     assert(dm_calls==before);
-    h.param=3;h.event=0x34;assert(!kb_event(&s,&h)); /* global ECC */
+    h.param=3;h.event=0x34;assert(!kb_event(&s,&h));
     h.event=0x79;assert(!kb_event(&s,&h));
     ctl(KB_DISABLE,0,0);assert(s.conn==3 && s.closing && !s.enabled);
     kb_att att={{3,13,0},(const uint8_t *)"abc",3,15,0,23};
@@ -92,12 +92,11 @@ static void commands(void) {
     ctl(KB_READ,read,4);assert(requests==1 && kb_u16(last()->data+12)==KB_BUSY);
     kb_att response={{3,5,0},(const uint8_t *)"map",3,12,0,23};
     assert(kb_event(&s,&response.hdr));assert(!s.pending_event && last()->data[3]==KB_ATT);
-    /* Stale epochs cannot change an owned connection. */
     control[3]=KB_DISCONNECT;kb_w16(control+6,s.epoch+1);
     unsigned before=closes;kb_control(&s,control,8);assert(closes==before);
     assert(kb_u16(last()->data+12)==KB_STALE);
     ctl(KB_READ,read,4);now+=30001;kb_poll(&s);assert(s.closing && closes==before+1 && s.conn==3);
-    assert(kb_event(&s,&response.hdr)); /* late callback swallowed after timeout */
+    assert(kb_event(&s,&response.hdr));
     dm(0x28);assert(!s.conn);
 }
 static void reports(void) {
@@ -121,9 +120,7 @@ static void reports(void) {
     assert(kb_event(&s,&a.hdr));assert(s.drops==drops+1 && s.sequence==sequence+1);
     drain();now+=1001;kb_poll(&s);assert(last()->data[3]==KB_STATUS);
     assert(s.drops==s.reported_drops);
-    /* No renewal lease: reports still relay hours after setup. */
     now+=3600000;drain();assert(kb_event(&s,&a.hdr));assert(last()->data[3]==KB_INPUT);
-    /* Unsigned indices can wrap without overwriting unread entries. */
     s.head=s.tail=0xfffffff0u;
     for(unsigned i=0;i<32;i++) kb_emit(&s,KB_INPUT,0,13,15,data,1);
     assert(s.head-s.tail==32 && s.head==16);
@@ -131,7 +128,7 @@ static void reports(void) {
 static void prompts(void) {
     memset(&s,0,sizeof s);connect();
     uint8_t evt[20]={3,0,0x2e,0,0,1};assert(kb_event(&s,(kb_hdr *)evt));assert(s.auth);
-    uint8_t pin[3]={0x40,0x42,0xf};ctl(KB_AUTH,pin,3);assert(s.auth && !auth_calls); /* 1,000,000 invalid */
+    uint8_t pin[3]={0x40,0x42,0xf};ctl(KB_AUTH,pin,3);assert(s.auth && !auth_calls);
     pin[0]--;ctl(KB_AUTH,pin,3);assert(!s.auth && auth_calls==1);
     evt[2]=0x35;evt[16]=0x12;evt[17]=0x34;evt[18]=0x56;evt[19]=0x78;
     assert(kb_event(&s,(kb_hdr *)evt));
@@ -140,7 +137,7 @@ static void prompts(void) {
     uint32_t v=(uint32_t)kb_u16(r->data+24)|((uint32_t)kb_u16(r->data+26)<<16);
     assert(v==0x12345678u%1000000u);
     evt[2]=0x2f;assert(kb_event(&s,(kb_hdr *)evt));
-    r=&s.queue[(s.head-2)%KB_SLOTS];assert(kb_u16(r->data+16)==0); /* keys never exported */
+    r=&s.queue[(s.head-2)%KB_SLOTS];assert(kb_u16(r->data+16)==0);
     security_ok=0;evt[2]=0x32;assert(kb_event(&s,(kb_hdr *)evt));assert(s.closing);
 }
 static void malformed(void) {
@@ -149,7 +146,7 @@ static void malformed(void) {
         uint8_t p[81];for(unsigned i=0;i<sizeof p;i++){x=x*1664525u+1013904223u;p[i]=(uint8_t)(x>>24);}
         unsigned n=trial%82;
         if (trial&1) {p[0]='K';p[1]='B';p[2]=1;p[3]=(uint8_t)(trial%14);}
-        if (n<=sizeof p && kb_valid_control(p,n)) { /* lengths cannot cause OOB reads */
+        if (n<=sizeof p && kb_valid_control(p,n)) {
             kb_state fresh={0};kb_control(&fresh,p,n);
         }
     }
@@ -197,11 +194,9 @@ static void timers(void) {
     fail_post=0;fire_timer();process_poll();settle();
     ctl(KB_DISABLE,0,0);assert(s.closing);wsf_dm(0x28);settle();
     assert(!timer_pending && !s.timer_armed && !s.active && !s.conn);
-    /* A producer arriving after drain but before parking cannot lose its wake. */
     ctl(KB_QUERY,0,0);inject_after_drain=1;fire_timer();
     assert(timer_pending && s.head!=s.tail);process_poll();fire_timer();process_poll();
     assert(!timer_pending && s.head==s.tail);
-    /* Failed start remains retryable, rather than permanently marking armed. */
     fail_timer=1;ctl(KB_QUERY,0,0);assert(!s.timer_armed && !timer_pending);
     fail_timer=0;ctl(KB_QUERY,0,0);assert(timer_pending);fire_timer();process_poll();
     assert(!timer_pending && s.head==s.tail);

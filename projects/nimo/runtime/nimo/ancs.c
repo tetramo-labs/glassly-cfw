@@ -1,23 +1,12 @@
-/* Notification relay for the stock ANCS client (GLASSLYCFW/10). The stock
- * 1.1.5.1 application fetches each iOS notification into its record at
- * 0x02084328, applies its app whitelist and hands a ten-word intake struct to
- * ancs_intake (0x0428c846), which queues the stock popup. While the phone
- * holds the 90 s lease it renews with 0x7E/0x27, the intake call is diverted
- * here and the notification goes to the phone as 0x7E/0x28 records in the G2
- * relay's format, which the phone decodes with its existing code; the
- * whitelist answers "allowed" under the lease so the phone's own filter
- * decides. Without a lease the stock behaviour is untouched. Runs on the
- * stock ANCS task: no heap, no UI calls. MIT. */
 #include "glassly.h"
 
 #define ANCS_LEASE_MS 90000u
 #define ANCS_CHUNK 128u
 #define ANCS_SHORT_FIELD 64u
 #define ANCS_MESSAGE_FIELD 260u
-#define ANCS_HEAD 5u /* status, 'A', 'N', version, kind */
+#define ANCS_HEAD 5u
 enum { ANCS_OP_ENABLE = 1, ANCS_OP_DISABLE = 2, ANCS_OP_QUERY = 3, ANCS_OP_ACTION = 4, ANCS_OP_RENEW = 5 };
 enum { ANCS_SOURCE = 1, ANCS_ATTR = 2, ANCS_APP = 3, ANCS_STATUS = 4 };
-/* The stock intake struct: ten words. */
 enum { INTAKE_UID, INTAKE_CATEGORY, INTAKE_ZERO, INTAKE_APP, INTAKE_TITLE, INTAKE_SUBTITLE, INTAKE_MESSAGE,
        INTAKE_ZERO2, INTAKE_ZERO3, INTAKE_DATE };
 
@@ -64,8 +53,6 @@ static void record(nimo_ram *ram, uint32_t kind, const uint8_t *body, uint32_t n
     else { ram->ancs_send_errors++; ram->ancs_drops++; }
 }
 
-/* ATTR [uid u32][attr][total u16][offset u16][chunk]; an absent attribute is
- * one record with total 0, which completes it on the phone. */
 static void attribute(nimo_ram *ram, uint32_t uid, uint32_t attr, const char *text, uint32_t max)
 {
     uint8_t body[9 + ANCS_CHUNK];
@@ -111,9 +98,6 @@ int glassly_ancs_intake(const uintptr_t *intake)
     return errors == ram->ancs_send_errors;
 }
 
-/* [op] -> [status]['A','N',1,4][enabled][side][drops u16][sent u16][send errors]:
- * ENABLE arms or extends the lease, RENEW extends a live one, DISABLE drops it,
- * QUERY only answers; ACTION is refused. */
 uint32_t glassly_ancs_control(const uint8_t *payload, uint32_t len, uint8_t *reply)
 {
     nimo_ram *ram = NIMO_RAM;

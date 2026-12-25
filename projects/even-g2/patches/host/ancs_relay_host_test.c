@@ -1,14 +1,6 @@
-/*
- * Host harness for ancs_relay.c: drives the four hook wrappers and the control
- * ops with fake stock structures, runs the drain timer by hand, and checks the
- * field-125 records that reach the sender.
- *
- *   cc -std=c11 -Wall -Wextra -Wno-unused-function -I patches \
- *      -o obj/ancs_relay_host_test patches/host/ancs_relay_host_test.c && obj/ancs_relay_host_test
- */
 #define ANCS_HOST_TEST 1
 #include <stdint.h>
-#include "utils.c"          /* defines its own strnlen/strlcpy/bzero, so <string.h> stays out */
+#include "utils.c"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -29,9 +21,7 @@ static void h_memset(void *dst, int v, uint32_t n) {
 }
 static uint32_t h_strlen(const char *s) { return strnlen(s, 0xffffu); }
 
-/* ---- fakes ----------------------------------------------------------------- */
-
-static uint8_t fake_cb[0x800];            /* anccCb image: +8 active, +0x35c app-attr buffer */
+static uint8_t fake_cb[0x800];
 static uint32_t now_ms = 1000;
 static uint32_t host_side = 1;
 static customCfwContext ctx_storage;
@@ -72,7 +62,6 @@ static int host_timer_start(uint32_t t, uint32_t ms) {
 }
 static int host_timer_stop(uint32_t t) { (void)t; timer_pending = 0; timer_stop_calls++; return 0; }
 static int host_timer_delete(uint32_t t) { (void)t; timer_delete_calls++; return 0; }
-/* Fire the pending one-shot exactly like the RTOS timer thread would. */
 static int run_timer(void) {
     if (!timer_pending) return 0;
     timer_pending = 0;
@@ -100,16 +89,12 @@ static void drain(void) { int guard = 0; while (run_timer() && ++guard < 1000) {
 
 #include "ancs_relay.c"
 
-/* ---- checks ---------------------------------------------------------------- */
-
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { failures++; \
     fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
 static const uint8_t frame_hdr[6] = { 0x08, 0x03, 0x10, 0x00, 0xEA, 0x07 };
 
-/* Returns the field-125 payload of message i (after the 7- or 8-byte protobuf
- * frame: the length is a varint, so bodies of 128 bytes and up take two). */
 static const uint8_t *payload(int i, uint32_t *len) {
     uint32_t hdr = 7, body;
     CHECK(h_memcmp(sent[i], frame_hdr, 6) == 0);
@@ -198,7 +183,6 @@ static void test_enable_status_and_source(void) {
     CHECK(n == 12 && p[3] == ANCS_KIND_SOURCE && p[4] == 2);
     sent_reset();
 
-    /* A second ENABLE while the lease is live is a renewal: same epoch. */
     now_ms += 5000;
     control(ANCS_OP_ENABLE, 0, 0);
     CHECK(ctx_storage.ancs_epoch == 1 && ctx_storage.ancs_lease_deadline == now_ms + ANCS_LEASE_MS);
@@ -233,7 +217,6 @@ static void test_attr_chunking(void) {
     CHECK(off == 300);
     sent_reset();
 
-    /* An empty attribute still produces one (empty) record. */
     set_attr(2, 0x11, body, 0, 5);
     ancs_hook_attr(active());
     drain();
@@ -242,7 +225,6 @@ static void test_attr_chunking(void) {
     CHECK(n == ANCS_ATTR_FIXED && p[8] == 2 && rd16(p + 9) == 0);
     sent_reset();
 
-    /* Out-of-range lengths are ignored rather than read past the buffer. */
     set_attr(1, 0x22, body, 10, 0x3f8);
     ancs_hook_attr(active());
     drain();
@@ -263,7 +245,6 @@ static void test_app_attr(void) {
     buf[n++] = (uint8_t)h_strlen(name); buf[n++] = 0;
     h_memcpy(buf + n, name, h_strlen(name)); n += (uint32_t)h_strlen(name);
 
-    /* First fragment: header complete, name missing -> no relay yet. */
     uint32_t partial = n - 3;
     fake_cb[ANCC_CB_BUF_INDEX] = (uint8_t)partial; fake_cb[ANCC_CB_BUF_INDEX + 1] = (uint8_t)(partial >> 8);
     CHECK(ancs_hook_app() == 1 && stock_parse_calls == 1);
@@ -282,7 +263,6 @@ static void test_app_attr(void) {
     CHECK(h_memcmp(p + 9 + h_strlen(id), name, h_strlen(name)) == 0);
     sent_reset();
 
-    /* Unsupported attribute id or wrong command: left to stock. */
     buf[h_strlen(id) + 2] = 5;
     CHECK(ancs_hook_app() == 1);
     drain();
@@ -294,7 +274,6 @@ static void test_ring_full_and_pacing(void) {
     control(ANCS_OP_ENABLE, 0, 0);
     sent_reset();
     uint8_t notif[8] = { 0, 0, 1, 1, 1, 0, 0, 0 };
-    /* Each SOURCE record costs 14 ring bytes; overfill without draining. */
     int pushed = 0;
     for (int i = 0; i < 400; i++) {
         uint32_t before = ctx_storage.ancs_head;
@@ -303,7 +282,6 @@ static void test_ring_full_and_pacing(void) {
     }
     CHECK(pushed == (int)((ANCS_RING_BYTES) / 14u));
     CHECK(ctx_storage.ancs_drops == 400 - pushed);
-    /* Two per tick, re-armed at the tick period until empty. */
     int ticks = 0;
     while (run_timer()) {
         ticks++;
@@ -312,7 +290,6 @@ static void test_ring_full_and_pacing(void) {
     CHECK(sent_n == pushed);
     CHECK(ticks == (pushed + (int)ANCS_BURST - 1) / (int)ANCS_BURST);
     CHECK(ctx_storage.ancs_head == ctx_storage.ancs_tail && ctx_storage.ancs_idle == 1);
-    /* Space is back: the next record is queued and delivered. */
     sent_reset();
     ancs_hook_source(notif);
     drain();
@@ -326,14 +303,12 @@ static void test_lease_expiry_and_epoch(void) {
     uint8_t notif[8] = { 0, 0, 1, 1, 9, 0, 0, 0 };
     ancs_hook_source(notif);
     now_ms += ANCS_LEASE_MS + 1;
-    ancs_hook_source(notif);            /* lease dead: nothing queued */
+    ancs_hook_source(notif);
     CHECK(ctx_storage.ancs_drops == 0);
-    drain();                            /* tick discards the earlier record */
+    drain();
     CHECK(sent_n == 0 && ctx_storage.ancs_lease_deadline == 0);
     CHECK(ctx_storage.ancs_head == ctx_storage.ancs_tail && ctx_storage.ancs_idle == 1);
 
-    /* Records queued, then DISABLE and a fresh ENABLE before any tick: the
-     * stale epoch is skipped, the new one delivered. */
     control(ANCS_OP_ENABLE, 0, 0);
     sent_reset();
     ancs_hook_source(notif);
@@ -374,9 +349,9 @@ static void test_action(void) {
     static uint16_t hdl_list[5] = { 0x10, 0x11, 0x12, 0x13, 0x14 };
     uint8_t arg[5] = { 0x78, 0x56, 0x34, 0x12, 1 };
     control(ANCS_OP_ACTION, arg, 5);
-    CHECK(perform_calls == 0);          /* no connection */
+    CHECK(perform_calls == 0);
     fake_cb[ANCC_CB_CONN_ID] = 1;
-    uint32_t bad = 0x20001001u;         /* odd pointer */
+    uint32_t bad = 0x20001001u;
     h_memcpy(fake_cb + ANCC_CB_HDL_LIST, &bad, 4);
     control(ANCS_OP_ACTION, arg, 5);
     CHECK(perform_calls == 0);
@@ -389,7 +364,7 @@ static void test_action(void) {
     arg[4] = 2;
     control(ANCS_OP_ACTION, arg, 5);
     CHECK(perform_calls == 1);
-    control(ANCS_OP_ACTION, arg, 3);    /* short */
+    control(ANCS_OP_ACTION, arg, 3);
     CHECK(perform_calls == 1);
 }
 
@@ -402,15 +377,15 @@ static void test_cleanup(void) {
     CHECK(ctx_storage.ancs_lease_deadline == 0 && ctx_storage.ancs_timer == 0);
     CHECK(ctx_storage.ancs_ring != 0 && ctx_storage.ancs_idle == 1);
     CHECK(timer_stop_calls == 1 && timer_delete_calls == 1);
-    ancs_hook_source(notif);            /* off: not queued, stock still runs */
+    ancs_hook_source(notif);
     CHECK(stock_push_calls == 2);
     sent_reset();
-    control(ANCS_OP_ENABLE, 0, 0);      /* recreates the timer, keeps the ring */
+    control(ANCS_OP_ENABLE, 0, 0);
     CHECK(ctx_storage.ancs_timer == 0x1234 && ctx_storage.ancs_epoch == 2);
     sent_reset();
     ancs_hook_source(notif);
     drain();
-    CHECK(sent_n == 1);                 /* the pre-cleanup record was stale */
+    CHECK(sent_n == 1);
 }
 
 int main(void) {

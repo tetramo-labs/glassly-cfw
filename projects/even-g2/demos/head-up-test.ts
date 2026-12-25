@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-// Live head-up test against GLASSLYCFW/45+: arms the stock head-up switch and
-// angle, opens an EvenHub page under both framebuffer leases (the same state
-// the phone keeps), then prints every sys event: 12 is a head lift, 15 the
-// head returning.
-// bun head-up-test.ts [--timeout 120] [--count 3] [--angle 10] [--no-page]
 import { G2Session, buildCreateStartUpPageContainer, buildShutDown, querySettings, setHeadUp } from "g2-kit/ble";
 import { startHeartbeat } from "g2-kit/ui";
 import { queryGlasslyCfw } from "./glassly-cfw";

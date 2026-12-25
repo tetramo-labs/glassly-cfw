@@ -21,7 +21,6 @@ BLOB_SHA = "e6d9edd7e761fcc0c661e4b441eb45a642b4ead4a8acdb690286ceec7f42726b"
 ENTRY, CODE_END = 0x0439bea0, 0x0439bf04
 STOCK, RELEASE, JSON_REPLY, STATUS_REPLY = 0x042e4680, 0x042eff8e, 0x042ef9f6, 0x042ef924
 RETURN = 0x05000000
-# Synthetic, guarded harness RAM; these addresses are not a claimed device map.
 STACK_BASE, STACK_TOP = 0x03000000, 0x03001000
 CONTROL, RESPONSE, SEQUENCE = 0x03100000, 0x03100040, 0x03100080
 REQUEST, JSON_NODE, STATUS_NODE = 0x03200000, 0x03200100, 0x03200200
@@ -61,8 +60,6 @@ class ProbeMachine:
         self.uc.mem_write(ENTRY, self.blob)
         for page in (STOCK & ~4095, RELEASE & ~4095):
             self.uc.mem_map(page, 4096, u.UC_PROT_READ | u.UC_PROT_EXEC)
-        # Valid RV32 RET instructions let Unicorn translate each stub boundary;
-        # our pre-instruction hook handles it before this shim instruction runs.
         for address in (STOCK, RELEASE, JSON_REPLY, STATUS_REPLY):
             self.uc.mem_write(address, bytes.fromhex("67800000"))
         self.uc.mem_map(RETURN, 4096, u.UC_PROT_READ | u.UC_PROT_EXEC)
@@ -74,8 +71,6 @@ class ProbeMachine:
         self.uc.mem_write(CONTROL, b"\xa5" * 4096)
         self.uc.mem_write(RESPONSE, struct.pack("<I", 0xdeadbeef))
         self.uc.mem_write(SEQUENCE, b"\x51")
-        # The pointed-to list is opaque. RELEASE's observed ownership contract
-        # is mocked; no invented node layout or allocator implementation.
         self.uc.mem_write(REQUEST, b"opaque-nonempty-request\0")
         for x in range(1, 32):
             self.set(x, 0xa1000000 + x * 0x101)
@@ -123,8 +118,6 @@ class ProbeMachine:
     def native_return(self, value):
         continuation = self.reg(1)
         assert ENTRY <= continuation < CODE_END
-        # Native helpers may destroy all integer caller-saved registers. Poison
-        # them to expose a wrapper that accidentally relies on their values.
         for x in CALLER:
             self.set(x, 0xd2000000+x*0x101)
         self.set(10, value)
@@ -137,7 +130,6 @@ class ProbeMachine:
         if address == STOCK:
             assert self.command != 0x7e
             assert not self.calls and not self.writes and self.min_sp == STACK_TOP
-            # All original arguments and return/stack state must reach stock.
             for x in (1, 2, 3, 4, *range(10, 18), *CALLEE):
                 assert self.reg(x) == self.initial[x], f"Stock forwarding changed x{x}"
             self.calls.append("stock")

@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-// G2 commit1a6db4fd75de202a96599cc8f9f12fa721e7c3ce: patches/zlib_glue.c mode8,
-// scene.c immediate19/20 envelopes. License: LICENSE.
 import Foundation
 
 public enum BundleCommandError: Error, Equatable, LocalizedError {
@@ -23,26 +21,6 @@ public enum BundleCommandError: Error, Equatable, LocalizedError {
 }
 
 public extension RasterCommands {
-    /// Canonical mode8: [08][count:u8][length:LE16][command]..., at most8192 bytes.
-    /// Preserves order and every child byte, including permitted high mode bits.
-    /// Count0 is legal and still requests the receiver's final presentation.
-    ///
-    /// Allowed base modes:3/6/9/15/19/20/36/37..41. Nested8 and
-    /// other control modes are rejected. Highbits are masked for admission, exactly
-    /// as upstream;83/89 retain first/left mapping, while other child highbits are
-    /// ignored by the native dispatcher. Output outer mode is always08, never88.
-    ///
-    /// Checks count, LE16 lengths, total capacity and known command envelopes only:
-    /// 15's byte6 length must match7+length;19 is exactly10 bytes;20's byte10
-    /// string length must match11+length. Text UTF-8/glyphs are not checked. Other
-    /// modes get their fixed minimum headers. This is NOT a RLE, rectangle, shape,
-    /// scene-entry, asset, epoch, or receiver-state validator. Prefer typed encoders
-    /// for supported child commands and check native capability before sending.
-    ///
-    /// Native execution is sequential with intermediate presentation deferred.
-    /// Success schedules one final presentation, but this is not a transaction:
-    /// a later failure can leave earlier pixel/cache mutations in place. Only the
-    /// final cache-reply scratch survives; no per-child reply list is promised.
     static func bundle(_ commands: [Data], maximumCommandBytes: Int = Self.maximumCommandBytes) throws -> Data {
         guard (2...65535).contains(maximumCommandBytes) else { throw BundleCommandError.capacityExceeded(maximumCommandBytes: maximumCommandBytes) }
         guard commands.count <= 255 else { throw BundleCommandError.tooManyCommands(commands.count) }

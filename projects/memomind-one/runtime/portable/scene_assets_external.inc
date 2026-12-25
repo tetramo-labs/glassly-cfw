@@ -1,4 +1,3 @@
-/* Offset-based cached assets. Included only by MM_SCENE_EXTERNAL_STORE builds. */
 typedef struct {uint32_t offset,length,width,height;} mm_external_image;
 static mm_scene_bytes mm_asset_bytes(mm_scene_context *ctx,uint32_t off,uint32_t n) {
     mm_scene_bytes b={0,&ctx->external_store,off,n};return b;
@@ -24,9 +23,6 @@ static int mm_external_image_in(mm_scene_context *ctx,const mm_scene_bytes *b,ui
     while(left){uint32_t used,count;uint8_t color;if(!mm_external_token(ctx,&c,pos,&used,&count,&color)||count>left)return 0;left-=count;pos+=used;}
     *img=(mm_external_image){off+2,pos-off-2,h[0],h[1]};return 1;
 }
-/* Header only: every resident image and font was validated token by token at
- * commit (mm_external_content), so a draw needs just the size; the render stops
- * at the last pixel and a token past the asset fails in the cursor. */
 static int mm_external_image_head(mm_scene_context *ctx,const mm_scene_bytes *b,uint32_t off,mm_external_image *img) {
     uint8_t h[2];if(off>b->length||b->length-off<2||mm_external_read(ctx,b,off,h,2)||!h[0]||!h[1])return 0;
     *img=(mm_external_image){off+2,b->length-off-2,h[0],h[1]};return 1;
@@ -41,7 +37,6 @@ static int mm_external_content(mm_scene_context *ctx,const mm_scene_bytes *b,uin
     if(kind==CFW_ASSET_STRING){uint8_t s[128];return b->length<=128&&!mm_external_read(ctx,b,0,s,b->length)&&cfw_texture_string_valid(s,b->length);}
     return 0;
 }
-/* Content was validated at commit, so rows below the view are not read. */
 static int mm_external_render(mm_scene_context *ctx,const cfw_raster *r,const mm_scene_bytes *b,const mm_external_image *img,
                               int32_t x0,int32_t y0,const uint8_t *lut,int transparent) {
     mm_scene_cursor c;if(mm_scene_cursor_init(&c,b))return -1;uint32_t pos=0,pixel=0,total=img->width*img->height,col=0;int32_t y=y0;
@@ -68,7 +63,6 @@ static int mm_external_image_draw(mm_scene_context *ctx,const cfw_raster *r,cons
     cfw_texture_add_rect(rl,x,y,img.width,img.height,(uint32_t)r->w,(uint32_t)r->h);return 0;
 }
 static int mm_external_string_draw(mm_scene_context *ctx,const cfw_raster *r,const mm_scene_bytes *font,const mm_scene_bytes *string,int32_t x,int32_t y,uint8_t options,cfw_rectlist *rl) {
-    /* Immediate mode20 permits255 bytes; retained strings remain<=128. */
     uint8_t s[255];if(string->length>255||font->length<384||mm_external_read(ctx,string,0,s,string->length))return -1;
     for(unsigned i=0;i<string->length;i++){
         if(s[i]>=1&&s[i]<=31)continue;

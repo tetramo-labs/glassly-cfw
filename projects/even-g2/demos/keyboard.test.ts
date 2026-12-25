@@ -54,7 +54,6 @@ describe("descriptor-driven HID", () => {
     for (const data of [new Uint8Array(),new Uint8Array(513),Uint8Array.of(0xfe),Uint8Array.of(0x75),
       Uint8Array.of(0xb4),Uint8Array.of(0xc0),Uint8Array.of(0x85,0),Uint8Array.of(0x75,33,0x95,1,0x81,2),
       Uint8Array.of(0x75,32,0x96,0,2,0x81,2),Uint8Array.of(0xa1,1)]) expect(() => parseReportMap(data)).toThrow();
-    // Deterministic malformed corpus; parsing must be bounded and never hang.
     let seed=1;
     for(let i=0;i<1000;i++) {
       const data = Uint8Array.from({length:i%128+1},()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24;});
@@ -126,7 +125,7 @@ test("full simulated HOGP discovery, long Report Map, subscriptions, typing and 
   expect(watches).toEqual([27,31,42,3]);expect(writes).toEqual([25,4,28,32,43]);expect(config.reports.map(r=>r.id)).toEqual([1,2,3]);
   emit(3,0,13,27,Uint8Array.of(0,0,4,0,0,0,0,0));emit(3,0,13,31,Uint8Array.of(1));
   expect(events.map(e=>[e.usage,e.down])).toEqual([[4,true],[0xe9,true]]);
-  seq++; // release lost in firmware queue or phone notification path
+  seq++;
   emit(1,0,0,0,Uint8Array.of(1,3,1,1,0,0,0,0,0,0));
   expect(events.slice(-2).map(e=>e.down)).toEqual([false,false]);
   const restored = new KeyboardClient({async send(){}},{keys(e){events.push(...e);}});
@@ -135,6 +134,6 @@ test("full simulated HOGP discovery, long Report Map, subscriptions, typing and 
   expect(events.at(-1)).toMatchObject({usage:5,down:false});
   emit(3,0,14,3,Uint8Array.of(1,0,255,255));
   const count=events.length;emit(3,0,13,27,Uint8Array.of(0,0,6,0,0,0,0,0));
-  expect(events.length).toBe(count); // invalidated handles cannot generate keys
+  expect(events.length).toBe(count);
   client.close();restored.close();
 });

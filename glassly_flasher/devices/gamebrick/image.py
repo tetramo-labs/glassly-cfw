@@ -49,7 +49,6 @@ def build(original, replacement, original_sha):
     area = entry(plain, base)
     app = entry(plain, base+32)
     cfg = entry(plain, base+64)
-    # Factory (196224 or 198760), official update (198824) or Glassly custom (199232) application.
     require(area[2] == 0x1e00120 and app[2] == 0x120 and app[3] in KNOWN_APP_SIZES, 'Unexpected application layout')
     require(app[-1].startswith(b'app.bin\0') and cfg[-1].startswith(b'cfg_tool.bin\0'), 'Unexpected file table')
     p11 = entry(plain, base+area[3])
@@ -79,7 +78,6 @@ def build(original, replacement, original_sha):
     output = bytearray(original)
     output[base:base+len(updated)] = updated
     jl_sfc_cipher(output, base, len(updated), base, key)
-    # A smaller application frees the tail of the active area; leave it erased, as the factory image does.
     if growth < 0:
         output[base+len(updated):base+used] = b'\xff'*-growth
     end = base+max(len(updated), used)
@@ -137,11 +135,9 @@ def plan(current, oem, mode, custom=None, backup=None, flash_id=None, allow_unve
     ustart, usize = userif_partition(layout)
     settings = ()
     if record == 0x38 and need == 0x40:
-        # Sep-format settings under a 0x40-format application reset the controller; migrate the record.
         target = target[:ustart] + migrate_userif(layout) + target[ustart+usize:]
         settings = tuple(range(ustart, ustart+usize, SECTOR))
     elif mode == 'restore-backup' and backup[ustart:ustart+usize] != current[ustart:ustart+usize]:
-        # The backed-up application goes back over the exact settings it was backed up with.
         require(record_size_of(backup[ustart:ustart+usize]) in (need, 'blank'),
                 'The backup settings do not fit its application')
         target = target[:ustart] + backup[ustart:ustart+usize] + target[ustart+usize:]

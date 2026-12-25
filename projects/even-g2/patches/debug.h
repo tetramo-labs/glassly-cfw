@@ -1,9 +1,6 @@
 #pragma once
 #include <stdint.h>
 
-/* Per-frame list of updated rectangles (pixel coords), assembled on the stack of the
- * top-level image_worker and threaded through image_dispatch; present_shadow outlines
- * them in the display buffer when the debug overlay is on, to visualize update regions. */
 #define CFW_RECT_MAX 16
 typedef struct { uint16_t l, t, w, h; } cfw_rect;
 typedef struct {

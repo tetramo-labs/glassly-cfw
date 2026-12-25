@@ -27,7 +27,6 @@ int mm_flash_store_init(mm_flash_store *s,const mm_flash_geometry *g,const mm_fl
     unsigned usable_sectors=0;
     for(unsigned i=0;i<MM_FLASH_PHYSICAL_SECTORS;i++)if(!(unavailable[i>>3]&(1u<<(i&7u))))usable_sectors++;
     if(usable_sectors<MM_FLASH_MIN_USABLE_SECTORS)return MM_FLASH_NO_SPACE;
-    /* Copy potentially overlapping configuration before initializing context. */
     mm_flash_callbacks callbacks=*io;uint32_t base=g->physical_base;
     for(unsigned i=0;i<MM_FLASH_UNAVAILABLE_BYTES;i++)s->unavailable[i]=unavailable[i];
     s->io=callbacks;s->workspace=workspace;s->base=base;s->magic=STORE_MAGIC;
@@ -90,8 +89,6 @@ int mm_flash_store_write(mm_flash_store *s,uint32_t offset,const void *data,size
         if(s->io.erase(s->io.user,address,MM_FLASH_SECTOR_BYTES))return fail(s,MM_FLASH_IO);
         for(unsigned page=0;page<MM_FLASH_SECTOR_BYTES;page+=MM_FLASH_PAGE_BYTES)
             if(s->io.program(s->io.user,address+page,s->workspace+page,MM_FLASH_PAGE_BYTES))return fail(s,MM_FLASH_IO);
-        /* Publish only a completely programmed sector. Active map never changes
-         * before commit. Previous staged-only sectors become reusable here. */
         s->staged[logical]=(uint16_t)physical;
         offset+=(uint32_t)take;in+=take;n-=take;
     }

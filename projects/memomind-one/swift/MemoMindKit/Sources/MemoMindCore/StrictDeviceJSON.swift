@@ -1,8 +1,5 @@
 import Foundation
 
-/// Small device-response JSON grammar. Unlike JSONDecoder keyed containers, this
-/// rejects duplicate keys (including escaped spellings) before dictionary creation.
-/// The supported wire schemas contain only exact integers, never floats/exponents.
 indirect enum StrictDeviceJSON: Equatable {
     case object([String: StrictDeviceJSON]), array([StrictDeviceJSON])
     case string(String), integer(Int64), bool(Bool), null
@@ -12,7 +9,7 @@ indirect enum StrictDeviceJSON: Equatable {
         var bytes = Array(data)
         if bytes.last == 0 {
             bytes.removeLast()
-        } // Exactly one optional NUL, as on native wire.
+        }
         guard String(bytes: bytes, encoding: .utf8) != nil else { throw FixedCanaryError.protocolViolation("Malformed UTF-8") }
         var parser = StrictDeviceJSONParser(bytes: bytes)
         let value = try parser.value(depth: 0)

@@ -1,5 +1,4 @@
 #!/bin/bash
-# Host check of compass.c: integer atan2 accuracy, and headings from a captured session when given one.
 set -e
 cd "$(dirname "$0")/../.."
 OUT=${OUT:-/tmp/rayneo-compass-tests}

@@ -1,4 +1,3 @@
-/* MIT. Lease/claim/ready behavior from pinned G2 settings_ext.c. */
 #include "wake.h"
 static unsigned fallback(mm_wake *s) {
     if(!s->pending)return 0;

@@ -1,12 +1,5 @@
-// Protocol source pins (offline port; no Python runtime dependency):
-// scripts/memomind_flash_canary.py SHA256 3911c5f9b7fa9bdfae01e577dfda5d52a3ddacd8ca46e507bc9db53d151d939f
-// scripts/memomind_flash_read.py SHA256 5e23e168444d2d8b84cd4681ec505b5757099648c2854d5bf2475abad8e4f57e
-// runtime/graphics/flash_canary.c SHA256 e8481493ee488d480821ea9841efa1d5f67017e28025f908741f9eb77885cf95
 import Foundation
 
-/// Fixed canary commands are explicit operations, not authentication. The caller
-/// must separately verify the exact installed image/header, full flash backup and
-/// owner-disabled boot. Profile discovery cannot establish those preconditions.
 public enum FixedCanaryError: Error, LocalizedError, CustomStringConvertible {
     case protocolViolation(String)
     case nativeRejected(String)
@@ -62,10 +55,6 @@ public struct CanaryStatus: Codable, Equatable {
     public let sectorBytes: Int
 }
 
-/// Synchronous and single-owner: do not concurrently use the underlying normal
-/// RFCOMM stream. There are no tasks, retries, address selectors or reset methods.
-/// A request failure poisons this instance. A new instance can query status only;
-/// the native once-per-boot registry remains the final admission authority.
 public final class FixedCanaryClient {
     public static let service: UInt8 = 15
     public static let command: UInt8 = 0x7A
@@ -99,7 +88,6 @@ public final class FixedCanaryClient {
         return object
     }
 
-    /// Public decoder permits validation of saved raw replies without transport.
     public static func decodeStatus(_ message: GMMessage) throws -> CanaryStatus {
         let object = try object(message, identity: "flash-canary")
         if object["result"]?.string != "ok" {
@@ -164,7 +152,6 @@ public final class FixedCanaryClient {
         return status
     }
 
-    /// Only a fixed profile query, not a flash read or ownership check.
     @discardableResult public func verifyProfile() throws -> CanaryProfile {
         guard !failed else { throw FixedCanaryError.admission("Stopped after error") }
         do {
@@ -204,8 +191,6 @@ public final class FixedCanaryClient {
         } catch { failed = true; throw error }
     }
 
-    /// Entire exchange shares one monotonic deadline, including its write. Every
-    /// business reply for either fixed command is checked before returning a match.
     private func exchange(event: UInt8, command: UInt8, bytes: Data) throws -> GMMessage {
         let deadline = monotonicNow() + timeout
         let body = try GMTLV(kind: 1, value: bytes).encoded()
@@ -264,16 +249,14 @@ public final class FixedCanaryClient {
         guard !attempted, previous?.state == .idle else {
             throw FixedCanaryError.admission("An observed idle registry and one explicit attempt are required")
         }
-        attempted = true // Set before write: even ambiguous delivery consumes this client attempt.
+        attempted = true
         return try request(Data([operation, 0x31, 0x4E, 0x41, 0x43]), operation: Int(operation))
     }
 
-    /// Consumes the device's once-per-boot admission without erase/program.
     public func validateWorker() throws -> CanaryStatus {
         try start(operation: 1)
     }
 
-    /// Erase/program/verify/restore of the sole fixed sector. Never auto-retries.
     public func runFixedCanary() throws -> CanaryStatus {
         try start(operation: 2)
     }

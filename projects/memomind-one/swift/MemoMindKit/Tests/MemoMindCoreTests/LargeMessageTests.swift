@@ -107,8 +107,6 @@ final class LargeMessageTests: XCTestCase {
                 return try response(value, event: event, command: 125)
             }
         }
-        // Four chunks are on the wire before the first read, and the first two
-        // replies arrive swapped.
         var queue = try replies(); queue.swapAt(0, 1)
         let io = QueueTransport(queue); var writesAtFirstRead = -1
         io.onRead = { if writesAtFirstRead < 0 { writesAtFirstRead = io.writes.count } }
@@ -119,7 +117,6 @@ final class LargeMessageTests: XCTestCase {
         XCTAssertEqual(io.writes.count, count)
         XCTAssertEqual(result.event, 20 + UInt8(count))
         XCTAssertTrue(io.writes.allSatisfy { $0.count <= 512 })
-        // A pause request drains the window before `paused` runs, then the transfer resumes.
         let pausing = QueueTransport(try replies()); event = 20
         var pauseWanted = true; var drainedAt: (writes: Int, replies: Int)?
         _ = try GMSession(transport: pausing).sendLargeGraphicsMessage(
@@ -129,12 +126,10 @@ final class LargeMessageTests: XCTestCase {
         XCTAssertEqual(drainedAt?.writes, 4)
         XCTAssertEqual(drainedAt?.replies, 4)
         XCTAssertEqual(pausing.writes.count, count)
-        // A refused chunk stops the writes already queued behind the window.
         let refused = QueueTransport(try replies(refusing: 2)); event = 20
         XCTAssertThrowsError(try GMSession(transport: refused).sendLargeGraphicsMessage(command, token: 9, event: &event, chunkBytes: 491,
                                                                                          carrierVerified: true, window: 4))
         XCTAssertEqual(refused.writes.count, 2 + 4)
-        // Packets above one frame keep their fragment ACKs and go one at a time.
         let wide = try LargeMessage(command: command, token: 9)
         var acked: [Data] = []; event = 20
         for index in wide.packets.indices {

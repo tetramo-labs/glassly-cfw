@@ -27,7 +27,6 @@ class RectMachine(S.SceneMachine):
         super().__init__(alignment_four=True);assert self.build['rect_copy'] and self.build['raster_commands'] and self.build['flash_canary']
     def pixels(self):return self.read(self.image_sources[-1][4]+64,105000)
     def checker(self):
-        # Actual mode3 execution seeds an8x8 checker in a64x32 box for odd copies.
         runs=bytes([0x8f if (x+y)%2 else 0x81 for y in range(32) for x in range(8)])
         self.send_scene(bytes([3,25,90,16,16,0,0])+runs)
 class RectTests(unittest.TestCase):

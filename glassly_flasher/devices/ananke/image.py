@@ -16,7 +16,6 @@ OEM_SHA = '3f4a6bea1e7901188e7c8a202cbe4916d141ec624db66218139d9f98c01762eb'
 OEM_BYTES = 338712
 CUSTOM_SHA = '833e76739433639e8ad81b3d7d187ac2fe6cd7729088184d8e07ca25f7e0f350'
 FACTORY_APP_SHA = '3c52fc8cef33ee1d0d402f68dc9a92ed819d406b5e99a9033f8304de69cfdc6f'
-# The first hardware-verified CFW, which lacked the Bluetooth task wake.
 FIRST_CFW_SHA = '3f234e58d28903fda3b175297e3d44913c1e7a64919282237343377e4e06f62e'
 BOOT_SHA = 'b319dbb4e8ad85c39a68e4aea6f078bcdc25bfde21af6fdc3a49e47073fb6d30'
 CFG_SHA = '21334ccee5588a3e72bd871ce0cc3eb2ad3c333f79927842279855fed87f1ec8'
@@ -72,7 +71,6 @@ def decode(image, allowed_apps):
     require(crc(header[2:]) == int.from_bytes(header[:2], 'little'), 'Invalid flash header')
     expected = layout()
     key = None
-    # All top-level offsets, sizes, flags and indices must match the measured map.
     for ref in expected['top_entries']:
         off = ref['header_offset']
         jl_enc_cipher(data, off, 32, 0xffff)
@@ -85,7 +83,6 @@ def decode(image, allowed_apps):
                     'Invalid local chip-key record')
             key = chipkeybin_decode(config[:32])
     require(key is not None, 'Missing chip-key record')
-    # Decode the pinned bootloader's bank container; never execute unknown code.
     boot = bytearray(image[0xc0:0xc0 + 8168])
     count, index = 1, 0
     while index < count:
@@ -132,7 +129,6 @@ def plan(image, stock, custom, mode):
         struct.pack_into('<H', data, off+2, checksum)
         struct.pack_into('<H', data, off, crc(data[off+2:off+32]))
     jl_sfc_cipher(data, BASE, AREA_BYTES, BASE, key)
-    # Only insert the used active area; top-level decoding must never reach flash.
     desired = image[:BASE] + bytes(data[BASE:BASE+AREA_BYTES]) + image[BASE+AREA_BYTES:]
     check, _ = decode(desired, {digest(replacement)})
     require(check[BASE+APP_OFFSET:BASE+APP_OFFSET+APP_BYTES] == replacement, 'Application roundtrip mismatch')

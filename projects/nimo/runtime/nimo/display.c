@@ -1,7 +1,3 @@
-/* UI-task side of the display lease: the session, its canvas, the pump timer
- * and every panel write the runtime makes. Runs only on the LVGL task, so it
- * needs no lock of its own; the display mutex serializes the panel against
- * the stock frame task. All state lives in the RAM block or the heap. MIT. */
 #include "glassly.h"
 #include "text.h"
 
@@ -11,7 +7,6 @@ static void zero(void *to, uint32_t n)
     while (n--) *d++ = 0;
 }
 
-/* Whole stock framebuffers: both 4-aligned, 75,600 bytes (a word multiple). */
 static void copy_frame(uint8_t *to, const uint8_t *from)
 {
     volatile uint32_t *d = (volatile uint32_t *)(void *)to;
@@ -19,7 +14,6 @@ static void copy_frame(uint8_t *to, const uint8_t *from)
     for (uint32_t i = 0; i < NIMO_FRAME_BYTES / 4u; i++) d[i] = s[i];
 }
 
-/* Replies from the UI task: the running lane (job or pump) marks the send. */
 static void reply(uint32_t key, const uint8_t *data, uint32_t n)
 {
     uint32_t lane = NIMO_RAM->lane;
@@ -28,15 +22,13 @@ static void reply(uint32_t key, const uint8_t *data, uint32_t n)
     nimo_crumb_stage(lane, NIMO_STAGE_DONE);
 }
 
-/* A UI job starts: it owns the UI lane until it has replied. */
 static void job_start(uint32_t key, uint32_t seq, uint32_t mode, uint32_t len)
 {
     NIMO_RAM->lane = NIMO_LANE_UI;
     nimo_crumb_start(NIMO_LANE_UI, NIMO_STAGE_DISPATCH, seq, key, mode, len);
 }
 
-/* The stock auto-off turns the display off after a few ticks of a black
- * stock canvas; while owned the panel is ours, so keep it marked lit. */
+// external(NIMO firmware): auto-off turns the display off after a few ticks of a black stock canvas.
 static void keep_lit(void)
 {
     if (NIMO_RAM->dark) {
@@ -101,9 +93,6 @@ static int lease_live(uint32_t until, uint32_t now)
 }
 
 #if GLASSLY_CFW_REVISION >= 18
-/* Stock 1.1.6.4 returns success without transferring any rows when PANEL_UP
- * is clear. DISPLAY_ON can precede it. Keep a full repaint pending across
- * power transitions, including those with no new SHOW from the phone. */
 static int panel_ready(void)
 {
     return NIMO_DISPLAY_ON && NIMO_PANEL_UP;
@@ -115,8 +104,6 @@ static void queue_repaint(nimo_session *s)
     s->pend_bottom = NIMO_PANEL_H;
 }
 
-/* Both UI jobs and the LVGL timer run on the UI task. Ask stock outside
- * the mutex, then wait passively if its power policy declines the wake. */
 static void request_wake(nimo_session *s)
 {
     if (NIMO_DISPLAY_ON || s->wake_attempts >= 3) return;
@@ -193,8 +180,6 @@ static void join_rows(uint16_t *top, uint16_t *bottom, uint32_t t, uint32_t b)
     if (b > *bottom) *bottom = (uint16_t)b;
 }
 
-/* Rows a present changed: NULL or a full list means the whole raster; an
- * empty list means the render found nothing to redraw. */
 static void dirty_rows(const mm_scene_dirty *dirty, uint32_t *top, uint32_t *bottom)
 {
     if (dirty == 0 || dirty->n >= MM_SCENE_RECT_MAX) {
@@ -215,9 +200,6 @@ static void dirty_rows(const mm_scene_dirty *dirty, uint32_t *top, uint32_t *bot
     *bottom = b;
 }
 
-/* A SHOW that names the other eye still renders here (both arms keep the same
- * scene), but its rows wait until this eye's next present; every present then
- * sends at least what changed since this panel's last one. */
 static void present(void *user, const mm_raster *raster, const mm_scene_dirty *dirty)
 {
     nimo_session *s = user;
@@ -246,7 +228,6 @@ static void send_settled(uint16_t tag)
     NIMO_RAM->settled_sent++;
 }
 
-/* Settled tags wait for the reply of the dispatch that produced them. */
 static void settled(void *user, uint16_t tag)
 {
     nimo_session *s = user;
@@ -298,12 +279,6 @@ static void mark(void *user, unsigned what)
     if (what == MM_SCENE_MARK_RENDER) nimo_crumb_stage(NIMO_RAM->lane, NIMO_STAGE_RENDER);
 }
 
-/* The lease borrows one stock framebuffer as its canvas. Under the display
- * mutex (the frame task's) and with interrupts masked, the stock front index
- * moves onto the back buffer, so every stock writer uses that one; the kick
- * gate then holds off the commit, the only code that copies into the other
- * buffer or moves either index. Returns the canvas, or 0 when the indices are
- * not the two the stock code keeps. */
 static uint8_t *pin_canvas(void)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -324,8 +299,6 @@ static uint8_t *pin_canvas(void)
     return ok ? NIMO_FB(back ^ 1u) : 0;
 }
 
-/* Gives the canvas back: it gets the stock image again, the front index the
- * lease found returns, and only then do the stock kick and flush run again. */
 static void unpin_canvas(void)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -340,8 +313,6 @@ static void unpin_canvas(void)
     if (mutex != 0) nimo_os_unlock(mutex);
 }
 
-/* Nothing stock should move the indices while pinned. If something did, the
- * stock writers now share the canvas: pin them back and resend everything. */
 static void check_pin(nimo_session *s)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -382,9 +353,6 @@ static nimo_session *session_create(uint8_t *canvas)
                                       nimo_builtin_text };
     uint32_t store_limit = 64u * 1024u;
 #ifdef MM_SMALL_STORE_FALLBACK
-    /* Leave room for the RV32 descriptor cache (23 KB), vector workspace
-     * (11 KB) and a small transaction snapshot (25 KB) before sizing the
-     * store. Each later allocation still checks the live free heap. */
     uint32_t available = nimo_heap_free();
     uint32_t reserve = MM_SCENE_SESSION_HEADROOM + 58u * 1024u;
     if (available < reserve + store_limit)
@@ -395,13 +363,11 @@ static nimo_session *session_create(uint8_t *canvas)
         nimo_free(s);
         return 0;
     }
-    /* A new session never reuses the epoch a phone may still hold. */
     if (ram->epoch != 0) {
         uint16_t epoch = (uint16_t)(ram->epoch + 1u);
         s->scene.core.cache_epoch = epoch != 0 ? epoch : 1u;
     }
     s->eye = NIMO_IS_LEFT ? 1u : 2u;
-    /* Eye-tagged objects (id bit 31, bit 30 right) render only for this arm. */
     s->scene.core.eye = s->eye;
     s->magic = NIMO_SESSION_MAGIC;
     return s;
@@ -455,8 +421,6 @@ static void pump(void *timer)
     nimo_crumb_stage(NIMO_LANE_PUMP, NIMO_STAGE_DONE);
 }
 
-/* Only the UI jobs change timers. The pump must never delete itself.
- * A dark arm still checks its display lease and the stock buffer indices. */
 static void sync_pump(nimo_session *s)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -468,7 +432,6 @@ static void sync_pump(nimo_session *s)
     ram->pump_period = period;
 }
 
-/* [status][flush rc][display on][eye] */
 void nimo_ui_acquire(void *arg)
 {
     job_start(KEY_ACQUIRE, NIMO_JOB_SEQ(arg), 0, 0);
@@ -509,8 +472,6 @@ void nimo_ui_acquire(void *arg)
     ram->owned = 1;
     ram->acquires++;
     nimo_cancel_auto_off(2);
-    /* The whole canvas reaches the panel: black on a new session, the retained
-     * scene on a repeated acquire. */
     s->pend_top = 0;
     s->pend_bottom = NIMO_PANEL_H;
     int rc = flush_rows(s->shadow, 0, NIMO_PANEL_H);
@@ -536,18 +497,15 @@ void nimo_ui_release(void *arg)
     ram->display_lease_until = 0;
     ram->expiry_posted = 0;
     ram->dark = 0;
-    /* A level set during the lease was the phone's; the wearer's comes back. */
     if (ram->acquired && ram->brightness_changed) nimo_set_brightness(ram->lease_brightness);
     ram->acquired = 0;
     ram->brightness_changed = 0;
     ram->releases++;
-    /* Stock repaint: every framebuffer row dirty, then a full LVGL redraw. */
     nimo_repaint_all();
     nimo_lv_obj_invalidate(nimo_lv_screen_active());
     reply(KEY_RELEASE, out, sizeof out);
 }
 
-/* [status][cache reply...] */
 void nimo_ui_scene(void *arg)
 {
     nimo_job *job = arg;
@@ -580,7 +538,6 @@ void nimo_ui_scene(void *arg)
     }
 }
 
-/* [status][stock rc] */
 void nimo_ui_brightness(void *arg)
 {
     uint32_t level = NIMO_JOB_ARG(arg);
@@ -628,12 +585,9 @@ static void draw_pattern(uint8_t *fb, uint32_t pattern, int left)
         fill_rect(fb, NIMO_PANEL_W - 4, 0, 4, NIMO_PANEL_H, 15);
         for (uint32_t y = 0; y < NIMO_PANEL_H; y++) fill_rect(fb, y * NIMO_PANEL_W / NIMO_PANEL_H, y, 3, 1, 10);
     }
-    /* each arm marks its own outer side, so both eyes prove the code ran there */
     if (pattern != 2) fill_rect(fb, left ? 20u : NIMO_PANEL_W - 80u, 110, 60, 60, 15);
 }
 
-/* GLASSLYCFW/4 test pattern, kept for bring-up: [status][flush rc][left]. While
- * owned it replaces the canvas, as a raster message would. */
 void nimo_ui_draw_test(void *arg)
 {
     uint32_t pattern = NIMO_JOB_ARG(arg);
@@ -659,7 +613,6 @@ void nimo_ui_draw_test(void *arg)
     reply(KEY_DRAW_TEST, out, sizeof out);
 }
 
-/* [status][CRC-32 of this arm's canvas LE][eye 1 left / 2 right] */
 void nimo_ui_canvas(void *arg)
 {
     job_start(KEY_CANVAS, NIMO_JOB_SEQ(arg), 0, 0);
@@ -692,11 +645,6 @@ void nimo_ui_eye_panel(void *arg)
     reply(KEY_EYE_PANEL, out, sizeof out);
 }
 
-/* Touch messages while owned: [status][message id][stock length][first bytes
- * of the stock parameter, at most NIMO_INPUT_BYTES] as key 0x26 (the master
- * answers). Tap gestures carry 8 bytes: side (1 left), 1, source u16, gesture
- * sequence u32. The master keeps them from the stock screens; the slave hands
- * them on, as the stock code may forward them to the master from there. */
 int glassly_input(uint32_t id, const uint8_t *param, uint32_t len)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -706,11 +654,7 @@ int glassly_input(uint32_t id, const uint8_t *param, uint32_t len)
     uint32_t now = nimo_now_ms();
     int input_leased = ram->input_lease_until != 0 && (int32_t)(ram->input_lease_until - now) > 0;
     if (!ram->owned && !input_leased) return 0;
-    /* Head messages reach the phone from the detector (glassly_head_event),
-     * so the copies the stock screens produce are only kept from them. */
     if (id == NIMO_MSG_HEAD_UP || id == NIMO_MSG_HEAD_DOWN) return nimo_is_master();
-    /* Once the phone has set a level, the stock ALS steps (both arms get
-     * them) wait for the release. */
     if (id == NIMO_MSG_AUTO_BRIGHTNESS) {
         if (!ram->brightness_changed) return 0;
         ram->gate_skips++;
@@ -736,9 +680,6 @@ static void head_job(void *arg)
     reply(KEY_INPUT, out, sizeof out);
 }
 
-/* Sensor task, once per detector result (up nonzero for head-up, else
- * head-down), ahead of the stock HUD flag and screen filters that decide
- * whether a stock 0x86/0x87 is made at all. */
 void glassly_head_event(uint32_t up)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -758,8 +699,6 @@ static void put_u32(uint8_t *p, uint32_t v)
     p[3] = (uint8_t)(v >> 24);
 }
 
-/* UI task: [status][batch u16][overruns][count][ms tick u32][count x (x, y, z
- * int16 LE)], oldest sample first, 8196 counts per g. */
 static void imu_job(void *arg)
 {
     (void)arg;
@@ -792,10 +731,6 @@ static void imu_job(void *arg)
     }
 }
 
-/* Sensor task, after every FIFO drain: records are the stock 7 x int16
- * layout whose first three are the accelerometer. While leased the head
- * task's stillness time stays at zero, so the FIFO never stops for
- * wake-on-motion. */
 void glassly_imu_batch(const int16_t *records, uint32_t count)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -824,8 +759,6 @@ void glassly_imu_batch(const int16_t *records, uint32_t count)
     }
 }
 
-/* [1] arms or renews a 90 s lease, [0] drops it. Reply [status][leased]
- * [overruns][batches u16][head events u16]. */
 uint32_t glassly_imu_control(const uint8_t *payload, uint32_t len, uint8_t *out)
 {
     nimo_ram *ram = NIMO_RAM;

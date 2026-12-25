@@ -7,7 +7,6 @@ static uint32_t now_ms(void *user) { struct scene_port *p = user; return p->os.n
 static int active(void *user) { struct scene_port *p = user; return p->live; }
 static void settled(void *user, uint16_t tag) { struct scene_port *p = user; p->os.settled(p->os.user, tag); }
 
-/* A gray level 0..15 becomes the green byte with that nibble twice, so 15 is full green. */
 static void blit(struct scene_port *p, unsigned l, unsigned t, unsigned w, unsigned h) {
     const struct glf_page *pg = &p->page;
     if (l >= GLF_W || t >= GLF_H) return;
@@ -82,7 +81,6 @@ void scene_run(struct scene_port *p, const uint8_t *m, unsigned bytes, unsigned 
         r->reply_len = len;
         for (unsigned k = 0; k < len; k++) r->reply[k] = p->session.core.cache_reply[k];
         if (rc) { r->status = rc == -2 ? SCENE_NO_LEASE : SCENE_MALFORMED; return; }
-        /* A cache reply is [mode][request u16][status]...: 0 applied and 5 unchanged let the batch go on. */
         if (len >= 4 && r->reply[3] != 0 && r->reply[3] != 5) { r->status = SCENE_REFUSED; return; }
         pos += n;
         r->done++;

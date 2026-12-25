@@ -1,8 +1,3 @@
-/* Micro product 0x9020 only. Protocol derived from the pinned macOS updater using
- * REA method metadata and isolated instruction emulation. See docs/findings.md.
- * No arbitrary addresses, retries, or images. Back up before erasing, verify
- * plaintext before committing version and resetting. Failure leaves BOOT mode.
- */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <CommonCrypto/CommonDigest.h>
@@ -112,8 +107,6 @@ static const char *previous_probe_hash="fca4e5698166c69b67feabcce95e6674d7afcd72
 static const char *probe_hash="5eab57a52b5df4df7c41b606243e0b40280b16c8af4277f71c58c26c348be1be";
 
 
-/* Exact original image of the development unit; independently read twice.
- * Other factory tails remain rejected after backup, rather than guessed compatible. */
 static const char *factory_hash="7e758f2da3fdd4675fd67a9853ef70aed3e8b9c8dec8895c77338699e2e70541";
 
 int main(int argc,char **argv) {

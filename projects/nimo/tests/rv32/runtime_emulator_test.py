@@ -51,17 +51,14 @@ RAM, RAM_SIZE = 0x02000000, 0x00100000
 HEAP, HEAP_SIZE = 0x03000000, 0x00200000
 SCRATCH = 0x03E00000
 PAYLOAD_AREA = (SCRATCH, SCRATCH + 0x10000)
-PAYLOAD = SCRATCH + 0x1004            # the stock chain buffer + 4: word aligned
-# The GUI task: 32 KiB stack; its loop (0x04206762, 64 B) and async drain
-# (0x04206342, 512 B) sit above a posted job.
+PAYLOAD = SCRATCH + 0x1004
 UI_STACK = (0x03E78000, 0x03E80000)
 UI_TOP = UI_STACK[1] - 576
-ROUTER_STACK = (0x03EF0000, 0x03F00000)  # size unknown on the device; 64 KiB window here
+ROUTER_STACK = (0x03EF0000, 0x03F00000)
 STACK_TOP = ROUTER_STACK[1]
 RETURN = 0x05000000
 FAKE_FLUSH = 0x05001000
 MUTEX, SCREEN, TIMER, LIGHT_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300
-# The light sensor's driver flag, the stock auto-brightness's power request and the factory stream flag.
 LIGHT_RELAY = 0x7E2D
 W, H, STRIDE = 540, 280, 270
 FB_BYTES = 0x12750
@@ -76,22 +73,17 @@ class Debug1151:
     IMU_OFFSET = 556
     UI_FRAME = 128
     UI_SAVES = ((120, 8), (116, 9), (108, 19))
-    # Built-in text runs the stock get_glyph_dsc (0x04243e8a) for real over the
-    # stock image's Montserrat 16 tables: cmaps, descriptor, bitmaps, glyph
-    # descriptors, the font record and the sparse code list (runtime/nimo/stock.h).
     FONT = 0x0431EE44
     FONT_TABLES = (0x0431B0B8, 0x0431EEE4)
     LIT, BLANK, LEFT, DISPLAY_ON = 0x02011A3A, 0x02012A38, 0x02011B18, 0x02011FA6
     PANEL_UP, PANEL_BRIGHTNESS = 0x020121BE, 0x0201198E
     ROUTER_UNROUTED, ROUTER_EPILOGUE = 0x0426E036, 0x0426E112
-    KICK_REJOIN, KICK_TAIL = 0x041F7044, 0x041F705C   # the frame kick after the hooked bytes; its frame-task tail call
-    KICK_FLAG = 0x02011FA5                             # 1157(gp): the byte the kick tests first
-    UI_DISPATCH_REJOIN = 0x04208DDA                    # the stock UI dispatcher after the hooked prologue
-    ANCS_WHITELIST_REJOIN = 0x042767D8                 # the stock whitelist check after the hooked prologue
-    ANCS_INTAKE_RETURN = 0x0427400E                    # the ANCS attribute handler after the hooked call
+    KICK_REJOIN, KICK_TAIL = 0x041F7044, 0x041F705C
+    KICK_FLAG = 0x02011FA5
+    UI_DISPATCH_REJOIN = 0x04208DDA
+    ANCS_WHITELIST_REJOIN = 0x042767D8
+    ANCS_INTAKE_RETURN = 0x0427400E
     GP = 0x02011B20
-    # The stock framebuffers and their index bytes (runtime/nimo/stock.h). The
-    # machine starts flipped (front 0, back 1), so the lease's canvas is buffer 0.
     FB = 0x0202F064
     FB_BACK, FB_FRONT = 0x020120FB, 0x0201198A
     STOCK = {
@@ -106,7 +98,7 @@ class Debug1151:
         "light_read": 0x041FF79C, "light_power": 0x041FAF7E, "display_wake": 0x04269DE2,
     }
     LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x0201221F, 0x02012A77, 0x02012E5A
-    HW_HEAP_FREE = 194_520                 # step 2 on the glasses, 2026-11-09
+    HW_HEAP_FREE = 194_520
 
 
 class Release1164:
@@ -139,7 +131,6 @@ class Release1164:
         "light_read": 0x0420AA80, "light_power": 0x0420A930, "display_wake": 0x04286138,
     }
     LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x02012C07, 0x02013593, 0x02013AAE
-    # Stress case: apply the entire reduction in the static heap to the 1.1.5.1 measurement.
     HW_HEAP_FREE = 194_520 - 67_664
 
 
@@ -223,7 +214,7 @@ class Machine:
         self.uc.mem_write(hw.LEFT, bytes([1 if left else 0]))
         self.uc.mem_write(hw.DISPLAY_ON, b"\x01")
         self.uc.mem_write(hw.PANEL_UP, b"\x01")
-        self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", 4))   # Nimo-4026's level, 2026-11-10
+        self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", 4))
         self.uc.mem_write(hw.BLANK, struct.pack("<I", 5))
         if crumbs is not None:
             self.uc.mem_write(self.crumbs[0], crumbs)
@@ -238,7 +229,7 @@ class Machine:
         self.critical, self.payload, self.payload_len, self.jobs = 0, payload, 0, {}
         self.context, self.depth, self.wide_packet_reads = "router", {}, {}
         self.fault_hook = None
-        self.allowed = [  # (lo, hi, writable) of stock RAM the runtime may touch
+        self.allowed = [
             (self.ram_block[0], self.ram_block[1], True), (self.crumbs[0], self.crumbs[1], True),
             (hw.LIT, hw.LIT + 1, True), (hw.BLANK, hw.BLANK + 4, True), (hw.LEFT, hw.LEFT + 1, False),
             (hw.DISPLAY_ON, hw.DISPLAY_ON + 1, False), (hw.PANEL_UP, hw.PANEL_UP + 1, False),
@@ -260,7 +251,6 @@ class Machine:
         self.uc.hook_add(u.UC_HOOK_BLOCK, self.block)
         self.uc.hook_add(u.UC_HOOK_MEM_INVALID, self.invalid)
 
-    # --- registers and memory ------------------------------------------------
     def reg(self, x):
         return self.uc.reg_read(getattr(r, f"UC_RISCV_REG_X{x}"))
 
@@ -281,7 +271,6 @@ class Machine:
         best = max(((a, n) for n, a in self.symbols.items() if a <= pc), default=(0, "?"))
         return f"{pc:#x} <{best[1]}+{pc - best[0]:#x}>"
 
-    # --- traps ------------------------------------------------------------------
     def fault(self, kind, detail):
         raise DeviceFault(f"{kind}: {detail} at {self.where()} ({self.context} task)")
 
@@ -335,7 +324,6 @@ class Machine:
                   and not write):
             self.fault("access fault", what)
 
-    # --- stock mocks ------------------------------------------------------------
     def heap_free(self):
         return max(0, self.heap_base_free - sum(n + 8 for n in self.allocations.values()))
 
@@ -379,7 +367,7 @@ class Machine:
             size = a[0]
             if size and size + 8 <= self.heap_free() - self.largest_gap and \
                     self.heap_next + size + 8 <= HEAP + HEAP_SIZE:
-                result = self.heap_next            # 4-aligned, never 8-aligned: the stock heap's promise
+                result = self.heap_next
                 self.allocations[result] = size
                 self.uc.mem_write(result, b"\xa5" * size)
                 self.heap_next = (result + size + 8 + 7) // 8 * 8 + 4
@@ -406,7 +394,7 @@ class Machine:
             check(self.lock_depth == 1 and a[1] == 0 and a[3] == W, "flush outside the mutex or bad x/w")
             check(0 < a[4] and a[2] + a[4] <= H, f"flush rows {a[2]}+{a[4]}")
             rows = bytes(self.uc.mem_read(a[0] + a[2] * STRIDE, a[4] * STRIDE))
-            if self.u8(hw.PANEL_UP):  # stock returns zero even when it skips this write
+            if self.u8(hw.PANEL_UP):
                 self.flushes.append((a[2], a[4], a[0], rows))
         elif name == "set_brightness":
             if a[0] <= 32:
@@ -459,7 +447,6 @@ class Machine:
             self.critical -= 1
         self.set(10, result)
 
-    # --- running code -----------------------------------------------------------
     def call(self, function, *args, regs=None, until=RETURN, context="router", label=None):
         for i, value in enumerate(args):
             self.set(10 + i, value)
@@ -628,7 +615,6 @@ def run_steps(m, steps, upto=None, log=None):
         if "expect_status" in step:
             check(data[0] == step["expect_status"], f"{where}: status {data[0]}")
         expected = step.get("expect_reply_hex")
-        # Canvas checksums are the right arm's (the master answers on the glasses).
         if expected is not None and not (key == 0x25 and expected[-2:] != data.hex()[-2:]):
             check(data.hex() == expected, f"{where}: reply {data.hex()}")
         if "expect_reply_prefix_hex" in step:
@@ -764,7 +750,6 @@ def test_input_gate(build):
         stopped, sent = gate(message, 1)
         check(stopped == hw.UI_DISPATCH_REJOIN and not sent, f"owned: message {message:#x} is not a touch")
     check(m.u32(m.ram_block[0] + 0x84) == 7, "inputs counter")
-    # Auto-brightness steps (0xa8) pass until the phone sets a level, then wait.
     skips = m.u32(m.ram_block[0] + 12)
     stopped, sent = gate(0xA8, 1)
     check(stopped == hw.UI_DISPATCH_REJOIN and not sent, "auto brightness before a 0x23 level")
@@ -997,7 +982,6 @@ def test_v12_head_imu(build):
 @test("v13 light lease: the left arm samples from its timer, the master sends, power is restored")
 def test_v13_light(build):
     start = lambda ms: b"\x01" + struct.pack("<H", ms)
-    # Left arm as the slave: readings leave through the inter-arm transport.
     m = Machine(build, left=True)
     m.master = False
     m.command(0x2C, start(500), silent=True)
@@ -1034,7 +1018,6 @@ def test_v13_light(build):
           "dropped lease powers the forced sensor off")
     depth = m.depth["ui:light"]
     check(depth <= 256, f"light tick used {depth} B of UI stack")
-    # Right arm as the master: no timer; a handed-over reading leaves as 0x2D.
     r = Machine(build, left=False)
     reply = r.command(0x2C, start(500))[2]
     check(reply == b"\0\x01\0" + struct.pack("<HHH", 500, 0, 0) and r.light_timer_fn is None and not r.queue,
@@ -1050,7 +1033,6 @@ def test_v13_light(build):
     r.call(r.symbols["glassly_input_gate"], regs={10: LIGHT_RELAY, 11: PAYLOAD, 12: len(record)}, context="ui")
     check(r.stopped_at == RETURN and len(r.replies) == before + 3, "no lease: the reading is dropped")
     check(r.command(0x2C, b"\x02")[2] == b"\x01" and r.command(0x2C, b"\x01\xf4")[2] == b"\x01", "bad requests")
-    # A left arm that is the master sends its own readings.
     lm = Machine(build, left=True)
     check(lm.command(0x2C, start(1000))[2][:3] == b"\0\x01\x01", "left master has the sensor")
     lm.uc.mem_write(hw.LIGHT_POWERED, b"\x01")
@@ -1162,8 +1144,6 @@ def test_panel_recovery(build):
 def test_steps_to_geometry(build):
     m = Machine(build, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
     steps = [s for s in steps_file(m.revision)["steps"]]
-    # Steps up to and including the first mode-36 frame (step 7 of steps-5,
-    # 8 of steps-6): GLASSLYCFW/5 reset at its first AMO here.
     upto = next(s["step"] for s in steps if Path(s.get("payload_file", "")).name == "demo-geometry.bin")
     log = []
     replies = run_steps(m, steps, upto=upto, log=log)
@@ -1184,7 +1164,6 @@ def test_all_steps(build):
         check(not m.allocations, "the release step leaves no allocation")
         if left:
             EVIDENCE["all_steps_400k"] = {"replies": log, "stack_depth": m.depth}
-    # Exercise the same sequence with the smaller per-profile heap.
     for left in (True, False):
         m = Machine(build, left, heap_free=hw.HW_HEAP_FREE, largest_gap=HW_LARGEST_GAP)
         log = []
@@ -1237,18 +1216,15 @@ def test_breadcrumbs(build):
     if not m0.crumbs[1]:
         raise AssertionError("build has no breadcrumb carve")
     noise = random.Random(6).randbytes(m0.crumbs[1] - m0.crumbs[0])
-    # Power-on: random RAM there is not trusted.
     m = Machine(build, crumbs=noise)
     status = m.status()
     check(status["boot"] == 1 and status["last_crash"] is None, crumbs_json(status))
-    # A clean session ends at rest: the next boot reports no crash.
     m.command(0x21)
     m.command(0x20, scene_packets.demo())
     m.hold(0.1)
     m = Machine(build, crumbs=m.crumb_bytes())
     status = m.status()
     check(status["boot"] == 2 and status["last_crash"] is None, crumbs_json(status))
-    # Reset while the mode-36 frame renders (the GLASSLYCFW/5 symptom).
     m.command(0x21)
     seq = m.status()["commands"] + 1
 
@@ -1266,7 +1242,6 @@ def test_breadcrumbs(build):
     crash = status["last_crash"]
     check(status["boot"] == 3 and crash == {"lane": "ui", "stage": "present", "seq": seq, "key": 0x20, "mode": 36,
                                              "len": len(scene_packets.demo()), "open": 2}, crumbs_json(status))
-    # Reset inside the router (before the reply) and in a pump tick.
     m.fault_hook = lambda machine, name, args: (_ for _ in ()).throw(DeviceFault("reset")) \
         if name == "send_response" else None
     try:
@@ -1289,8 +1264,6 @@ def test_breadcrumbs(build):
     m = Machine(build, crumbs=m.crumb_bytes())
     status = m.status()
     check(status["last_crash"]["lane"] == "pump" and status["last_crash"]["stage"] == "present", crumbs_json(status))
-    # The JSON stays inside the reply buffer with every number at 10 digits
-    # and the router lane open at its longest stage name (RV32 layout, ram.h).
     m = Machine(build, crumbs=m.crumb_bytes())
     m.status()
     block = m.ram_block[0]
@@ -1326,9 +1299,6 @@ def test_store_sizes(build):
 
 @test("1.1.6.4 Hangul font: stock and compact callbacks agree for every mapped glyph")
 def test_compact_font(build):
-    # Run each image's own LVGL callbacks. The raw bitmap path returns a
-    # pointer into the unchanged pixel data. Also exercise normal decoding
-    # with a tightly packed A8 draw buffer and a no-op cache flush.
     font = 0x04455310
     glyph, draw, pixels = SCRATCH, SCRATCH + 128, SCRATCH + 256
     original, patched = stock_body(), application(build)
@@ -1342,7 +1312,7 @@ def test_compact_font(build):
         uc.mem_map(RETURN, 0x1000, u.UC_PROT_EXEC)
         uc.mem_map(SCRATCH, 0x2000, u.UC_PROT_READ | u.UC_PROT_WRITE)
         uc.mem_write(draw + 16, struct.pack("<I", pixels))
-        for address in (0x04269328, 0x042693DC):  # stride(width, A8), flush
+        for address in (0x04269328, 0x042693DC):
             uc.mem_write(address, struct.pack("<I", 0x8067))
         metrics, bitmap = struct.unpack_from("<II", body, font - LOAD)
 

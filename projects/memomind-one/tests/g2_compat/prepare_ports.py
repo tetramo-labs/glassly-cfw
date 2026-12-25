@@ -11,8 +11,6 @@ SOURCE = ROOT/'upstream/patches/host/shapes_host_test.c'
 def generate():
     text=SOURCE.read_text()
     body=text[text.index('static void test_immediate('):text.index('\nstatic void test_easing(')]
-    # Preserve exact geometry fixture records and predicates. Unsupported asset
-    # groups stay in the unchanged upstream corpus and the unimplemented mapping.
     body=body.replace('test_immediate(', 'test_immediate_ported(',1)
     a=body.index('    fresh();');b=body.index('    uint8_t msg[',a);body=body[:a]+body[b:]
     a=body.index('    p = rec_asset(');b=body.index('    msg[0]',a);body=body[:a]+body[b:]

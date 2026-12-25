@@ -1,4 +1,3 @@
-/* Optional current-screen diagnostics, not a G2 transport/timing emulator. */
 #include "diagnostics.h"
 #define P mm_graphics_native
 #define WIDTH 80u
@@ -32,7 +31,6 @@ static diagnostic_owner *diagnostic_get(void *parent) {
     if(!P.on_delete(d->image,diagnostic_deleted,d)){P.image_delete(d->image);P.free(d);return 0;}
     return d;
 }
-/* Exact original16-bit ring/sentinel/resync behavior; never suppress drawing. */
 static void diagnostic_frame(diagnostic_owner *d,int has,uint16_t fid) {
     d->seen=1;if(!has){d->resync=1;return;}
     for(unsigned i=0;i<16;i++)if(d->recent[i]==fid){d->flags|=4;return;}
@@ -69,7 +67,6 @@ void *mm_diagnostics_control(void *parent,unsigned sub) {
     for(unsigned i=0;i<20;i++){text[sizeof(text)-43+2*i]=hex[state[i]>>4];text[sizeof(text)-42+2*i]=hex[state[i]&15];}
     return P.json(text);
 }
-/* Compact3x5 glyph subset:0..9,A..F,R,S,W,H,-. Pixels remain private. */
 static void diagnostic_glyph(diagnostic_owner *d,unsigned x,unsigned y,unsigned ch) {
     static const uint16_t font[]={0x7b6f,0x2492,0x73e7,0x73cf,0x5bc9,0x79cf,0x79ef,0x7249,0x7bef,0x7bcf,0x7bed,0x6bae,0x7927,0x6b6e,0x79a7,0x79a4,0x6bad,0x79cf,0x5b7d,0x5bed,0x01c0};
     uint16_t bits=font[ch];for(unsigned row=0;row<5;row++)for(unsigned col=0;col<3;col++)if(bits&(1u<<(14-row*3-col))){unsigned px=x+col,at=(y+row)*WIDTH/2+px/2;d->pixels[at]|=(uint8_t)(15u<<((px&1)?0:4));}

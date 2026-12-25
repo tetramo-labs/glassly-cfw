@@ -32,7 +32,6 @@ def strip_c_keywords(sig):
 
 def fix_array_params(prototype):
     """Convert array params like 'uint8_t data[64]' to 'uint8_t *data'."""
-    # Match param_name[...] and replace with *param_name
     prototype = re.sub(r'(\w+)\s*\[[^\]]*\]', r'*\1', prototype)
     return prototype
 
@@ -42,31 +41,23 @@ def fix_function_pointer_params(prototype):
     Convert function pointer params like 'void (*func)(bt_conn *conn, void *data)'
     to 'void *func' for Ghidra compatibility.
     """
-    # Pattern: type (*name)(params) -> type *name
-    # Need to handle nested parens carefully
     result = prototype
-    # Find patterns like: type (*name)(...)
-    # This is tricky with regex, do it iteratively
     while True:
         m = re.search(r'(\w[\w\s\*]*?)\s*\(\s*\*\s*(\w+)\s*\)\s*\(', result)
         if not m:
             break
-        # Find the matching closing paren for the function pointer params
-        start = m.end() - 1  # position of (
+        start = m.end() - 1
         depth = 1
         pos = start + 1
         while pos < len(result) and depth > 0:
             if result[pos] == '(': depth += 1
             elif result[pos] == ')': depth -= 1
             pos += 1
-        # Replace the whole function pointer with simplified form
         ret_type = m.group(1).strip()
         name = m.group(2)
-        # For Ghidra, just use a generic pointer
         replacement = f"void *{name}"
         result = result[:m.start()] + replacement + result[pos:]
 
-    # Also handle: int (*c)[16] -> int **c (array of pointers)
     result = re.sub(r'(\w+)\s*\(\s*\*\s*(\w+)\s*\)\s*\[\d+\]', r'\1 **\2', result)
 
     return result
@@ -96,7 +87,6 @@ def get_calling_convention(ghidra_sig):
 
 
 def main():
-    # Re-read prototype_targets.txt to get the original entries for failed functions
     with open('/media/files/ncs/prototype_targets.txt') as f:
         targets = {}
         for line in f:
@@ -105,7 +95,7 @@ def main():
                 continue
             parts = [p.strip() for p in line.split('|')]
             if len(parts) >= 6:
-                targets[parts[0]] = parts  # key by address
+                targets[parts[0]] = parts
 
     with open(FAILED_FILE) as f:
         failed_lines = f.readlines()
@@ -120,7 +110,6 @@ def main():
         if not line:
             continue
 
-        # Parse: "ghidra_name at addr | reason | attempted: prototype"
         m = re.match(r'(.+?) at (\w+) \|', line)
         if not m:
             still_failed.append(f"PARSE_ERROR | {line}")
@@ -129,7 +118,6 @@ def main():
         ghidra_name = m.group(1).strip()
         addr = m.group(2).strip()
 
-        # Get the original entry from prototype_targets.txt
         if addr not in targets:
             still_failed.append(f"NOT_IN_TARGETS | {line}")
             continue
@@ -138,7 +126,6 @@ def main():
         ghidra_sig = parts[2]
         true_sig = parts[5]
 
-        # Build fixed prototype
         prototype = build_ghidra_prototype(ghidra_name, true_sig)
         if not prototype:
             still_failed.append(f"CANT_BUILD | {ghidra_name} at {addr} | {true_sig}")
@@ -146,7 +133,6 @@ def main():
 
         calling_conv = get_calling_convention(ghidra_sig)
 
-        # Try to set it
         data = {"function_address": f"0x{addr}", "prototype": prototype}
         if calling_conv:
             data["calling_convention"] = calling_conv
@@ -166,7 +152,6 @@ def main():
         if 'error' in result.lower() or 'fail' in result.lower():
             still_failed.append(f"{ghidra_name} at {addr} | {result[:100]} | prototype: {prototype}")
         else:
-            # Verify
             try:
                 r = subprocess.run(
                     ['bash', '-i', '-c',
@@ -176,11 +161,10 @@ def main():
                 print(f"  OK: {ghidra_name} -> {prototype[:80]}")
                 success += 1
             except:
-                success += 1  # set worked even if verify timed out
+                success += 1
 
     print(f"\nRetry results: {success} fixed, {len(still_failed)} still failing")
 
-    # Write remaining failures
     with open(FAILED_FILE, 'w') as f:
         for entry in still_failed:
             f.write(entry + '\n')

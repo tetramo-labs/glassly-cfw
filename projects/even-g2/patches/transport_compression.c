@@ -1,5 +1,3 @@
-/* Persistent RFC1950 inflater, owned by an ingress stream, never by an image.
- * Firmware zlib 1.1.4 uses 32-bit uLong/pointers. Tests supply the host ABI. */
 #ifndef CFW_ZSTREAM
 typedef struct {
     const uint8_t *next_in;
@@ -16,8 +14,6 @@ typedef struct {
 } cfw_zstream;
 _Static_assert(sizeof(cfw_zstream) == 0x38, "firmware zlib ABI");
 #define CFW_ZSTREAM cfw_zstream
-/* 2.2.10.10: inflateInit2_ / inflate / inflateEnd and the "1.1.4" version literal
- * (zlib_glue.c FW_INIT2 / FW_INFLATE / FW_END / ZLIB_VER carry the same values). */
 #define CFW_ZINIT(s) ((int (*)(void *, int, const char *, int))0x005dbfd7u)(s, 15, (const char *)0x007c5ee4u, 0x38)
 #define CFW_ZINFLATE(s) ((int (*)(void *, int))0x005dc0a5u)(s, 0)
 #define CFW_ZEND(s) ((int (*)(void *))0x005dbf9bu)(s)
@@ -44,7 +40,6 @@ static int cfw_inflate_message(cfw_message_stream *stream, uint8_t *output, uint
         CFW_ZSTREAM *z = CFW_MESSAGE_MALLOC(sizeof(*z));
         if (!z) return 0;
         for (uint32_t i = 0; i < sizeof(*z); ++i) ((uint8_t *)z)[i] = 0;
-        /* CFW_FN_ADDR: pc-relative literal, no 64 KB movw/movt reach limit (cfw_context.h). */
         z->zalloc = (void *(*)(void *, uint32_t, uint32_t))CFW_FN_ADDR(cfw_zalloc);
         z->zfree = (void (*)(void *, void *))CFW_FN_ADDR(cfw_zfree);
         if (CFW_ZINIT(z) != 0) { CFW_MESSAGE_FREE(z); return 0; }
@@ -53,12 +48,11 @@ static int cfw_inflate_message(cfw_message_stream *stream, uint8_t *output, uint
     CFW_ZSTREAM *z = stream->inflater;
     uint32_t n = stream->size;
     const uint8_t *input = stream->buffer;
-    /* Every record must end in a complete SYNC_FLUSH, never Z_FINISH. */
     if (n < 4 || input[n-4] || input[n-3] || input[n-2] != 255 || input[n-1] != 255) return 0;
     z->next_in = (void *)input;
     z->avail_in = n;
     z->next_out = output;
-    z->avail_out = CFW_MESSAGE_MAX + 1u; /* one extra byte detects expansion overflow */
+    z->avail_out = CFW_MESSAGE_MAX + 1u;
     while (z->avail_in) {
         uint32_t before = z->avail_in, space = z->avail_out;
         int result = CFW_ZINFLATE(z);
@@ -66,7 +60,6 @@ static int cfw_inflate_message(cfw_message_stream *stream, uint8_t *output, uint
                 (before == z->avail_in && space == z->avail_out)) return 0;
     }
     *size = CFW_MESSAGE_MAX + 1u - z->avail_out;
-    /* Do not retain borrowed input/output pointers between messages. */
     z->next_in = 0;
     z->next_out = 0;
     return *size <= CFW_MESSAGE_MAX;

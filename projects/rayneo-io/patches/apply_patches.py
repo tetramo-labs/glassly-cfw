@@ -62,7 +62,7 @@ def apply_ops(img, ops):
         if old:
             cur = bytes(buf[off:off + len(old)])
             if cur == new and cur != old:
-                continue  # already applied (idempotent)
+                continue
             if cur != old:
                 raise ApplyError(f"{tag}: expected {old.hex()} found {cur.hex()} "
                                  "(input is not the stock base, or partially patched)")
@@ -70,7 +70,7 @@ def apply_ops(img, ops):
         else:
             end = off + len(new)
             if off <= len(buf) and bytes(buf[off:end]) == new and end <= len(buf):
-                continue  # already applied
+                continue
             if off != len(buf):
                 raise ApplyError(f"{tag}: append offset {off:#x} != length {len(buf):#x}")
             buf.extend(new)

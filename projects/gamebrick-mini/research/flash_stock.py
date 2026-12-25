@@ -9,11 +9,8 @@ SIZE=0x80000
 SECTOR=4096
 PAGE=256
 TARGET_SHA=STOCK_SHA
-# Declared runtime storage from this application's file table (see custom_runtime.py).
-# Never written; its live contents are carried into both the source and target images.
 STORAGE=(('VM',0x7a000,0x2000,0x12),('BTIF',0x7c000,0x1000,0x92),('USERIF',0x7d000,0x2000,0x92))
 LOADER_SHA='faa1b519a3ff1b082f11ccafac8c73d31150161ac972ef9f1934002bcbb8df4f'
-# 512 KiB SPI NOR parts seen in Gamebricks: cd7113 on both development units, cd7013 on a user's unit (2026-11-13).
 FLASH_IDS=(0xcd7113,0xcd7013)
 
 class Transport:
@@ -89,14 +86,12 @@ def program_image(device,original,target,mode,before=None,save_before=None,setti
         for a in range(0,SIZE,SECTOR):
             if a not in sectors:require(current[a:a+SECTOR]==original[a:a+SECTOR],f'Protected sector {a:#x} changed; refusing recovery on unidentified state')
     device.writes_enabled=True
-    # Erased settings boot either application on its defaults, so they are cleared before the application
-    # changes and rewritten only after its header is committed (docs/userif-migration.md).
+    # external(Gamebrick firmware): erased settings boot either application, so they are cleared before it changes and rewritten only after its header is committed.
     for a in settings:
         require(device.read(a,SECTOR)==current[a:a+SECTOR],f'Sector {a:#x} changed since preflight')
         device.erase(a)
         require(device.read(a,SECTOR)==b'\xff'*SECTOR,f'Sector erase failed at {a:#x}')
         print(f'Erased settings sector {a:#07x}',flush=True)
-    # Commit the active application header last. This is not atomic across power loss.
     ordered=app[1:]+app[:1];count=0
     for a in ordered:
         block=desired[a:a+SECTOR]
@@ -164,7 +159,6 @@ def main():
         print('Waiting for the controller (up to 30 minutes).',flush=True);print(update_mode_instructions(),flush=True)
         wait_for_controller(link,time.monotonic()+1800)
         transport=Transport(link,sectors);transport.initialize()
-        # Flush the pre-write read to storage before any sector is erased.
         def save_before(data):
             with (result/'before.bin').open('wb') as f:f.write(data);f.flush();os.fsync(f.fileno())
         report=program_live(transport,original,target,args.mode,save_before)

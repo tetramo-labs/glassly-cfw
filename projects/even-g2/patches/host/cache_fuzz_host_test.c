@@ -1,25 +1,3 @@
-/*
- * Random object cache traffic, with the invariants of shapes_host_test.c
- * checked after every message, frame tick and immediate draw.
- *
- * Each seed builds its own assets and object records and then sends a mix of
- * chunked, interrupted, restarted and invalid uploads, object PUTs and
- * same-version re-asserts, SHOWs with staged entries, ops and missing
- * references, HIDEs, STATE queries, RESETs, DROPs and immediate draws, with
- * lease loss and renewal, a busy display gate, and phases in which the
- * EvenHub heap can give only a smaller store, a few granules of rollback
- * workspace, or nothing. Beyond the invariants it checks that a complete
- * asset holds the bytes uploaded for its id and version, that an inline
- * string holds its record's text, and that a rejected message which leaves the
- * revision where it was leaves the cache as it was.
- *
- *   cc -std=c11 -O1 -g -Wall -I.. -fsanitize=address,undefined -o /tmp/cache_fuzz cache_fuzz_host_test.c
- *   /tmp/cache_fuzz                  the default seeds (run_vector_tests.py)
- *   /tmp/cache_fuzz 1 500 [steps]    500 seeds from seed 1
- *
- * The default seeds must reach CAPACITY and a rejection past a full rollback
- * workspace, the paths revision 55 changed; other seed sets only report.
- */
 #define main shapes_main
 #include "shapes_host_test.c"
 #undef main
@@ -27,9 +5,9 @@
 #define FZ_DEFAULT_FIRST 1u
 #define FZ_DEFAULT_SEEDS 8u
 #define FZ_DEFAULT_STEPS 4000u
-#define FZ_ASSET_IDS  24u      /* (id - 1) % 3: image, font, string */
+#define FZ_ASSET_IDS  24u
 #define FZ_OBJECT_IDS 48u
-#define FZ_VERSIONS   3u       /* version 3 of an asset may be invalid */
+#define FZ_VERSIONS   3u
 
 static uint32_t g_fz_state = 1;
 static uint32_t fz_next(void) { g_fz_state ^= g_fz_state << 13; g_fz_state ^= g_fz_state >> 17; g_fz_state ^= g_fz_state << 5; return g_fz_state; }
@@ -64,7 +42,7 @@ static void fz_build_assets(void) {
                 if (n == 0) chars[n++] = 'a';
                 chars[n] = 0;
                 len = mk_font(d, chars, (uint8_t)(1u + rn(15)));
-                if (i < 8u) { uint32_t pad = rn(9000); bzero(d + len, pad); len += pad; }   /* several messages to upload */
+                if (i < 8u) { uint32_t pad = rn(9000); bzero(d + len, pad); len += pad; }
             } else {
                 len = 1u + rn(40);
                 for (uint32_t c = 0; c < len; c++) d[c] = rn(6) == 0 ? (uint8_t)(1u + rn(31)) : (uint8_t)g_fz_chars[rn(8)];
@@ -81,8 +59,6 @@ static void fz_build_assets(void) {
         }
 }
 
-/* One record per object id and version, as a phone defines them: a new
- * version for new content. Re-asserts vary only colour and position. */
 static void fz_build_records(void) {
     for (uint32_t i = 0; i < FZ_OBJECT_IDS; i++)
         for (uint32_t v = 0; v < FZ_VERSIONS; v++) {
@@ -138,8 +114,6 @@ static void fz_chunk(uint32_t id, uint32_t version, uint8_t kind, uint32_t offse
     m_put_asset(id, version, kind, len, offset, data + offset, n);
 }
 
-/* A complete public asset holds what was uploaded for its id and version, and
- * an inline string what its object's record says. */
 static void fz_check_contents(int mode) {
     const cfw_cache *sc = cfw_cache_peek(&g_ctx);
     const uint8_t *store = g_ctx.texture_cache;
@@ -163,9 +137,6 @@ static void fz_check_contents(int mode) {
     }
 }
 
-/* A rejected message that leaves the revision where it was restored or never
- * touched every resident object and complete asset. An incomplete upload's
- * progress is the phone's to repeat, so it is not compared. */
 static cfw_cache g_fz_before;
 static void fz_check_unchanged(int mode) {
     const cfw_cache *sc = cfw_cache_peek(&g_ctx), *b = &g_fz_before;
@@ -217,13 +188,11 @@ static void fz_send(uint8_t mode) {
         else g_fz.kept_without_workspace++;
     }
     fz_check_contents(mode);
-    if (!g_lease && rn(2)) { g_lease = 1; g_lease_lapse = 0; cfw_cache_lose(&g_ctx); }   /* FB_ACQUIRE after the lease was lost */
+    if (!g_lease && rn(2)) { g_lease = 1; g_lease_lapse = 0; cfw_cache_lose(&g_ctx); }
     if (r == 0 && status == CFW_CACHE_REPLY_STALE) fz_reset();
     fz_tick();
 }
 
-/* The largest block the EvenHub heap can give changes as its other users come
- * and go. A new store or workspace is sized by what it can give then. */
 static void fz_heap_phase(void) {
     uint32_t granule = (uint32_t)sizeof(((cfw_undo *)0)->granules[0]);
     g_evenhub_fail = 0;

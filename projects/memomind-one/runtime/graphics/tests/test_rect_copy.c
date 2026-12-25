@@ -1,4 +1,3 @@
-/* Actual mode9/session/native queue plus exact pinned G2 copy reference. */
 #define main legacy_geometry_main
 #include "test_graphics.c"
 #undef main
@@ -40,7 +39,6 @@ static void boundaries(void){
     uint8_t pixels[128],p[40];for(unsigned i=0;i<sizeof pixels;i++)pixels[i]=(uint8_t)i;
     mm_raster r={pixels,sizeof pixels,25,8,16};packet(p,1,1,2,2,7,3);
     for(unsigned n=0;n<17;n++)bad(&r,p,n);p[0]=0x89;for(unsigned n=17;n<33;n++)bad(&r,p,n);
-    /* Unused second pair deliberately invalid; trailing bytes retain upstream behavior. */
     memset(p+17,255,23);uint8_t ref[128];memcpy(ref,pixels,128);g2_rect_copy_reference(ref,16,1,1,2,2,7,3);
     assert(!mm_rect_copy_draw(&r,p,sizeof p) && !memcmp(ref,pixels,128));
     for(unsigned field=0;field<8;field++){

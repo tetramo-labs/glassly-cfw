@@ -1,5 +1,3 @@
-/** Bounded HID report-descriptor decoder. HOGP passes Report ID separately;
- * do not strip byte zero from the characteristic value as USB HID would. */
 export interface Usage { page: number; usage: number }
 export interface KeyEvent extends Usage { down: boolean }
 interface Global {
@@ -40,7 +38,7 @@ export function parseReportMap(bytes: Uint8Array): Map<number, HidReport> {
         case 9: g.count = v; break;
         case 10: if (stack.length >= 8) fail("global stack overflow"); stack.push({ ...g }); break;
         case 11: if (!stack.length) fail("global stack underflow"); g = stack.pop()!; break;
-        case 3: case 4: case 5: case 6: break; // physical range, unit/exponent
+        case 3: case 4: case 5: case 6: break;
         default: fail("unknown global item");
       }
     } else if (type === 2) {
@@ -67,8 +65,6 @@ export function parseReportMap(bytes: Uint8Array): Map<number, HidReport> {
         }
         r.bits += g.size * g.count;
         if (r.bits > 4096) fail("report exceeds 512 bytes");
-        // Constant padding and relative pointer axes are not keys. Raw reports
-        // remain available from the bridge for consumers needing those fields.
         if (!(v & 1) && !(v & 4)) r.fields.push(field);
       } else if (tag !== 9 && tag !== 11) fail("unknown main item");
       usages = []; lo = hi = undefined;
@@ -85,7 +81,6 @@ function usageAt(f: Field, index: number): Usage | undefined {
   const rangeIndex = index - f.usages.length;
   if (f.range && rangeIndex <= f.range[1].usage - f.range[0].usage)
     return { page: f.range[0].page, usage: f.range[0].usage + rangeIndex };
-  // Variable items reuse their last usage when Report Count exceeds usages.
   if (f.variable) return f.range?.[1] ?? f.usages.at(-1);
   return undefined;
 }
@@ -99,7 +94,7 @@ export function reportKeys(report: HidReport, data: Uint8Array): Usage[] {
       if (data[bit >>> 3]! & (1 << (bit & 7))) value += 2 ** j;
     }
     if (f.min < 0 && value >= 2 ** (f.size - 1)) value -= 2 ** f.size;
-    if (value < f.min || value > f.max) continue; // null state
+    if (value < f.min || value > f.max) continue;
     const u = usageAt(f, f.variable ? i : value - f.min);
     if (!u || (f.variable && value === 0) || !u.usage) continue;
     if (u.page === 7 && u.usage <= 3) throw new Error("HID keyboard rollover/error report");
@@ -107,8 +102,6 @@ export function reportKeys(report: HidReport, data: Uint8Array): Usage[] {
   }
   return [...keys.values()];
 }
-/** Key ownership is per characteristic, then unioned: releasing one report
- * cannot release a modifier still held by another report. */
 export class HidKeys {
   private reports = new Map<number, Usage[]>();
   private held = new Map<string, Usage>();

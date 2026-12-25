@@ -5,7 +5,6 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_AR
 from firmware_image import ROOT, load_stock, sha256
 from inspect_startup import machine, STOP
 
-# Independently read from Micro 0x010200c4..0x010201d4, not physical labels.
 INPUTS = ((0,0,5), (0,1,4), (0,6,16), (0,9,11), (0,10,15), (0,14,12),
           (1,0,13), (1,5,0), (1,10,8), (1,11,17), (1,12,6), (1,13,7), (1,2,31),
           (2,1,10), (2,4,14), (2,10,3), (2,0,9))
@@ -31,7 +30,7 @@ def verify():
         check(levels, expected)
     used = [0,0,0]
     for bank, pin, _ in INPUTS: used[bank] |= 1 << pin
-    check(used, 0)  # Every unused input low must leave the returned mask zero.
+    check(used, 0)
     return dict(hardware_accessed=False, stock_plaintext_sha256=sha256(data),
                 reader='0x010200c4', bank_reader='0x0101bff4', register_base='0x000f873c',
                 active_low=True, combinations_checked=1 << len(INPUTS),

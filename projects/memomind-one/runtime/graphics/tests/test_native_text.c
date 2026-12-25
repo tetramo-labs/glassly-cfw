@@ -2,9 +2,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-/* Six 2bpp pixels: rows [0,1,2],[3,2,1], with no row alignment. */
 static const uint8_t bits2[]={0x1b,0x90};
-static const uint8_t bits1[]={0xa8}; /* [1,0,1],[0,1,0] */
+static const uint8_t bits1[]={0xa8};
 typedef struct {
     int ready,fail_bitmap,fail_metrics,bad_font,bad_bpp,subpixel;
     int calls,bitmap_calls;
@@ -64,7 +63,6 @@ static void packing_clipping(void){
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
     assert(pixel(&r,0,0)==10 && pixel(&r,1,0)==5 && pixel(&r,2,0)==12);
     assert(d.n==1 && d.r[0].w==2 && d.r[0].h==1);
-    /* The fallback baseline is2, not the root's1: y0 is the first row. */
     const uint8_t star[]={0xe2,0x98,0x85};memset(pixels,0xcc,sizeof(pixels));d.n=0;
     n=message(msg,0,0,15,star,sizeof(star));assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,1));
     assert(pixel(&r,0,0)==15 && pixel(&r,1,0)==0 && pixel(&r,2,0)==15);
@@ -83,13 +81,11 @@ static void options_and_controls(void){
             assert(pixel(&r,x,y)==want);
         }
     }
-    /* Shift12 adds1; advance3 puts B at4. Shift1 subtracts10. */
     const uint8_t text[]={'A',12,'B',1};memset(pixels,0xcc,sizeof(pixels));d.n=0;
     size_t n=message(msg,0,-1,15,text,sizeof(text));assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
     assert(d.n==2 && d.r[1].l==4 && pixel(&r,4,0)==0 && pixel(&r,6,0)==10);
     assert(f.a_next=='B');
     assert(tokens[1]==0x8000000cu && tokens[3]==0x80000001u);
-    /* Next glyph skips controls during both passes. */
     f.fail_metrics='B';f.last_next=0;unchanged_failure(&f,text,sizeof(text));assert(f.calls>0);
 }
 static void failures(void){
@@ -124,20 +120,17 @@ static void edges(void){
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));assert(!d.n);
     for(size_t i=0;i<sizeof(pixels);i++)assert(pixels[i]==0xcc);
     n=message(msg,0,0,15,(const uint8_t *)"",0);assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,0));
-    /* All UTF8 scalar widths accepted, plus strict max128-byte scene text. */
     const uint8_t valid[]={0xc2,0x80,0xdf,0xbf,0xe0,0xa0,0x80,0xed,0x9f,0xbf,0xf0,0x90,0x80,0x80,0xf4,0x8f,0xbf,0xbf};
     n=message(msg,32767,0,15,valid,sizeof(valid));assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
     uint8_t controls[128];memset(controls,11,sizeof(controls));n=message(msg,0,0,15,controls,sizeof(controls));
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
 }
 static void scaled(void){
-    /* Boxes, offsets, advances and the baseline at2/3; control shifts stay in panel px. */
     fixture f=fresh();mm_native_text_api a=api(&f);a.scale_num=2;a.scale_den=3;
     uint8_t pixels[20],msg[16];uint32_t tokens[128];
     memset(pixels,0xcc,sizeof(pixels));mm_raster r={pixels,sizeof(pixels),5,4,5};mm_scene_dirty d={0};
     size_t n=message(msg,0,-1,15,(const uint8_t *)"AB",2);
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
-    /* A3x2 glyph becomes2x1 means of2x2 samples: (0+5+15+10)/4 and (5+10+10+5)/4; B lands at advance3*2/3. */
     for(unsigned x=0;x<4;x++)assert(pixel(&r,x,0)==8);
     assert(pixel(&r,4,0)==12 && pixel(&r,0,1)==12);
     assert(d.n==2 && d.r[0].l==0 && d.r[0].t==0 && d.r[0].w==2 && d.r[0].h==1 && d.r[1].l==2 && d.r[1].w==2);
@@ -147,16 +140,12 @@ static void scaled(void){
     f.dx=-1;memset(pixels,0xcc,sizeof(pixels));d.n=0;n=message(msg,0,-1,15,(const uint8_t *)"A",1);
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));
     assert(pixel(&r,0,0)==8 && pixel(&r,1,0)==12 && d.n==1 && d.r[0].l==0 && d.r[0].w==1);
-    /* The fallback font's baseline (2) scales too: the star's single row is y itself. */
     f=fresh();const uint8_t star[]={0xe2,0x98,0x85};memset(pixels,0xcc,sizeof(pixels));d.n=0;
     n=message(msg,0,0,15,star,sizeof(star));assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,1));
     assert(pixel(&r,0,0)==8 && pixel(&r,1,0)==8 && pixel(&r,0,1)==12 && pixel(&r,2,0)==12);
-    /* 1/1 and0/0 are the unscaled adapter. */
     a.scale_num=1;a.scale_den=1;memset(pixels,0xcc,sizeof(pixels));d.n=0;n=message(msg,0,-1,15,(const uint8_t *)"A",1);
     assert(!mm_native_builtin_text(&a,&r,msg,n,&d,tokens,128));assert(pixel(&r,0,1)==15 && pixel(&r,2,0)==10 && d.r[0].w==3);
 }
-/* The drawing loop as it was through revision 26: four divided samples per
- * output pixel and a division per level. */
 static uint32_t old_scaled_u(uint32_t v,unsigned num,unsigned den){return (v*num+den/2u)/den;}
 static int32_t old_scaled_s(int32_t v,unsigned num,unsigned den){
     return v<0?-(int32_t)old_scaled_u((uint32_t)-v,num,den):(int32_t)old_scaled_u((uint32_t)v,num,den);
@@ -205,8 +194,6 @@ static void old_text(const mm_native_text_api *api,const mm_raster *target,int x
         xf+=(int32_t)((uint32_t)g.advance*num);
     }
 }
-/* Random boxes, scales up and down, both depths, every option, positions on
- * and off each edge: the same bytes as the old loop. */
 static void division_free_sampling(void){
     static uint8_t want[64*96],got[64*96],glyph_bits[1000];
     uint32_t seed=0x2468ace1u,cases=0;

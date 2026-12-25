@@ -48,9 +48,9 @@ def verify():
     def hook(emu, addr, size, user):
         args = [emu.reg_read(r) for r in regs]
         value = args[0]
-        if addr == 0x100024c00: value = 20  # verified Zero 2 bootType
+        if addr == 0x100024c00: value = 20
         elif addr == 0x100024c20: value = 0x9018
-        elif addr == 0x100025180: value = 0x1234  # device getter
+        elif addr == 0x100025180: value = 0x1234
         elif addr == 0x100023ca0:
             emu.mem_write(args[0], bytes(emu.mem_read(args[1], args[2])))
         elif addr == 0x100022c38:
@@ -83,7 +83,6 @@ def verify():
         blob = struct.pack('<I', 108) if cmd == 2 else bytes(range(length))
         uc.mem_write(payload, blob or b'\0')
         call(0x100006d74, (0x1234, 0, payload if has_data else 0, length, address, total, cmd, 0))
-        # The native constructor CRC includes zero padding for read requests.
         body = blob if has_data else bytes(length)
         expected = struct.pack('<BHHHHII', 5, cmd, 0, length, crc(body), total, address)
         expected += body + bytes(64-17-length)

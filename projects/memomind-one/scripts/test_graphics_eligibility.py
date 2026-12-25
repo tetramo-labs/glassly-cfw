@@ -14,7 +14,7 @@ class GraphicsEligibilityTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source=SOURCE.read_bytes()
-        cls.blob=bytes(64)+DISPLACED_LOAD+bytes(12) # non-executable container fixture
+        cls.blob=bytes(64)+DISPLACED_LOAD+bytes(12)
         cls.image,cls.manifest,_=construct_graphics(cls.source,cls.blob)
 
     def test_exact_reproduced_graphics_is_modified_image(self):

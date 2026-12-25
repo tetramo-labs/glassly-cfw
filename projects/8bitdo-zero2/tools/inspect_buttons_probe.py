@@ -22,7 +22,6 @@ from memory_layout import POOLS
 from startup import reconstruct
 
 
-# LED driver 0x010232bc: mask bit 0 -> GPIO0.3, bit 1 -> GPIO0.2, bit 2 -> GPIO2.3.
 LED_PINS = (0xf8703, 0xf8702, 0xf8723)
 LED_RAM = (0x206b0, 0x206e0)
 LED_START, LED_TICK, LED_SELECT = 0x10247c4, 0x1024585, 0x10242f0
@@ -36,8 +35,6 @@ def led_machine(payload, pairing=False):
     uc.mem_write(0xf873c, struct.pack('<3H', 0xffff, 0xffbf, 0xffff))
     call(uc, LED_START)
     if pairing:
-        # Real pairing entry; only its command-02 submission, which waits for a
-        # radio acknowledgement, returns immediately.
         skip = uc.hook_add(UC_HOOK_CODE, lambda e,a,s,d: e.reg_write(UC_ARM_REG_PC, e.reg_read(UC_ARM_REG_LR)),
                            begin=VISIBILITY, end=VISIBILITY)
         call(uc, PAIRING_ENTRY, limit=500000)
@@ -92,16 +89,12 @@ def verify_led(payload, stock):
         entries[offset] = int(ins.op_str[1:], 16)
         assert BASE+TAIL <= entries[offset] < BASE+len(payload)
     assert entries[0xc5ee] == entries[0xc62e] and len(set(entries.values())) == 3
-    # No stock branch may land inside a replaced two-instruction pair.
     interiors = {BASE+offset+2 for offset in HOOKS if len(HOOKS[offset]) == 4}
     for offset in range(0, 0xda00, 2):
         ins = next(md.disasm(stock[offset:offset+4], BASE+offset), None)
         if ins and ins.mnemonic.startswith('b') and ins.op_str.startswith('#0x'):
             assert int(ins.op_str[1:], 16) not in interiors
 
-    # For reconnect and pairing modes: stock keeps blinking after BLE event 02;
-    # stock HID connect (dispatcher case 0xb7) is solid; patched BLE connect gives
-    # that output from the first tick, A1/A0 keep it, event 05 restores stock.
     scenarios = {}
     for pairing in (False, True):
         reference = led_machine(stock, pairing)
@@ -139,8 +132,6 @@ def verify_led(payload, stock):
             stock_changes_in_400_ticks_after_event02=sum(a != b for a, b in zip(stock_linked, stock_linked[1:])),
             stock_hid_connect_output=list(stock_hid[0]), patched_event02_output=list(connected[0]))
 
-    # Selector equivalence: patched(state) == stock(state as left by HID connect:
-    # HID 2 and pairing flag clear) whenever BLE is 2, and == stock otherwise.
     patched_uc, stock_uc = led_machine(payload), led_machine(stock)
     def select(emu, inputs):
         emu.mem_write(LED_RAM[0], b'\x00'*(LED_RAM[1]-LED_RAM[0]))
@@ -166,8 +157,6 @@ def verify_led(payload, stock):
         selector_cases += 1
     assert changed_cases
 
-    # Lock-step ticks with random inputs. Without a BLE link every written byte
-    # matches stock; with a link only the two snapshot bytes differ.
     rng = random.Random(0x1ed)
     tick_cases = 0
     for linked in (False, True):
@@ -234,7 +223,6 @@ def verify():
         assert ins.mnemonic == 'bl'
         return int(ins.op_str[1:], 16)
     poll, idle = target(0x3e28), target(0x3e36)
-    # All raw word windows, including unaligned ones, not only literal alignment.
     owners = [i for i in range(len(stock)-3) if 0x22514 <= struct.unpack_from('<I',stock,i)[0] < 0x2276c]
     assert owners == [], owners
     bases = [i for i in range(len(stock)-3) if stock[i:i+4] == struct.pack('<I',0x22064)]
@@ -254,7 +242,6 @@ def verify():
     for address,data in reconstruct(stock)[1].items():
         assert bytes(uc.mem_read(address,len(data))) == data
     uc.hook_del(hook)
-    # Actual initializer must leave the entire reserved block untouched.
     uc.mem_write(STATE,b'\xa5'*600)
     call(uc,0x1023bb4)
     assert bytes(uc.mem_read(STATE,600)) == b'\xa5'*600
@@ -265,7 +252,6 @@ def verify():
             assert cursor == expected
             cursor = int.from_bytes(uc.mem_read(cursor,4),'little')
         assert cursor == 0
-    # Zero startup state, then initialize normal synthetic test environment.
     uc = machine(payload)
     uc.mem_map(0xf8000,0x10000)
     input_calls, min_sp = [], [0x2ff00]
@@ -323,7 +309,6 @@ def verify():
         assert all(data[i] == 0xa5 for i in unchanged)
         assert int.from_bytes(uc.mem_read(0x20010,4),'little') & ~64 == 0x80000001
         return expected,packet
-    # Real full dispatcher validates handle + exact control lengths.
     start()
     for value in (b'',b'\x45',b'\x45\x23',b'\x46\x23\xa0',b'\x45\x23\x31',b'\x45\x23\xa0\x00'):
         event(8,value)
@@ -348,8 +333,6 @@ def verify():
         assert not sample(0,sleep=sleep)[1]
         assert uc.mem_read(STATE+5,1) == b'\x01'
         assert sample(0)[1]
-    # Independent Python state machine under random bounce, congestion, ACKs,
-    # sleeping radio, overflow and both incoming interrupt masks.
     rng = random.Random(0x8b17)
     start()
     candidate=stable=seq=head=flags_pending=0
@@ -382,7 +365,6 @@ def verify():
         assert stored == queue
         if wanted: assert state[44:48] == wanted[7:11]
     assert overflows>0 and sent_total>256
-    # Reconnect resets even without an intervening poll in disconnected state.
     event(2)
     assert bytes(uc.mem_read(STATE,12)) == bytes(12)
     assert not sample(1)[1]

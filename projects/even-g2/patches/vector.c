@@ -1,13 +1,7 @@
 #include "vector.h"
 
-/* Checked path compiler and transformed contour rasterizer. Included by scene.c
- * after shapes.c, sharing its clipped span/line primitives and trig table. */
-
 static int32_t cv_abs(int32_t v) { return v < 0 ? -v : v; }
 
-/* Signed floor(a*b/d), d positive. Ordinary panel geometry takes hardware
- * 32-bit division; large offscreen coordinates use bounded long division,
- * avoiding an unresolved compiler-runtime 64-bit division call. */
 static int32_t cv_muldiv(int32_t a, int32_t b, int32_t d) {
     int64_t n = (int64_t)a * b;
     if (n >= -2147483647LL && n <= 2147483647LL)
@@ -30,8 +24,6 @@ static int cv_edge(cfw_vector_work *w, uint32_t *n,
     return 1;
 }
 
-/* De Casteljau subdivision, <= 8 levels and 0.5 source pixel tolerance.
- * The compiler rejects edge overflow rather than silently dropping geometry. */
 static int cv_curve(cfw_vector_work *w, uint32_t *n, const int32_t *p, uint32_t depth) {
     int32_t ux = 3*p[2]-2*p[0]-p[6], uy = 3*p[3]-2*p[1]-p[7];
     int32_t vx = 3*p[4]-2*p[6]-p[0], vy = 3*p[5]-2*p[7]-p[1];
@@ -48,8 +40,6 @@ static int cv_curve(cfw_vector_work *w, uint32_t *n, const int32_t *p, uint32_t 
     return cv_curve(w,n,a,depth+1) && cv_curve(w,n,b,depth+1);
 }
 
-/* Commands: 0 M(x,y), 1 L(x,y), 2 Q(cx,cy,x,y), 3 C(...), 4 Z.
- * Coordinates are signed int16 Q4; each subpath MUST explicitly close. */
 static int cv_compile(cfw_vector_work *w, const uint8_t *src, uint32_t len) {
     uint32_t pos=0,n=0,commands=0;
     int open=0;
@@ -94,7 +84,6 @@ static int32_t cv_sin(int32_t a) {
     a %= 360*256;
     if (a<0) a+=360*256;
     int32_t deg=a/256, f=a%256;
-    /* Exact cardinal angles avoid a 32767/32768 shrink at 90 degrees. */
     int32_t v=deg==90?32768:(deg==270?-32768:cfw_sin_deg(deg));
     int32_t next=deg+1==90?32768:(deg+1==270?-32768:cfw_sin_deg(deg+1));
     return v+((next-v)*f)/256;
@@ -128,7 +117,6 @@ static void cv_sift(cfw_vector_work *w,uint32_t root,uint32_t count) {
         cv_swap(w,root,child);root=child;
     }
 }
-/* O(k log k), including adversarial contours with hundreds of crossings. */
 static void cv_sort(cfw_vector_work *w,uint32_t count) {
     for(uint32_t i=count/2;i>0;i--)cv_sift(w,i-1,count);
     for(uint32_t i=count;i>1;i--){cv_swap(w,0,i-1);cv_sift(w,0,i-1);}
@@ -169,9 +157,9 @@ static void cv_fill(const cfw_raster *r, cfw_vector_work *w, uint32_t n, uint8_t
 
 static void cv_path_draw(const cfw_raster *r, cfw_vector_work *w, const cfw_path *path,
                          const int16_t *p, const cfw_rotation *t, uint8_t color) {
-    int32_t scale=cfw_clamp(p[2],0,2048); /* Q8, 0..8x */
+    int32_t scale=cfw_clamp(p[2],0,2048);
     uint32_t count=path->count;
-    if(count>CFW_PATH_MAX_EDGES)count=CFW_PATH_MAX_EDGES; /* the work buffer's size; cv_compile never exceeds it */
+    if(count>CFW_PATH_MAX_EDGES)count=CFW_PATH_MAX_EDGES;
     for(uint32_t i=0;i<count;i++) {
         cfw_edge e=path->edges[i];
         e.x0=e.x0*scale/256+(int32_t)p[0]*16;e.y0=e.y0*scale/256+(int32_t)p[1]*16;
@@ -182,8 +170,6 @@ static void cv_path_draw(const cfw_raster *r, cfw_vector_work *w, const cfw_path
     cv_fill(r,w,count,path->rule,color);
 }
 
-/* Rotated primitives become contours. Zero/full-turn angles keep the legacy
- * renderer exactly. Rounded outlines use outer/inner even-odd contours. */
 static void cv_ellipse(cfw_vector_work *w,uint32_t *n,int32_t cx,int32_t cy,int32_t rad,
                        int32_t a0,int32_t span,int pie) {
     int32_t px=cx+(int32_t)(((int64_t)rad*cv_sin((a0%360+90)*256))>>15);
@@ -247,7 +233,6 @@ static void cv_shape_draw(const cfw_raster *r,cfw_vector_work *w,const cfw_shape
         for(uint32_t k=0;k<2;k++){p[k+4]=(p[k+6]+2*p[k+2])/3;p[k+2]=(p[k]+2*p[k+2])/3;}
         /* fall through */
     case CFW_SHAPE_BEZIER3:
-        /* Rendering remains bounded even for extreme legacy coordinates. */
         if(!cv_curve(w,&n,p,0))return;
         break;
     default: {
@@ -260,8 +245,6 @@ static void cv_shape_draw(const cfw_raster *r,cfw_vector_work *w,const cfw_shape
     if(fill)cv_fill(r,w,n,1,s->color);
     else for(uint32_t i=0;i<n;i++) {
         cfw_edge e=w->edges[i];
-        /* rs_line_q4's wide-line products require bounded deltas. Clip to
-         * the panel plus stroke margin before entering the old rasterizer. */
         int32_t lo=-wd*16-16,hiX=(r->w+wd+1)*16,hiY=(r->h+wd+1)*16;
         for(int side=0;side<4;side++) {
             int axis=side/2;int32_t bound=(side&1)?(axis?hiY:hiX):lo;

@@ -14,7 +14,6 @@ WAIT_SECONDS = 600
 
 
 def hid_module():
-    # The Linux wheel's `hid` module goes through libusb; hidraw keeps the kernel driver attached.
     if sys.platform.startswith('linux'):
         import hidraw
         return hidraw
@@ -39,7 +38,7 @@ def open_device(info):
 
 
 def descriptor_matches(device, info, expected, usage_page, usage):
-    # Windows rebuilds descriptors from parsed data, so exact bytes are only comparable elsewhere.
+    # external(Windows): HID descriptors are rebuilt from parsed data, so their bytes differ from the device's.
     if sys.platform == 'win32':
         return (info.get('usage_page'), info.get('usage')) == (usage_page, usage)
     try:

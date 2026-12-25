@@ -24,8 +24,6 @@ def analysis_elf(sections):
     body.extend(bytes(-len(body) % 4))
     shoff = len(body)
     body.extend(b''.join(headers))
-    # EM=241 independently confirmed by the pinned compiler's pi32v2/r3 probe.o.
-    # No program headers: this file is for disassembly, never installation.
     body[:52] = struct.pack('<16sHHIIIIIHHHHHH', b'\x7fELF\x01\x01\x01'+bytes(9),
                            2, 241, 1, 0x1e00120, 0, shoff, 0, 52, 0, 0, 40,
                            len(headers), len(headers)-1)
@@ -37,8 +35,6 @@ def main():
     inspect(app)
     output = ROOT/'research/pi32v2-analysis'
     output.mkdir(exist_ok=True)
-    # Independently decoded startup at 0x01e00182: r4=destination, r1=source,
-    # r2=byte count, followed by the word-copy loop. Pin the instructions too.
     if app[0x62:0x76].hex() != 'c4ff00000000c1ff4cc5e401c2ffc4660000a2a2':
         raise ValueError('Unexpected startup RAM relocation')
     source_address = 0x1e4c54c

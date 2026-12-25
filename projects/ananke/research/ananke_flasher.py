@@ -37,7 +37,6 @@ def applications(ufw):
         folder = Path(folder)
         source = folder/'official.ufw'
         source.write_bytes(blob)
-        # The pinned unpacker logs keys; capture and discard its output.
         subprocess.run([sys.executable, '-E', '-s', str(TOOLS/'fwunpack_newfw.py'),
                         '--dirname', str(folder/'out'), str(source)],
                        capture_output=True, check=True, timeout=60)
@@ -60,7 +59,6 @@ def decode(image, allowed_apps):
     jl_enc_cipher(header, 0, 32, 0xffff)
     require(crc(header[2:]) == int.from_bytes(header[:2], 'little'), 'Invalid flash header')
     expected = json.loads((ROOT/'docs/evidence/installed-0601.json').read_text())
-    # All top-level offsets, sizes, flags and indices must match the measured map.
     for ref in expected['top_entries']:
         off = ref['header_offset']
         jl_enc_cipher(data, off, 32, 0xffff)
@@ -72,7 +70,6 @@ def decode(image, allowed_apps):
             require(crc(config) == got['data_crc16'] and crc(config[:32]) == int.from_bytes(config[32:34], 'little'),
                     'Invalid local chip-key record')
             key = chipkeybin_decode(config[:32])
-    # Decode the pinned bootloader's bank container; never execute unknown code.
     boot = bytearray(image[0xc0:0xc0 + 8168])
     count, index = 1, 0
     while index < count:
@@ -110,7 +107,6 @@ def plan(image, stock, custom, mode):
     require(len(stock) == APP_BYTES and digest(stock[:338712]) == OEM_SHA and stock[338712:] == b'\xff' * (APP_BYTES-338712),
             'Unpinned stock application')
     require(len(custom) == APP_BYTES and digest(custom) == CUSTOM_SHA, 'Unpinned custom application')
-    # Includes the first hardware-verified CFW, which lacked the Bluetooth task wake.
     allowed = {FACTORY_APP_SHA, digest(stock), CUSTOM_SHA,
                '3f234e58d28903fda3b175297e3d44913c1e7a64919282237343377e4e06f62e'}
     data, key = decode(image, allowed)
@@ -122,7 +118,6 @@ def plan(image, stock, custom, mode):
         struct.pack_into('<H', data, off+2, checksum)
         struct.pack_into('<H', data, off, crc(data[off+2:off+32]))
     jl_sfc_cipher(data, BASE, AREA_BYTES, BASE, key)
-    # Only insert the used active area; top-level decoding must never reach flash.
     desired = image[:BASE] + bytes(data[BASE:BASE+AREA_BYTES]) + image[BASE+AREA_BYTES:]
     check, _ = decode(desired, {digest(replacement)})
     require(check[BASE+APP_OFFSET:BASE+APP_OFFSET+APP_BYTES] == replacement, 'Application roundtrip mismatch')

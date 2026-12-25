@@ -1,4 +1,3 @@
-/* MIT. Public normalized-event, instance and lifetime boundary tests. */
 #include "keyboard.h"
 #include <assert.h>
 #include <stdio.h>
@@ -33,7 +32,6 @@ int main(void){
     ctl(&x,KB_ENABLE,0,0);uint8_t peer[7]={1,2,3,4,5,6,7};ctl(&x,KB_CONNECT,peer,7);
     event(&x,0x27);event(&x,0x2c);assert(x.conn==2 && x.connected && x.encrypted);assert(!y.conn && !y.head);
     drain(&x);mm_keyboard_poll(&x);
-    /* Malformed normalized prompt lengths/values leave state untouched. */
     uint8_t prompt[4]={0,1,0,0};mm_keyboard_event e={.param=2,.event=0x2e,.data=prompt,.len=1};
     uint32_t head=x.head;assert(!mm_keyboard_handle_event(&x,&e) && x.head==head && !x.auth);
     e.len=2;assert(mm_keyboard_handle_event(&x,&e) && x.auth);drain(&x);
@@ -41,7 +39,6 @@ int main(void){
     e.len=4;memset(prompt,255,4);assert(!mm_keyboard_handle_event(&x,&e) && !x.compare);
     prompt[0]=0x3f;prompt[1]=0x42;prompt[2]=0x0f;prompt[3]=0;
     assert(mm_keyboard_handle_event(&x,&e) && x.compare);drain(&x);
-    /* G2 bond-key event forwards metadata but never exports its provided bytes. */
     e.event=0x2f;assert(mm_keyboard_handle_event(&x,&e));
     mm_keyboard_record *r=&x.queue[x.tail%KB_SLOTS];assert(r->data[3]==KB_DM && r->len==KB_HEADER);drain(&x);
     uint8_t watch[3]={1,15,0};ctl(&x,KB_WATCH,watch,3);drain(&x);
@@ -51,13 +48,11 @@ int main(void){
     assert(!mm_keyboard_handle_event(&x,(mm_keyboard_event *)&x));
     e.data=prompt;e.len=4;assert(mm_keyboard_handle_event(&x,&e));a.send_fail=1;
     drain(&x);head=x.tail;mm_keyboard_tick(&x);assert(x.tail==head);a.send_fail=0;
-    /* Allocation failures are explicit request callback failures, no core heap. */
     uint8_t read[4]={12,0,0,0};ctl(&x,KB_READ,read,4);assert(a.requests==1 && !x.pending_event && !x.deadline);drain(&x);
     a.request_ok=1;ctl(&x,KB_READ,read,4);assert(x.pending_event==5);a.now+=30001;mm_keyboard_poll(&x);
     assert(x.conn==2 && x.closing && a.closes==1);event(&x,0x28);assert(!x.conn);drain(&x);
     unsigned seq=x.sequence;mm_keyboard_lost(&x);assert(x.sequence==seq+1 && x.drops==drops+2);
     assert(!b.sends && !b.posts && !b.timers);ctl(&y,KB_QUERY,0,0);drain(&y);assert(b.sends==1);
-    /* A validated advertisement is bounded and independent of Cordio layout. */
     ctl(&y,KB_ENABLE,0,0);ctl(&y,KB_SCAN,0,0);drain(&y);
     e.param=0;e.event=0x26;e.data=prompt;e.len=4;e.addr_type=1;e.rssi=-42;
     assert(mm_keyboard_handle_event(&y,&e));r=&y.queue[y.tail%KB_SLOTS];assert(r->data[3]==KB_ADVERT && r->data[31]==(uint8_t)-42);drain(&y);

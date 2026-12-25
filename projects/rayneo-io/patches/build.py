@@ -30,7 +30,7 @@ OBJ_DIR = os.path.join(os.path.dirname(HERE), "obj")
 
 BASE = 0x10190000
 CAPACITY = 0x9F0000
-SIZE_LIMIT = 9_600_000            # decimal 9.6 MB user ceiling
+SIZE_LIMIT = 9_600_000
 FOOTER = bytes.fromhex("1d3457be00001930")
 MIC_GATE_STOCK = bytes.fromhex("80b5002000af80bd")
 MIC_GATE_OPEN = bytes.fromhex("0120")
@@ -206,7 +206,6 @@ def compile_blob(src, module_va, base):
         raise BuildError("no .text section")
     text_idx = secs.index(text)
 
-    # Reject writable/zero-init data: all mutable state must live on the heap.
     for s in secs:
         if s["type"] == SHT_PROGBITS and (s["flags"] & SHF_WRITE) and s["size"]:
             raise BuildError(f"section {s['sname']} is writable with {s['size']} bytes; "
@@ -241,7 +240,7 @@ def compile_blob(src, module_va, base):
             continue
         tgt = rs["info"]
         if tgt not in placed:
-            continue  # relocs for discarded sections (.ARM.exidx, debug) — ignore
+            continue
         ent = 12 if rs["sname"].startswith(".rela") else 8
         for i in range(rs["size"] // ent):
             r_offset, r_info = struct.unpack_from("<II", d, rs["offset"] + i * ent)
@@ -252,10 +251,6 @@ def compile_blob(src, module_va, base):
                 bad.append(f"  {rs['sname']}+{r_offset:#x} type={r_type} -> {sym['name']!r}: "
                            "external/undefined (call firmware via fw_syms.h literals)")
                 continue
-            # A Thumb STT_FUNC symbol already carries bit 0 in st_value (ARM ELF
-            # ABI); strip it before computing the address and re-add it once for
-            # absolute references, or every callback pointer lands even and one
-            # byte past the function start.
             is_func = sym["typ"] == 2
             sym_blob = placed[sym["shndx"]] + (sym["value"] & ~1 if is_func else sym["value"])
             thumb_bit = 1 if is_func else 0
@@ -278,7 +273,6 @@ def compile_blob(src, module_va, base):
     return bytes(blob), funcs
 
 
-# ================================ AP assembly ================================
 def _branch_bytes(site_va, target_va, link):
     """Encode a Thumb-2 BL (link) or B.W to target_va at site_va."""
     delta = (target_va & ~1) - (site_va + 4)
@@ -328,7 +322,6 @@ def build_ap(ap, src=None):
         site, stock = base.shim
         patch(site, stock, call(site, "cfw_register_shim") + SHIM_NOPS,
               "LinkMonitor::registerLinkCallback -> cfw_register_shim (registers the 0xF0 receiver)")
-        # An even receiver address faults the RNLink thread on the first frame.
         if struct.pack("<I", (module_va + funcs["cfw_rx_data"]) | 1) not in blob:
             raise BuildError("module does not hold the Thumb address of cfw_rx_data")
     for site, target, func, desc in base.branches:

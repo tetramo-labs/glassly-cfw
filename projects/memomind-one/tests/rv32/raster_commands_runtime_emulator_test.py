@@ -22,7 +22,6 @@ class RasterTests(unittest.TestCase):
         live=m.owned_live();n=len(m.image_sources);m.send_scene(delta);self.assertEqual(m.owned_live(),live);self.assertEqual(len(m.image_sources),n+1)
         expected=bytearray(raw);expected[348*300+298:348*300+300]=b'\x12\x34';expected[349*300+298:350*300]=b'\x56\x78'
         self.assertEqual(m.pixels(),expected)
-        # Reused FID changes pixels; it is diagnostic, not replay suppression.
         duplicate=bytearray(delta);duplicate[-1]^=1;m.send_scene(duplicate);self.assertNotEqual(m.pixels(),expected)
         m.send_scene(bytes([0x86])+key[1:]);self.assertEqual(m.pixels(),raw)
         stereo=bytes([0x83,149,174,1,1,255,255,1,1,0,0,0x87]);m.send_scene(stereo)
@@ -48,7 +47,6 @@ class RasterTests(unittest.TestCase):
         self.assertEqual(m.pixels(),expected,'Delta must preserve displayed animated frame outside bbox')
         stable=m.pixels();n=len(m.image_sources)
         m.tick_at(220);m.tick_at(260);self.assertEqual(m.pixels(),stable);self.assertEqual(len(m.image_sources),n)
-        # Same object remains cached and can be explicitly shown again.
         reply,_=m.send_scene(S.show_packet());self.assertEqual(reply[3],0);self.assertGreater(len(m.image_sources),n)
         m.assert_clear()
     def test_admission_queue_loss_cleanup_and_aliases(self):
@@ -60,11 +58,8 @@ class RasterTests(unittest.TestCase):
         descriptor=m.allocate(20,'surface',struct.pack('<5I',pix,105000,600,350,300))
         for src,n in ((pix,len(data)),(descriptor,20),(0xfffffffe,8)):
             m.call('mm_raster_command_draw',descriptor,src,n,display=True);self.assertNotEqual(m.reg(10),0);self.assertEqual(m.pixels(),before)
-        # Session handle aliases are rejected before reply/state writes.
         owner=m.images[next(iter(m.images))]['owner'];session=owner+32;old=m.read(session,64)
         m.call('mm_scene_session_dispatch',session,session,8,display=True);self.assertNotEqual(m.reg(10),0);self.assertEqual(m.read(session,64),old)
-        # All scene-owned allocations (cache metadata/vector/undo/asset store)
-        # are denied before inspecting mode or changing reply state.
         snapshots={p:m.read(p,m.allocations[p]['size']) for p in m.owned_live()}
         count=0
         for p,block in snapshots.items():

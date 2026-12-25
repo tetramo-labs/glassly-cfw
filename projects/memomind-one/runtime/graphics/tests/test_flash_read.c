@@ -5,8 +5,6 @@
 #include <string.h>
 typedef struct {uint8_t *data;size_t length;int valid;} request;
 #ifdef MM_FULL_STORE_READ
-/* These diagnostic serializers are tested separately with actual RV32 code.
- * The exhaustive flash-range host test must never dispatch either one. */
 int mm_storage_topology_json(char *p,size_t n){(void)p;(void)n;abort();}
 int mm_storage_badmap_json(char *p,size_t n,uint8_t *b){(void)p;(void)n;(void)b;abort();}
 #endif

@@ -1,5 +1,3 @@
-/* Adapted from pinned G2 draw.c rect_copy_4bpp and zlib_glue.c mode9.
- * Explicit byte memmove avoids a freestanding libc dependency. MIT. */
 #include "rect_copy_commands.h"
 typedef struct {uint32_t sx,sy,dx,dy,w,h;} copy_rect;
 static int overlap(const void *a,size_t an,const void *b,size_t bn) {

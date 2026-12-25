@@ -1,9 +1,6 @@
 import Foundation
 import IOBluetooth
 
-/// The WuQi OTA service (SDP UUID 0x7034, RFCOMM) as recorded on the MemoMind One:
-/// `70 07 6e | flags | command | length16 BE | sequence + parameters | 33`.
-/// Only the read-only attach (0x02) and file-identification (0xe1) queries are used here.
 final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
     static let magic = Data([0x70, 0x07, 0x6E])
     let device: IOBluetoothDevice
@@ -28,7 +25,6 @@ final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     init(device: IOBluetoothDevice) { self.device = device }
 
-    /// The glasses accept the channel only on some fresh links; retry across link resets.
     func open(channelID: UInt8 = 6, attempts: Int = 5) throws {
         var last: IOReturn = kIOReturnError
         for attempt in 1 ... attempts {
@@ -59,7 +55,6 @@ final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
         onTraffic?("ota-rx", chunk)
         buffer.append(chunk)
         while buffer.count >= 7 {
-            // Rebase every pass: Data keeps absolute indices after a removal.
             let bytes = [UInt8](buffer)
             guard bytes[0] == 0x70, bytes[1] == 0x07, bytes[2] == 0x6E else {
                 let bad = buffer; buffer = Data()
@@ -80,7 +75,6 @@ final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
         if let cont = pending { pending = nil; cont.resume(throwing: Failure.closed) }
     }
 
-    /// Returns (flags, command, payload after the transport status and echoed sequence).
     func command(_ command: UInt8, _ parameters: Data = Data(), timeout: Double = 5) async throws -> (status: UInt8, payload: Data, raw: Data) {
         sequence = sequence &+ 1
         let seq = sequence
@@ -104,7 +98,6 @@ final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
         return (payload[0], payload.subdata(in: 2 ..< payload.count), reply)
     }
 
-    /// `length | kind | value` records, as the MemoMind attach reply carries them.
     static func tlvs(_ data: Data) -> [(kind: UInt8, value: Data)] {
         var out: [(UInt8, Data)] = []
         var i = 0
@@ -118,8 +111,6 @@ final class OtaLink: NSObject, IOBluetoothRFCOMMChannelDelegate {
     }
 }
 
-/// The glasses keep channel state from the previous host session; a fresh ACL link is
-/// the only reliable way to open a channel again.
 func resetLink(_ device: IOBluetoothDevice, log: (String) -> Void) {
     if device.isConnected() { _ = device.closeConnection(); Thread.sleep(forTimeInterval: 2) }
     let s = device.openConnection()

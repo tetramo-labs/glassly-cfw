@@ -7,8 +7,6 @@ from device_profile import STOCK_SHA, CUSTOM_SHA, CUSTOM_OUT as DEST
 from jltech.cipher import jl_sfc_cipher
 
 APP_BASE = 0x1e00120
-# The replacement candidate changes the eight sectors below on every unit. Per-unit
-# stock/custom hashes are pinned in devices.json and re-reviewed after each rebuild.
 SECTORS = [0x2000, 0x6000, 0x7000, 0xd000, 0x11000, 0x12000, 0x32000, 0x33000]
 
 def branch(src, dst, call=True):
@@ -34,25 +32,18 @@ def patch_app(app, payload, manifest, decode=True):
         require(len(before) == len(after) and output[off:off+len(before)] == before, 'Unexpected patch site: ' + hex(addr))
         output[off:off+len(before)] = after
         patches.append({'address': hex(addr), 'offset': hex(off), 'before': before.hex(), 'after': after.hex(), 'purpose': purpose})
-    # Preserve the task's original entry instructions. Redirect only its creation pointer.
     put(0x1e0bcac, bytes.fromhex('c0ff68eee001'), b'\xc0\xff' + struct.pack('<I', symbols['gb_task_entry']), 'Create task through state-initializing entry')
     put(0x1e0bcb6, bytes.fromhex('03fb0008'), bytes.fromhex('03fb4008'), 'Increase task stack request from 0x800 to 0x840; preserve headroom')
     for site, target, symbol in [(0x1e0f194,0x1e0ce10,'gb_task_tick'), (0x1e04b86,0x1e14114,'gb_ccc_changed')]:
         put(site, branch(site,target), branch(site,symbols[symbol]), symbol)
-    # Hook the two register moves before the BLE event call. The stock two-byte call and
-    # the epilogue at 0x1e05276 remain, so the unchanged-state branch at 0x1e05256 is intact.
+    # external(Gamebrick firmware): the branch at 0x1e05256 lands on the epilogue at 0x1e05276, so only the two register moves before the call may be replaced.
     put(0x1e05270, bytes.fromhex('51084208'), branch(0x1e05270,symbols['gb_ble_tail'],False), 'gb_ble_tail')
     require(output[0x1e05274-APP_BASE:0x1e05278-APP_BASE] == bytes.fromhex('cb175601'), 'BLE call/epilogue must stay intact')
     require(output[0x1e05256-APP_BASE:0x1e0525a-APP_BASE] == bytes.fromhex('52f20e00'), 'Unchanged-state branch must still target 0x1e05276')
-    # The payload is appended after the application image, beyond the linked text end that
-    # debug_init programs as the flash PC limit. Raise that one immediate to the new end of
-    # the application, together with the placement. The startup data-copy source that uses
-    # the same constant at 0x1e00174 is not touched.
     end = append + len(payload)
     end += -end % 32
     put(0x1e10a90, bytes.fromhex('c0ffc8dfe201'), b'\xc0\xff' + struct.pack('<I', APP_BASE + end), 'flash_text_limit')
     require(output[0x1e00172-APP_BASE:0x1e00178-APP_BASE] == bytes.fromhex('c1ffc8dfe201'), 'Startup data copy source changed')
-    # Stock BSS ends at 0x40b8; relocated code starts at 0x40c0. Reserve four padding bytes.
     require(app[0x12:0x1e] == bytes.fromhex('c1ffc01c0000c2fff8230000'), 'Startup BSS layout mismatch')
     require(app[0x72:0x78] == bytes.fromhex('c0ffc0400000'), 'RAM-code destination mismatch')
     put(0x1e00138, bytes.fromhex('c2fff8230000'), bytes.fromhex('c2fffc230000'), 'Zero reserved epoch word at 0x40b8; stop before RAM code')
@@ -66,7 +57,6 @@ def patch_app(app, payload, manifest, decode=True):
     require(changed <= allowed, 'Unlisted original application change')
     if not decode:
         return bytes(output), patches
-    # Independently decode every changed instruction using the extended SLEIGH description.
     import pypcode
     arch = pypcode.Arch('Jieli', str(ROOT/'q32s-analysis/processor/data/languages/JieLi.ldefs'))
     ctx = pypcode.Context(next(x for x in arch.languages if x.id == 'q32s:LE:32:default'))
@@ -91,7 +81,6 @@ def prepare():
     manifest = json.loads((ROOT.parent/'docs/evidence/q32s-payload.json').read_text())
     patched, patches = patch_app(app, payload, manifest)
     custom = build(original, patched)
-    # Independent retained-layout extraction/CRC validation, including moved resources.
     decoded = bytearray(custom)
     jl_sfc_cipher(decoded, BASE, LIMIT-BASE, BASE, 0x190d)
     area, application, cfg = (entry(decoded, BASE+i) for i in (0,32,64))

@@ -59,9 +59,8 @@ def verify():
         assert ins.mnemonic == 'bl'
         return int(ins.op_str[1:], 16)
     poll = target(0x42a4)
-    # All raw word windows, including unaligned ones, not only literal alignment.
     owners = [i for i in range(len(stock)-3) if 0x225dc <= struct.unpack_from('<I',stock,i)[0] < 0x22834]
-    assert owners == [0x105d5], owners  # Cross-field GATT bytes decode as 0x22800; not a pointer literal.
+    assert owners == [0x105d5], owners
     bases = [i for i in range(len(stock)-3) if stock[i:i+4] == struct.pack('<I',0x2212c)]
     assert bases == [0xc600]
     for offset in range(0,0xed2a,2):
@@ -79,7 +78,6 @@ def verify():
     for address,data in reconstruct(stock)[1].items():
         assert bytes(uc.mem_read(address,len(data))) == data
     uc.hook_del(hook)
-    # Actual initializer must leave the entire reserved block untouched.
     uc.mem_write(STATE,b'\xa5'*600)
     call(uc,0x1024598)
     assert bytes(uc.mem_read(STATE,600)) == b'\xa5'*600
@@ -90,7 +88,6 @@ def verify():
             assert cursor == expected
             cursor = int.from_bytes(uc.mem_read(cursor,4),'little')
         assert cursor == 0
-    # Zero startup state, then initialize normal synthetic test environment.
     uc = machine(payload)
     uc.mem_map(0xf8000,0x10000)
     input_calls, min_sp = [], [0x2ff00]
@@ -148,7 +145,6 @@ def verify():
         assert all(data[i] == 0xa5 for i in unchanged)
         assert int.from_bytes(uc.mem_read(0x20010,4),'little') & ~64 == 0x80000001
         return expected,packet
-    # Real full dispatcher validates handle + exact control lengths.
     start()
     for value in (b'',b'\x45',b'\x45\x23',b'\x46\x23\xa0',b'\x45\x23\x31',b'\x45\x23\xa0\x00'):
         event(8,value)
@@ -173,8 +169,6 @@ def verify():
         assert not sample(0,sleep=sleep)[1]
         assert uc.mem_read(STATE+9,1) == b'\x01'
         assert sample(0)[1]
-    # Independent Python state machine under random bounce, congestion, ACKs,
-    # sleeping radio, overflow and both incoming interrupt masks.
     rng = random.Random(0x8b17)
     start()
     candidate=stable=seq=head=flags_pending=0
@@ -207,7 +201,6 @@ def verify():
         assert stored == queue
         if wanted: assert state[80:88] == wanted[7:13]+bytes(2)
     assert overflows>0 and sent_total>256
-    # Reconnect resets even without an intervening poll in disconnected state.
     event(2)
     assert bytes(uc.mem_read(STATE,16)) == bytes(16)
     assert not sample(1)[1]

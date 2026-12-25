@@ -1,0 +1,165 @@
+# Even G1 firmware notes
+
+What the source comments recorded about the stock firmware, its addresses and the wire formats, as of
+2026-12-24. Comments are banned in this repository, so add new findings here. Code that has changed since
+is right where it and these notes differ.
+
+## cfw/src/fw_abi.h
+
+Before `fw_ticks_fn`:
+
+```text
+sys_clock_tick_get_32: kernel ticks at 32768 Hz (k_msleep at 0x7fef6
+converts ms << 15 / 1000). Wraps after 36 hours.
+```
+
+Before `FW_CFW_RAM2_BASE`:
+
+```text
+Navigation/translation scratch ends BEFORE the live word at 0x2001db40.
+The display dispatch is replaced; this region has 328 spare bytes.
+```
+
+Before `fw_dequeue_fn`:
+
+```text
+Stock ANCS client, on the temple whose state byte 0 reads 2. Its request
+thread fetches one notification into a 0x1b4-byte record: [time:u32]
+[incall:u32][uid:u32, set only for a removal][u32], NUL-terminated
+strings (app id 0x10, display name 0x30, title 0x50, subtitle 0x70: 32
+bytes each; message 0x90: 256; ANCS date 0x190: 32) and the event id as
+the u32 at 0x1b0. dequeue_ancs
+copies the next queued record out and returns 0. The uid-queue entry the
+thread last took, [uid:u32][event][flags][category][count], sits at
+0x20006c8c.
+```
+
+Before `fw_ancs_conn_fn`:
+
+```text
+The stock client subscribes to ANCS only after discover_gattp on a link
+at security level 2 (ancs_security_changed, 0x185f4), and the stock asks
+for that level itself only from low_speed_peripheral_dispatch_thread
+(0x2cd70) behind state flags the Even app sets. The CFW does both when
+the host arms the lease. FUN_00019cec returns the phone connection the
+ANCS client works on (DAT_20007ef4), NULL while none. discover_gattp's
+second argument supplies the uuid type in its high byte: pass 0.
+bt_conn_get_security is the two-instruction reader of conn->sec_level
+(byte 9: ldrb r0,[r0,#9]; bx lr) that ancs_security_changed calls; the
+neighbouring 0x84cde (adds r0,#0x90) is bt_conn_get_dst and returns a
+pointer, which G1CFW/52 mistook for a level and so never asked for 2.
+```
+
+```text
+ancs_security_changed's count of failed security changes in a row: it
+re-requests level 2 after each failure, reboots once the count reaches 10
+and clears it on any successful change (its only reference, literal at
+0x1871c; increment and compare at 0x186ae). Not cleared on disconnect.
+```
+
+## cfw/src/g1cfw.c
+
+```text
+G1CFW/60: injected handler for the private 0xF0 command on Even G1 1.6.3.
+
+Compiled by tools/build_blob.py into a position-independent blob that is
+appended to the stock application image. The stock BLE receive entry calls
+spec_ble_command_hook(data, len) and dispatches the packet further only when
+the hook returns non-zero; the profile redirects that call here. Packets that
+are not ours are passed through unchanged. Stock entry points are called via
+absolute addresses verified against the exact 1.6.3 binary (see fw_abi.h).
+```
+
+Before `STOCK_DASHBOARD`:
+
+```text
+Stock commands that feed screens the CFW replaced and write the RAM those
+screens read, 0x20010dbc..0x20017d2f, which holds the CFW's third region
+(0x0A navigation clears 0x20012a4f + 0x40d0; 0x06 subcommand 7 copies to
+0x200143cb): dashboard 0x06 subcommands 3-7 (1 and 2, time and weather,
+stay stock), 0x09, navigation 0x0A, quick notes 0x1E subcommands 3 and 8.
+```
+
+```text
+--- view: where the canvas lands on the panel -------------------------------
+The stock UI realises the phone's height gear as the panel row origin
+((8 - gear) * 35 rows; both temples read 210 = gear 2) and the depth gear
+as an opposite horizontal shift of the two lenses' content (pos_x table in
+cal_panel_canvas_coord: gears 1..9 -> 22, 8, 0, -4, -8, -10, -12, -14, -16,
+negated on the master temple). The panel's column space is exactly 640
+wide (a column origin clips one edge and wraps the other), so `dy` moves
+the row origin while `dx` shifts the content: every push temporarily
+shifts the affected frame rows by dx, blanks the strip the canvas no
+longer covers, pushes, and restores the rows. Drawing stays in canvas
+coordinates. State lives in the second RAM region after the input state;
+the per-row edge bytes saved during a shifted push live in the third.
+```
+
+Before `CFW_TEXT_CLEAR`:
+
+```text
+[font][flags][x0:u16][y0:u16][x1:u16][y1:u16][max_lines][utf8...]: draw
+text with the stock font engine. flags bit 0 clears the box first, bit 1
+pushes it afterwards; a box that is cleared or pushed must lie in canvas
+rows 0..199. x0/x1 must be even (the drawer truncates odd x).
+
+The engine writes glyph rows through a row-pointer table. The CFW gives
+it its own (after the path workspace in the third RAM region) with the
+box translated to engine row 0: rows inside the band being composed point
+into the buffer, every other row at a scratch row. So text clips cleanly
+at band and canvas edges, and with the stock start-row clamp patched out
+(__copy_to_frame_buffer, cfw/targets) a box may be as tall as the canvas.
+```
+
+Before `CFW_SHAPE_RECORD`:
+
+```text
+--- vector shapes (ported from g2flash patches/shapes.c) --------------------
+Record: [type][flags][color][width][p0..p7 as int16 LE] = 20 bytes, types
+1-13 (docs/G1_CFW_PROTOCOL.md); `flags` is the object visibility bit and
+is ignored here. Integer math throughout: a clipped pixel and a clipped
+horizontal span are the two primitives; circles, rings and rounded corners
+are scan-converted per row from an integer square root; polygons, wide
+lines, curves and sectors go through one even-odd scanline filler in 1/16
+pixel units (Q4) sampled at pixel centres, so shared edges never gap or
+double-cover. Coordinates are clamped to +-1024 before any Q4 product so
+everything stays within 32 bits.
+```
+
+Before `cfw_panel_init_clear`:
+
+```text
+Replaces stock 0x80d76, called inside panel_init before its LED enable.
+Leave output disabled; stock finishes its initialization and enables it
+only after the entire physical cache and pixel latch contain black.
+```
+
+Before `cfw_blank`:
+
+```text
+Runs at the entry of the stock change_work_mode (fw_abi.h) with the
+requested mode, on whichever thread asked for the change, and on every
+200 ms checker pass (`tick`). The work mode follows the wear sensor
+whether or not a central is connected, while the event poster above is
+only fed while one is, so this is what keeps the panel in step with
+wearing: on for 2 (normal run) and 3 (normal standby, worn without a
+stock page), off after CFW_OFF_TICKS passes of 4 (taken off) or a low
+word, off at once for 5 and 6 (in the case) and 8 (deep sleep). 0, 1, 7
+and 9 are left to the stock body. Only the passes count towards the
+wait; anything but taken off starts it over.
+```
+
+```text
+--- ANCS relay: the iOS notifications the stock client fetches ------------
+The stock ANCS client runs on the temple whose state byte 0 reads 2. Its
+request thread fetches each notification into a record (fw_abi.h) and
+calls recv_ble_data, which applied the Even app's whitelist and posted
+the stock popup; both of its GATT handlers also discarded every event
+while one of the AI-family screens, the CFW's 0x10 among them, was up.
+The CFW replaces that consumer (target hooks "ancs") and compares the
+gate against 0xff instead of 0x10 (raw "ancs"): while the host holds the
+lease a record goes to the phone as ANCS_RECORD notifications in the G2
+relay's record format (SOURCE, APP, then the attributes the stock
+requests; the phone fills in 4, 6 and 7 empty); without one it is dropped, so the
+stock popup never draws over the scene. Actions (op 4) are refused.
+```

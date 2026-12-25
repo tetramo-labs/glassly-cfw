@@ -1,10 +1,7 @@
-/* Retained scene/cache port; no firmware imports or singleton context. MIT. */
 #include "scene_internal.h"
 static void bzero(uint8_t *p,uint32_t n) { volatile uint8_t *v=p;while(n--)*v++=0; }
 static void *mm_scene_memcpy(void *d,const void *s,size_t n) {
-    /* The 45 KiB rollback snapshot runs through here on every transaction:
-     * copy words while both sides are aligned, bytes for the rest. */
-    volatile uint8_t *a=d;const uint8_t *b=s;      /* volatile: no memcpy idiom in a freestanding build */
+    volatile uint8_t *a=d;const uint8_t *b=s;
     if(!(((uintptr_t)a|(uintptr_t)b)&3u)){
         volatile uint32_t *wa=(volatile uint32_t *)a;const uint32_t *wb=(const uint32_t *)(const void *)b;
         for(;n>=4;n-=4)*wa++=*wb++;
@@ -52,8 +49,6 @@ static void cfw_scene_notify_settled(mm_scene_context *ctx,uint16_t tag) {
 }
 static cfw_cache *cfw_cache_peek(customCfwContext *ctx);
 static void cfw_scene_render(customCfwContext *ctx,cfw_cache *sc,uint8_t *fb,cfw_rectlist *rl);
-/* A due deferred render draws into fb and reports its box on rl (a null rl
- * discards it, as the generated cfw_scene_render_if_due does). */
 static void render_due_into(mm_scene_context *ctx,uint8_t *fb,cfw_rectlist *rl) {
     cfw_cache *sc=cfw_cache_peek(ctx);
     if(sc==0 || !sc->render_due || fb==0 || fb!=sc->fb)return;
@@ -63,10 +58,6 @@ static void render_due_into(mm_scene_context *ctx,uint8_t *fb,cfw_rectlist *rl) 
     cfw_scene_render(ctx,sc,fb,rl);
 }
 #if defined(MM_SCENE_STEREO_EYES) && !defined(MM_SCENE_FIXED_EYE)
-/* A scene holding eye-tagged objects is presented once per eye: the box of
- * every tagged object plus what this render changed is redrawn with the other
- * eye's objects skipped and presented with ctx->eye naming the panel. The
- * shared raster ends holding the right eye; outside the box both eyes agree. */
 static int stereo_present(mm_scene_context *ctx,uint8_t *fb,const mm_raster *target,cfw_rectlist *rl) {
     cfw_cache *sc=cfw_cache_peek(ctx);
     if(!sc || !ctx->platform.present)return 0;
@@ -245,8 +236,6 @@ size_t mm_scene_trim_reset_undo(mm_scene_context *ctx) {
         sc->tag || sc->last_show_request || sc->active_count || sc->revision ||
         sc->use_clock || sc->journal_lost_rev || sc->journal_head || sc->journal_count)
         return 0;
-    /* RESET zeros the entire transaction, bitmap, descriptors and journal.
-     * Check in place: no large stack snapshot and no allocator calls. */
     const uint8_t *tail=(const uint8_t *)&sc->txn;
     size_t tail_bytes=sizeof(*sc)-offsetof(cfw_cache,txn);
     for (size_t i=0;i<tail_bytes;i++) if (tail[i]) return 0;
@@ -314,7 +303,6 @@ void mm_scene_render_if_due_rects(mm_scene_context *ctx,uint8_t *fb,mm_scene_dir
     if(!ctx || ctx->magic!=MM_SCENE_MAGIC)return;
     uint32_t before=dirty?dirty->n:0;
     render_due_into(ctx,fb,dirty);
-    /* rl_add drops boxes past capacity: a full list means "everything" to callers. */
     if(dirty && dirty->n>=CFW_RECT_MAX && before<CFW_RECT_MAX)dirty->n=CFW_RECT_MAX;
 }
 void mm_scene_takeover(mm_scene_context *ctx) {if(ctx && ctx->magic==MM_SCENE_MAGIC)cfw_scene_takeover(ctx);}

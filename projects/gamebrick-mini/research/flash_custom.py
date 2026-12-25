@@ -20,7 +20,6 @@ def main():
     require(digest(stock) == STOCK_SHA and digest(target) == TARGET_SHA,
             'Build differs from reviewed custom image; no USB access')
     require(manifest['changed_sectors'] == SECTORS, 'Unexpected sector set')
-    # Restore must remain available even when the custom application cannot boot.
     if args.mode in ('check', 'install'):
         require_boot_safe(candidate_application())
     if args.mode == 'check':

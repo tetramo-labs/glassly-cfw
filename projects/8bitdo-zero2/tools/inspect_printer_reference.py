@@ -150,7 +150,6 @@ def inspect():
     printer_radio = decode_blob(scripts['D110_6.10.bin'])
     _, _, stock = load_stock()
     stock_radio = parse_script(stock[1], 0xda6e)[0][0]['payload']
-    # Common instruction bytes support comparison, not a complete ROM identity.
     common = scripts['D110_6.10.bin'][0x1b5 * 4:0x1b8 * 4]
     require(common == stock_radio[0x280 * 4:0x283 * 4], 'Handle lookup sequence differs')
     require(printer_radio[0x1bf]['target'] == 0x4f01, 'Notification continuation differs')

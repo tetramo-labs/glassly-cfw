@@ -1,15 +1,4 @@
 #!/usr/bin/env bun
-// Object-cache probe: opens a session with the stock carrier page and the
-// framebuffer lease held (as the phone app and the demos do), resets both
-// caches to one epoch, then sends the hex messages given on the command line
-// and prints each lens's cache reply and ACK. Cache messages may leave their
-// epoch/request bytes as 0; the link fills them in.
-//
-//     bun cache-probe.ts 28 000000000000                 # STATE query (epoch/revision/page filled/zero)
-//     bun cache-probe.ts --no-reset 2500000100            # an empty PUT
-//     bun cache-probe.ts --targets right 2500000100
-//
-// Needs the glassly-cfw firmware, revision 38 or later.
 import { G2Session, buildCreateStartUpPageContainer, querySettings } from "g2-kit/ble";
 import { startHeartbeat } from "g2-kit/ui";
 import { CacheLink, CfwTransport } from "./cfw-transport";

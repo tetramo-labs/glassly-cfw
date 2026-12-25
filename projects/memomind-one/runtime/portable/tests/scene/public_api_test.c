@@ -1,4 +1,3 @@
-/* Public API integration: independent owners, Memo strides and allocation budgets. MIT. */
 #include "scene.h"
 #include <assert.h>
 #include <stdio.h>
@@ -79,7 +78,6 @@ int main(void){
     assert(!b.allocations && !b.live);guards(&a);guards(&b);
     printf("public scene API: independent600x350/601x175 stride320 owners,64/128KiB store limits, zero leaks; peak core bytes %zu/%zu\n",a.peak,b.peak);
     free(a.memory);free(b.memory);
-    /* The allocator can reject every request without changing the framebuffer. */
     init(&a,600,350,180000,MM_SCENE_MIN_STORE);a.fail_alloc=1;uint8_t req[5]={0,0,1,0,0};
     assert(send(&a,41,req,sizeof req)==0 && a.ctx.cache_reply[3]==3 && !a.allocations);
     for(size_t i=0;i<a.raster.bytes;i++)assert(a.raster.pixels[i]==0xa5);

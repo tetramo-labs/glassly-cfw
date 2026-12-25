@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-/** Run `bun vector-suite.ts --help`. Offline by default; --device uses BLE. */
 import {vectorCases, type VectorStep} from "./vector-cases";
 import {badAppleVectors} from "./bad-apple-vector";
 import {loadSvgVideo} from "./svg-video";
@@ -66,7 +65,6 @@ const lease=async(op:5|6)=>{
   const pb=framebufferLease(op,m);
   if(!await session.sendPb(9,pb,m,{ackTimeoutMs:8000}))throw new Error("Framebuffer lease did not ACK");
 };
-// GLASSLYCFW/31: custom payloads ride the SID-0xf0 message transport (no image container).
 const transport=new CfwTransport(session);
 const link=new CacheLink(transport);
 const send=(payload:Uint8Array)=>link.send(payload);
@@ -80,7 +78,7 @@ try {
   const create=buildCreateStartUpPageContainer({name:`s${suffix}`,items:["."],containerId:1,captureEvents:false,magic:nextMagic()});
   if(!await session.sendPb(0xe0,create.pb,create.magic,{ackTimeoutMs:8000}))throw new Error("CREATE did not ACK");
   await sleep(300);await lease(5);acquired=true;
-  await link.reset();   /* one session epoch for both lenses; the fixtures' own reset step is skipped */
+  await link.reset();
   if(idleSeconds>0){console.log(`idling ${idleSeconds}s with heartbeat and lease renewals before playback`);await sleep(idleSeconds*1000);}
   let leaseError:unknown;
   renew=setInterval(()=>void lease(5).catch(e=>{leaseError=e;}),30000);
@@ -95,7 +93,7 @@ try {
     const step:VectorStep=steps[i],before=performance.now();
     await send(step.payload);sent++;worst=Math.max(worst,performance.now()-before);
     if(!video)console.log(`${step.name}: ${step.payload.length} B; inspect expected display${step.probes?` (${step.probes.length} host pixel probes)`:""}`);
-    const wait=video?i*frameMs-(performance.now()-start):step.waitMs;   /* step i went out at (i-1)*frameMs; the next is due at i*frameMs */
+    const wait=video?i*frameMs-(performance.now()-start):step.waitMs;
     if(step.name!=="release" && wait>0)await sleep(wait);
   }
   console.log(`${sent} payloads ACKed, ${skipped} video frames skipped; worst ACK ${worst.toFixed(0)} ms`);
@@ -104,6 +102,4 @@ try {
   if(acquired){await lease(6).catch(()=>{});}
   heartbeat?.stop();transport.close();await session.close();
 }
-// Noble's macOS adapter keeps native handles alive after the lenses disconnect.
-// All display cleanup above is awaited before exiting, as in the other demos.
 process.exit(0);

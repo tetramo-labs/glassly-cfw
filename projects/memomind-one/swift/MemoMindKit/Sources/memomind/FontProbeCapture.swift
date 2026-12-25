@@ -1,10 +1,6 @@
 import Foundation
 import MemoMindCore
 
-/// Sweep the glasses' font repertoire through mode-15 text drawn off the
-/// panel, under a wake and frame lease, and save the measured runs. Only the
-/// retained-scene firmware with text commands (GLASSLYCFW/10+) answers; the
-/// result pins MemoMindOneRenderer's inline allowlist in glassly.
 func captureFontProbe(session: GMSession, capture: Capture, blocks: [FontProbe.Block] = FontProbe.blocks, from: UInt32 = 0, to: UInt32 = 0x10FFFF, sampled: Bool = false, missBudget: Int = 0) throws -> [String: Any] {
     var event: UInt8 = 0x30
     var pendingNonce: UInt16?
@@ -73,7 +69,6 @@ func captureFontProbe(session: GMSession, capture: Capture, blocks: [FontProbe.B
     guard try graphics(Data([11])) == "cleared" else { throw CLIError("Display command refused") }
     guard try control(.acquireWake).wakeLease else { throw CLIError("Wake lease refused") }
     guard try control(.acquireFrame).frameLease else { throw CLIError("Frame lease refused") }
-    // A dark panel for the whole sweep: the probe strings are placed off it.
     guard try graphics(RasterCommands.fullFrame(pixels: Data(repeating: 0, count: 105_000))) == "ok" else {
         throw CLIError("Display command refused")
     }

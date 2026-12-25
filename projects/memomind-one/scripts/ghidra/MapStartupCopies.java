@@ -1,8 +1,6 @@
 import ghidra.app.script.GhidraScript;
 import java.math.BigInteger;
 
-// Mapping is derived from instructions at 041fb1ec and gp setup at 041eb03e.
-// These are analysis memory blocks; no input or device bytes are changed.
 public class MapStartupCopies extends GhidraScript {
     @Override public void run() throws Exception {
         var memory=currentProgram.getMemory();

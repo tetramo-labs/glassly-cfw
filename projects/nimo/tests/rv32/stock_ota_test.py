@@ -27,10 +27,10 @@ RETURN = 0x041B4000
 
 
 def ram_call(cpu, address, size, user):
-    if address == 0x02000000:  # memcpy
+    if address == 0x02000000:
         dest, src, count = [cpu.reg_read(reg) for reg in (r.UC_RISCV_REG_A0, r.UC_RISCV_REG_A1, r.UC_RISCV_REG_A2)]
         cpu.mem_write(dest, bytes(cpu.mem_read(src, count)))
-    elif address not in (0x02004184, 0x020041D4, 0x0200EFA4, 0x0200EFB0, 0x041FCC26):  # logs and critical sections
+    elif address not in (0x02004184, 0x020041D4, 0x0200EFA4, 0x0200EFB0, 0x041FCC26):
         raise RuntimeError(f"Unexpected RAM call at {address:#x}")
     cpu.reg_write(r.UC_RISCV_REG_PC, cpu.reg_read(r.UC_RISCV_REG_RA))
 
@@ -43,7 +43,6 @@ def machine(app, payload, release=False):
     cpu.mem_write(0x02000000, app[0x64:0x64 + (0xFA90 if release else 0xFA3C)])
     cpu.mem_map(STAGING, CAPACITY, u.UC_PROT_READ)
     cpu.mem_write(STAGING, payload)
-    # Cached staging bounds and a single active OTA session in the stock list.
     session, handle = 0x02030000, 123
     cache = 0x020142A8 if release else 0x020133EC
     cpu.mem_write(cache, struct.pack("<4I", STAGING, session, 0, CAPACITY))
@@ -54,7 +53,7 @@ def machine(app, payload, release=False):
     cpu.hook_add(u.UC_HOOK_CODE, ram_call, begin=0x02000000, end=0x020FFFFF)
     if release:
         cpu.reg_write(r.UC_RISCV_REG_GP, GP)
-        cpu.mem_write(0x02013D58, bytes([1]))  # initialized partition service
+        cpu.mem_write(0x02013D58, bytes([1]))
         cpu.mem_write(GP + 1016, struct.pack("<I", handle))
         cpu.hook_add(u.UC_HOOK_CODE, ram_call, begin=0x041FCC26, end=0x041FCC26)
     return cpu

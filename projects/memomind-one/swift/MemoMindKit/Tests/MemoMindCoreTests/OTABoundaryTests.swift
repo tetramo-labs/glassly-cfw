@@ -4,7 +4,6 @@ import XCTest
 final class OTABoundaryTests: XCTestCase {
     private let identity = DeviceIdentity(model: "H001Y", hardwareVersion: "2.1.2", frontVersion: "1.3", firmwareVersion: "1.0.3.127", mac: "AA")
     private let image = Data((0 ..< 1320).map { UInt8($0 % 251) })
-    /// Independent literal reply envelope: status byte precedes echoed sequence.
     private func reply(_ command: UInt8, _ sequence: UInt8, _ payload: [UInt8]) -> Data {
         let n = payload.count + 2
         return Data([0x70, 7, 0x6E, 0, command, UInt8(n >> 8), UInt8(n & 255), 0, sequence] + payload + [0x33])
@@ -20,7 +19,6 @@ final class OTABoundaryTests: XCTestCase {
     }
 
     func testModifiedFreshDynamicBlocksAndFinalPartialChunk() throws {
-        // Two 651-byte ranges split into630+21; second base is6 despite first lastseq6.
         let entry: [UInt8] = [0, 0, 0, 0, 18, 2, 139, 1]
         let io = QueueTransport(initial(entry) + [reply(0xE5, 6, [0, 0, 0, 2, 157, 2, 139, 0, 0]),
                                                   reply(0xE5, 7, [0, 0, 0, 0, 0, 0, 0, 0, 0]), reply(0xE6, 7, [0]), reply(3, 8, [0])])

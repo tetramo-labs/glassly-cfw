@@ -1,6 +1,4 @@
 #!/bin/bash
-# Host check of vector.c (paths, rotation) against the g2flash vector-cases
-# pixel probes, on the RayNeo canvas. Needs clang and bun.
 set -e
 cd "$(dirname "$0")/../.."
 OUT=${1:-/tmp/rayneo-vector-tests}
@@ -17,7 +15,6 @@ run fill-evenodd-hole           path 1 256 0 0 0 0 0 "$(hex "$RING")"  90,90,15 
 run fill-nonzero-same-winding   path 0 256 0 0 0 0 0 "$(hex "$RING")"  160,160,15
 run fill-nonzero-opposite       path 0 256 0 0 0 0 0 "$(hex "$OPP")"   160,160,0
 run fill-quadratic-cubic        path 0 256 0 0 0 0 0 "$(hex "$CURVE")" 200,170,15 200,30,0
-# path tween target: translated to (300,180) at 2x and rotated 90 deg around (300,180)
 run path-move-scale-rotate      path 0 512 300 180 $((90*256)) 300 180 "$(hex "M0 0H60V30H0Z")" 270,200,15 330,190,0
 run rotation-initial            shape 3 1 100 100 80 40 0 0 0 0 0 140 120      105,120,15 140,85,0
 run rotation-quarter-turn       shape 3 1 100 100 80 40 0 0 0 0 $((90*256)) 140 120   105,120,0 140,85,15

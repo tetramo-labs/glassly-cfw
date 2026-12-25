@@ -1,12 +1,8 @@
-/* Own every scene allocation and adapt its one-shot timer to the serialized
- * UI task. No stock addresses, writable globals or locks. Ported from the
- * MemoMind runtime. MIT. */
 #include "scene_session.h"
 #include "raster_commands.h"
 #include "rect_copy_commands.h"
 
-/* The stock heap guarantees 4-byte alignment on RV32. Do not impose uint64_t
- * alignment: all retained core heap types use at most pointer alignment. */
+// external(NIMO firmware): the heap guarantees only 4-byte alignment.
 typedef struct { size_t bytes; unsigned kind; } allocation_header;
 _Static_assert(_Alignof(allocation_header)<=_Alignof(void *),"Native header alignment");
 
@@ -30,7 +26,7 @@ denied:
 static void deallocate(void *user,unsigned kind,void *memory) {
     mm_scene_session *s=user;
     allocation_header *header=(allocation_header *)memory-1;
-    (void)kind; /* Core returns only pointers obtained from its own callbacks. */
+    (void)kind;
     s->live_bytes-=header->bytes;
     s->hooks.deallocate(s->hooks.user,header);
 }
@@ -45,8 +41,6 @@ static int shadow(void *user,mm_raster *raster) {
 }
 static uintptr_t timer_new(void *user,void (*callback)(void *),void *arg) {
     mm_scene_session *s=user;
-    /* No allocation or scheduler registration: the owner already pumps this
-     * exact callback on the UI task, serially with dispatch. */
     return callback==mm_scene_tick && arg==&s->core ? 1u:0u;
 }
 static void timer_start(void *user,uintptr_t timer,uint32_t ms) {
@@ -60,8 +54,6 @@ static void timer_stop(void *user,uintptr_t timer) {
 static void present(void *user,mm_scene_context *ctx,const mm_raster *raster,
                     mm_scene_dirty *dirty) {
     mm_scene_session *s=user;
-    /* The original timer deferred rendering to a second display task. Here
-     * we already own that task: finish the pending frame before presenting. */
     mm_scene_render_if_due_rects(ctx,raster->pixels,dirty);
     s->hooks.present(s->hooks.user,raster,dirty);
     dirty->direct_submitted=1;
@@ -95,9 +87,6 @@ int mm_scene_session_init(mm_scene_session *s,const mm_scene_session_hooks *hook
     s->initialized=1;s->core.cache_reply_cap=250;
     return 0;
 }
-/* Mode 15 [15][x s16][y s16][options][len][text]: the hook checks the whole
- * string before it draws, so a refused one leaves the pixels and the animation
- * alone; a drawn one owns the canvas like a raster command. */
 static int text_command(mm_scene_session *s,const uint8_t *data,size_t size,mm_scene_dirty *dirty) {
     if(size<7 || size!=7u+data[6] || !s->hooks.builtin_text)return -1;
     if(s->hooks.builtin_text(s->hooks.user,&s->raster,data+1,size-1,dirty))return -1;
@@ -105,8 +94,6 @@ static int text_command(mm_scene_session *s,const uint8_t *data,size_t size,mm_s
     s->core.shadow_stale=0;
     return 0;
 }
-/* Called only after full-batch prepare. Raster commands do not clear the final
- * cache reply scratch; each cache dispatch clears/replaces it internally. */
 static int bundle_segment(mm_scene_session *s,const uint8_t *data,size_t size) {
     uint8_t mode=data[0]&127u;
     if(mode==3 || mode==6 || mode==9){
@@ -127,8 +114,6 @@ static int bundle_segment(mm_scene_session *s,const uint8_t *data,size_t size) {
         if(!rc)mm_scene_takeover(&s->core);
         return rc;
     }
-    /* Nested bundles and control commands are unsupported. Earlier segments
-     * are intentionally kept. */
     return -1;
 }
 static int bundle(mm_scene_session *s,const uint8_t *data,size_t size) {
@@ -144,7 +129,6 @@ static int bundle(mm_scene_session *s,const uint8_t *data,size_t size) {
         if(bundle_segment(s,data+pos,n))return -1;
         pos+=n;
     }
-    /* Even count 0 presents once. Trailing bytes are ignored as upstream. */
     mm_scene_render_if_due_rects(&s->core,s->raster.pixels,&s->bundle_dirty);
     s->hooks.present(s->hooks.user,&s->raster,
                      s->bundle_full || s->bundle_dirty.n>=MM_SCENE_RECT_MAX ? 0:&s->bundle_dirty);
@@ -180,9 +164,6 @@ int mm_scene_session_dispatch(mm_scene_session *s,const uint8_t *data,size_t siz
         return 0;
     }
     if (mode==3 || mode==6) {
-        /* Validate first: malformed raster input neither freezes the scene nor
-         * alters pixels. Serial stable input means the following draw cannot
-         * fail validation. Takeover stops animation before raster ownership. */
         if (mm_raster_command_validate(&s->raster,data,size)) return -1;
         mark(s,MM_SCENE_MARK_RENDER);
         mm_scene_takeover(&s->core);

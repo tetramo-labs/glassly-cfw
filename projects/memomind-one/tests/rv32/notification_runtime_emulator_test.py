@@ -77,7 +77,7 @@ class Tests(unittest.TestCase):
         m.now+=90001;m.source();assert m.command(0)['active']==0
         m.command(1);m.source();m.call('glassly_notification_cleanup')
         assert m.command(0)['active']==0
-        assert len(m.owned_live())==1  # Boot-owned relay only.
+        assert len(m.owned_live())==1
     def test_bounds_and_allocation_failure(self):
         m=NotificationMachine();m.command(1);m.source()
         m.attributes(struct.pack('<IBH',42,1,7)+b'abc')

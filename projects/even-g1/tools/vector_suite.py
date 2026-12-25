@@ -45,14 +45,8 @@ from tools.shapes_suite import open_temples  # noqa: E402
 
 REQUIRED_REVISION = 39
 SCALE = 200 / 480
-# CSS cubic-bezier control points scaled to 0..255 (object-cache.ts EASE); from G1CFW/40 the
-# glasses take them verbatim (easing byte 0x80 + the four bytes), so the fixtures' curves pass through.
 EASE_LINEAR, EASE_IN_OUT, EASE_OUT, EASE_IN, EASE_EASE = (0, 0, 255, 255), (107, 0, 148, 255), (0, 0, 148, 255), (107, 0, 255, 255), (64, 26, 64, 255)
 
-
-# ============================================================================
-# Fixtures: vector-protocol.ts helpers and vector-cases.ts, in G2 coordinates
-# ============================================================================
 
 def shape(slot, type_, params, color=15, width=1):
     return {'slot': slot, 'kind': KIND_SHAPE, 'type': type_, 'params': (list(params) + [0] * 8)[:8], 'color': color, 'width': width}
@@ -142,26 +136,21 @@ def vector_cases():
     add('all-geometric-shapes-initial', [shape(19 + g['type'], g['type'], g['v'], 15, 3) for g in shapes], [], 700)
     add('all-geometric-shapes-rotate-halfway', [], [rotate(19 + g['type'], 360, g['px'], g['py'], 2500) for g in shapes], 900)
     steps.append({'name': 'all-geometric-shapes-rotate-finish', 'defs': [], 'ops': [], 'keep': True, 'refs': [], 'waitMs': 1800, 'probes': [], 'snapshot': True})
-    # the path from before is still resident: reopening it is one SHOW without a definition
     add('path-reopen-from-cache', [], [], 700, [[90, 90, 15], [160, 160, 0]], [path(0, svg_path(RING), 'evenodd')])
     steps.append({'name': 'release', 'hide': True, 'waitMs': 0, 'probes': [], 'snapshot': False})
     return steps
 
 
-# ============================================================================
-# Encoder: the fixtures' slots as G1 objects, scaled to the canvas
-# ============================================================================
-
 class SlotState:
     def __init__(self):
-        self.definition = None     # the def resident on the glasses
+        self.definition = None
         self.version = 0
-        self.asset = None          # (commands, rule) resident in the slot's path asset
-        self.params = None         # logical p0..p7 the glasses hold or glide to
+        self.asset = None
+        self.params = None
         self.color = 15
         self.width = 0
-        self.rotation = (0, 0, 0)  # angle Q4, pivot x, pivot y (logical)
-        self.sent_mask = 0         # union of the tween masks sent since the PUT: what `finish` snaps
+        self.rotation = (0, 0, 0)
+        self.sent_mask = 0
 
 
 class VectorScene:
@@ -196,7 +185,6 @@ class VectorScene:
         if not keep:
             shown = sorted({d['slot'] for d in [*refs, *defs]})
             records.append(record(OBJ_SHOW, obj_show_payload([s + 1 for s in shown], clear=True, push=True)))
-        # Snaps (frames 0) go in a record before the glides: a pivot must land before its angle starts moving.
         snaps, glides = {}, {}
         for op in ops:
             self._apply(op, snaps, glides, notes)
@@ -261,11 +249,10 @@ class VectorScene:
         if kind == 'rotate':
             want = (op['angle'], op['px'], op['py'])
             if want[0] == 0:
-                want = (0,) + state.rotation[1:]   # the pivot is moot at angle 0: keep the glasses' value
+                want = (0,) + state.rotation[1:]
             snap_mask, glide_mask = rotation_masks(state.rotation, want, op['frames'])
             state.rotation = want
             if snap_mask:
-                # a pivot snapped ahead of its glide is this port's own entry; a 0-frame rotate keeps the fixture's curve
                 merge(snap_mask, 0, None if glide_mask else op['curve'])
             if glide_mask:
                 merge(glide_mask, op['frames'], op['curve'])
@@ -293,7 +280,7 @@ class VectorScene:
             notes.append(f'slot {slot}: freeze cannot stop a running tween where it is; nothing sent, the tween completes')
         elif kind == 'finish':
             if state.sent_mask:
-                merge(state.sent_mask, 0, None)   # snap to the targets this port last sent
+                merge(state.sent_mask, 0, None)
             else:
                 notes.append(f'slot {slot}: finish with no tween sent; nothing to snap')
         else:
@@ -343,7 +330,7 @@ async def run_device(opts, encoded):
         sent, worst = 0, 0
         for step in encoded:
             if step['name'] == 'reset':
-                continue   # the connection started clean
+                continue
             ack = ''
             if step['message']:
                 started = time.perf_counter()

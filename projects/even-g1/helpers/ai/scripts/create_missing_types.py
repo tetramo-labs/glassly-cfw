@@ -105,7 +105,6 @@ def find_type_definition(type_name):
     Returns (category, definition_info) where category is one of:
     'typedef_simple', 'typedef_funcptr', 'enum', 'struct', 'union', 'opaque', 'not_found'
     """
-    # Search for typedef
     try:
         r = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -115,7 +114,6 @@ def find_type_definition(type_name):
     except:
         typedef_lines = []
 
-    # Search for enum
     try:
         r = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -125,7 +123,6 @@ def find_type_definition(type_name):
     except:
         enum_lines = []
 
-    # Search for struct
     try:
         r = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -135,7 +132,6 @@ def find_type_definition(type_name):
     except:
         struct_lines = []
 
-    # Search for } type_name; pattern (typedef struct {...} type_name;)
     try:
         r = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -145,7 +141,6 @@ def find_type_definition(type_name):
     except:
         closing_lines = []
 
-    # Search for #define (macro-defined type)
     try:
         r = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -155,21 +150,16 @@ def find_type_definition(type_name):
     except:
         define_lines = []
 
-    # Analyze results
-
-    # 1. Check for simple typedef: typedef base_type type_name;
     for line in typedef_lines:
         m = re.match(r'^(.+?):(\d+):(.+)$', line)
         if not m: continue
         filepath, linenum, content = m.group(1), int(m.group(2)), m.group(3).strip()
 
-        # Simple typedef: typedef uint32_t type_name;
         simple_m = re.match(rf'typedef\s+(\w[\w\s\*]*?)\s+{re.escape(type_name)}\s*;', content)
         if simple_m:
             base = simple_m.group(1).strip()
             return ('typedef_simple', {'base_type': base, 'file': filepath, 'line': linenum})
 
-        # Function pointer typedef: typedef ret (*type_name)(params);
         fptr_m = re.match(rf'typedef\s+(.+?)\s*\(\s*\*\s*{re.escape(type_name)}\s*\)\s*\((.*?)\)\s*;', content)
         if fptr_m:
             return ('typedef_funcptr', {
@@ -178,9 +168,7 @@ def find_type_definition(type_name):
                 'file': filepath, 'line': linenum
             })
 
-        # Multi-line function pointer - check if this line has the beginning
         if f'*{type_name}' in content or f'* {type_name}' in content:
-            # Read more lines to complete
             file_lines = read_file(filepath)
             full = content
             for i in range(1, 10):
@@ -197,19 +185,15 @@ def find_type_definition(type_name):
                     'file': filepath, 'line': linenum
                 })
 
-    # 2. Check for typedef enum/struct/union {...} type_name;
     for line in closing_lines:
         m = re.match(r'^(.+?):(\d+):(.+)$', line)
         if not m: continue
         filepath, linenum, content = m.group(1), int(m.group(2)), m.group(3).strip()
 
-        # Find the opening of this block by searching backwards
         file_lines = read_file(filepath)
-        # Search backwards for typedef enum/struct/union
         for back in range(linenum - 1, max(0, linenum - 200), -1):
             back_line = file_lines[back].strip() if back < len(file_lines) else ''
             if re.match(r'typedef\s+enum\b', back_line):
-                # Extract enum values
                 enum_body = extract_enum_values(file_lines, back, linenum - 1)
                 if enum_body is not None:
                     return ('enum', {'values': enum_body, 'file': filepath, 'line': back + 1})
@@ -221,14 +205,12 @@ def find_type_definition(type_name):
                 return ('union_opaque', {'file': filepath, 'line': back + 1, 'end_line': linenum})
                 break
 
-    # 3. Check for enum type_name { ... };
     for line in enum_lines:
         m = re.match(r'^(.+?):(\d+):(.+)$', line)
         if not m: continue
         filepath, linenum, content = m.group(1), int(m.group(2)), m.group(3).strip()
         if '{' in content or (linenum < len(read_file(filepath)) and '{' in read_file(filepath)[linenum].strip() if linenum < len(read_file(filepath)) else False):
             file_lines = read_file(filepath)
-            # Find the closing brace
             end_line = linenum - 1
             depth = 0
             for i in range(linenum - 1, min(linenum + 100, len(file_lines))):
@@ -242,7 +224,6 @@ def find_type_definition(type_name):
             if enum_body is not None:
                 return ('enum', {'values': enum_body, 'file': filepath, 'line': linenum})
 
-    # 4. Check for #define
     for line in define_lines:
         m = re.match(r'^(.+?):(\d+):(.+)$', line)
         if not m: continue
@@ -261,13 +242,11 @@ def extract_enum_values(file_lines, start_line, end_line):
     auto_val = 0
     text = ' '.join(file_lines[start_line:end_line + 1])
 
-    # Find content between { and }
     brace_m = re.search(r'\{(.*)\}', text)
     if not brace_m:
         return None
 
     body = brace_m.group(1)
-    # Remove comments
     body = re.sub(r'/\*.*?\*/', '', body)
     body = re.sub(r'//[^\n]*', '', body)
 
@@ -279,12 +258,10 @@ def extract_enum_values(file_lines, start_line, end_line):
             parts = item.split('=', 1)
             name = parts[0].strip()
             val_str = parts[1].strip()
-            # Try to evaluate simple expressions
             try:
                 val = int(val_str, 0)
                 auto_val = val + 1
             except:
-                # Could be an expression like (1 << 3) or BIT(3)
                 val = auto_val
                 auto_val += 1
             if re.match(r'^[A-Za-z_]\w*$', name):
@@ -300,7 +277,6 @@ def extract_enum_values(file_lines, start_line, end_line):
 
 def create_typedef(name, base_type):
     """Create a typedef in Ghidra."""
-    # Strip C keywords from base_type
     clean_base = base_type
     for kw in ['const', 'struct', 'enum', 'union', 'volatile']:
         clean_base = re.sub(rf'\b{kw}\b', '', clean_base)
@@ -353,12 +329,10 @@ def main():
     print(f"Processing {len(MISSING_TYPES)} missing types...")
     print()
 
-    # Step 1: Find definitions
     found = {}
     not_found = []
 
     for i, type_name in enumerate(MISSING_TYPES):
-        # Skip if already in Ghidra
         if type_exists_in_ghidra(type_name):
             print(f"  SKIP (exists): {type_name}")
             continue
@@ -379,8 +353,6 @@ def main():
         print(f"  {cat}: {count}")
     print()
 
-    # Step 2: Create types in order
-    # Order: simple typedefs -> enums -> function pointer typedefs -> structs -> opaque
     order = ['typedef_simple', 'enum', 'typedef_funcptr', 'struct_opaque', 'union_opaque', 'not_found']
 
     created = 0
@@ -398,8 +370,6 @@ def main():
                 base = info['base_type']
                 result = create_typedef(type_name, base)
                 if 'error' in result.lower() or 'fail' in result.lower():
-                    # Try with simpler base type
-                    # Common: the base type itself might not exist, use int as fallback
                     result2 = create_typedef(type_name, 'int')
                     if 'error' in result2.lower():
                         failed.append(f"{type_name} | {category} | base={base} | {result}")
@@ -414,7 +384,6 @@ def main():
             elif category == 'enum':
                 values = info.get('values', {})
                 if not values:
-                    # Create as simple int typedef
                     result = create_typedef(type_name, 'int')
                     if 'error' not in result.lower():
                         created += 1
@@ -425,7 +394,6 @@ def main():
                 else:
                     result = create_enum(type_name, values)
                     if 'error' in result.lower() or 'fail' in result.lower():
-                        # Fallback: create as typedef int
                         result2 = create_typedef(type_name, 'int')
                         if 'error' not in result2.lower():
                             created += 1
@@ -438,7 +406,6 @@ def main():
                         print(f"  OK: {type_name} ({len(values)} values)")
 
             elif category == 'typedef_funcptr':
-                # Create as void* typedef (function pointers are just pointers in Ghidra)
                 result = create_typedef(type_name, 'pointer')
                 if 'error' in result.lower():
                     result = create_typedef(type_name, 'void *')
@@ -453,10 +420,8 @@ def main():
                     print(f"  OK: {type_name} -> pointer")
 
             elif category in ('struct_opaque', 'union_opaque'):
-                # Create as opaque 4-byte struct (pointer-sized placeholder)
                 result = create_struct_opaque(type_name)
                 if 'error' in result.lower() or 'fail' in result.lower():
-                    # Try as typedef
                     result2 = create_typedef(type_name, 'int')
                     if 'error' not in result2.lower():
                         created += 1
@@ -469,7 +434,6 @@ def main():
                     print(f"  OK (opaque struct): {type_name}")
 
             elif category == 'not_found':
-                # Create as opaque typedef to int (placeholder)
                 result = create_typedef(type_name, 'int')
                 if 'error' in result.lower():
                     failed.append(f"{type_name} | not_found | {result}")
@@ -488,7 +452,6 @@ def main():
         for f_entry in failed:
             print(f"  {f_entry}")
 
-    # Write results
     with open('/media/files/ncs/type_creation_results.txt', 'w') as f:
         f.write(f"Created: {created}\n")
         f.write(f"Failed: {len(failed)}\n\n")

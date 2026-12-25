@@ -1,6 +1,3 @@
-/* Native flash calls run on a persistent ordinary task. No custom lock is held
- * during I/O or waits. Queue lifetime is the entire boot; no timed-out borrower
- * can release a buffer still used by the worker. */
 #include "flash_broker.h"
 #include "flash_canary.h"
 #include "flash_store_native.h"
@@ -42,8 +39,6 @@ static int acquire(broker *b){
 }
 void glassly_flash_broker_worker(void *arg){
     broker *b=arg;int result=acquire(b);
-    /* Completion slot is empty: exactly one producer and one outstanding RPC.
-     * This worker owns b for the boot, even if initialization fails. */
     (void)send(b->completions,&result);
     for(;;){
         request r;receive(b->requests,&r);
@@ -71,7 +66,6 @@ int glassly_flash_broker_bind(mm_flash_callbacks *out,uint8_t unavailable[32]){
     if(!r->magic){
         volatile mm_canary_registry *c=glassly_canary_registry();
         if(c->magic || c->state){glassly_canary_leave();return -1;}
-        /* Exclusively reserve the same pool against the diagnostic canary. */
         c->magic=MM_CANARY_MAGIC;c->operation=1;c->phase=MM_CANARY_ADMISSION;
         c->error=MM_FLASH_NATIVE_BUSY;c->state=MM_CANARY_FAILED;
         r->magic=MAGIC;r->state=START;start=1;

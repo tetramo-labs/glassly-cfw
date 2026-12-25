@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// One new private capture directory per attempt. A failed attempt remains intact.
 final class Capture {
     let directory: URL
     private var descriptor: Int32 = -1

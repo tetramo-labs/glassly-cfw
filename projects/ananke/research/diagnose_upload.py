@@ -54,7 +54,6 @@ class ReadOnlyProbe:
         expected = ((INQUIRY, 36), (READ_FIRST_BLOCK, 512))
         require(self.step < len(expected) and out is None and
                 (bytes(cdb), n) == expected[self.step], 'Forbidden diagnostic command')
-        # Consume the step before I/O, so failure cannot silently retry it.
         self.step += 1
         try:
             data = self.link.execute(cdb, n=n)
@@ -124,7 +123,6 @@ def main():
         if link is not None and link.last_command is not None:
             meta['last_usb_command'] = link.last_command
             if link.last_command['cdb'] == READ_FIRST_BLOCK.hex() and link.last_data is not None:
-                # Retain rejected bytes as incomplete evidence, never as a successful read.
                 data = link.last_data
                 with (folder / 'ram-12000-incomplete.bin').open('xb') as dest:
                     dest.write(data)

@@ -53,11 +53,6 @@ transaction is introduced. Two scalar samples detect changes but cannot prove
 atomicity or exclude ABA changes. `consistent=0` remains visible to the host;
 the validator does not promote it into a successful storage preflight.
 
-One documentation nit: the leading comment in `storage_diag_native.c` says
-"No native function ... is invoked". That is true of the snapshot function but
-not the file's three badmap veneers. Scope that comment to the snapshot when
-next editing the parent-owned source; the executable behavior is as intended.
-
 ## Bounds, stack and headroom
 
 The bounded serializer reserves its terminator, emits no output on overflow,

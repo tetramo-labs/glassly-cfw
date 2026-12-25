@@ -1,7 +1,3 @@
-/* First opt-in executable extension for the exact MemoMind 1.0.3.127 profile.
- * No static writable state, startup work, display changes or owned heap.
- * See analysis/ghidra/append-hook/report.md for the stock ABI witnesses.
- */
 #include <stdint.h>
 
 typedef void (*release_fn)(void **);

@@ -1,6 +1,3 @@
-/* Aggregate copies and clears the compiler emits in the size-optimized RV32
- * build. Volatile stores keep these loops from being turned back into calls
- * to themselves. MIT. */
 #include <stddef.h>
 
 void *memcpy(void *to, const void *from, size_t n)

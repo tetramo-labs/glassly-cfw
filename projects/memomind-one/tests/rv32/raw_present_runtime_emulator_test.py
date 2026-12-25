@@ -82,8 +82,6 @@ class RawPresentTests(unittest.TestCase):
         self.assertEqual(present, 1)
         x1, y1, x2, y2 = rect
         self.assertTrue(x1 <= 5 and x2 >= 14 and y1 <= 5 and y2 >= 9, f"the SHOW's box covers the object: {rect}")
-        # The first frame after a RESET may legitimately redraw the whole panel; the
-        # moving-object test proves later frames present only their boxes.
         self.assertEqual(m.panel_pixel(6, 6), 7, "the object landed on the panel")
         self.assertEqual(m.panel_pixel(300, 300), 0)
         self.assertEqual(m.locked_mask, 0, "no slice stays locked")
@@ -129,8 +127,6 @@ class RawPresentTests(unittest.TestCase):
         self.assertEqual(m.read(G.PANEL_ENABLE, 1)[0], 0x30, "both panels enabled again after the submit")
         moved = m.submits()[-1][2]
         self.assertTrue(moved[0] <= 5 and moved[2] >= 109, f"the left panel gets the move: {moved}")
-        # The right eye's SHOW moves the object again: panel 1 gets that move and the
-        # first one it missed.
         right = bytearray(moved_show_packet()); right[5] |= 0x20
         reply, _ = m.send_scene(bytes(right)); self.assertEqual(reply[3], 0)
         self.assertEqual(len(m.submits()), before+2)
@@ -138,7 +134,6 @@ class RawPresentTests(unittest.TestCase):
         x1, y1, x2, y2 = m.submits()[-1][2]
         self.assertTrue(x1 <= moved[0] and y1 <= moved[1] and x2 >= moved[2] and y2 >= moved[3],
                         f"the right panel receives the box it missed: {(x1, y1, x2, y2)} vs {moved}")
-        # Both eyes caught up: a both-eye frame broadcasts its own box once.
         reply, _ = m.send_scene(S.show_packet()); self.assertEqual(reply[3], 0)
         self.assertEqual(len(m.submits()), before+3)
         self.assertEqual(m.panel_enables[-1], 0x30)
@@ -151,8 +146,6 @@ class RawPresentTests(unittest.TestCase):
         left = bytearray(moved_show_packet()); left[5] |= 0x10
         reply, _ = m.send_scene(bytes(left)); self.assertEqual(reply[3], 0)
         moved = m.submits()[-1][2]
-        # A both-eye SHOW: one broadcast covers its own change and the move the
-        # right panel lacks.
         reply, _ = m.send_scene(moved_show_packet()); self.assertEqual(reply[3], 0)
         self.assertEqual(m.panel_enables[before:], [0x20, 0x30])
         x1, y1, x2, y2 = m.submits()[-1][2]
@@ -173,7 +166,6 @@ class RawPresentTests(unittest.TestCase):
                          "the left panel gets only the left object, then the right panel only the right one")
         self.assertEqual(m.read(G.PANEL_ENABLE, 1)[0], 0x30)
         self.assertEqual(m.panel_pixel(6, 6), 7, "shared objects draw in both passes")
-        # Without tagged objects the scene presents once to both panels again.
         before = len(m.submits())
         reply, _ = m.send_scene(refs_show([1])); self.assertEqual(reply[3], 0)
         self.assertEqual(m.panel_enables[before:], [0x30])
@@ -212,7 +204,6 @@ class RawPresentTests(unittest.TestCase):
         for packet in (tagged_put(left, 100, 100), tagged_put(right, 200, 100)):
             reply, _ = m.send_scene(packet); self.assertEqual(reply[3], 0)
         reply, _ = m.send_scene(refs_show([1, left, right])); self.assertEqual(reply[3], 0)
-        # LVGL draws a refused raw present to both panels, right eye's pixels included.
         m.fail_slice = True
         reply, _ = m.send_scene(moved_show_packet()); self.assertEqual(reply[3], 0)
         m.fail_slice = False

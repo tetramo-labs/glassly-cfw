@@ -19,8 +19,6 @@ class GmCodecTests(unittest.TestCase):
         self.assertEqual([f[0] for f in frames],[250,1,2,3,4,5,6,7])
         self.assertEqual(b''.join(f[7:-2] for f in frames),body)
         self.assertEqual(frames[0][:7],bytes.fromhex('fa0013fb250f7d'))
-        # Reproduce the observed bug: the native651B receiver combines a512B
-        # public frame with139B of the next frame and fails its checksum.
         wrong=b''.join(gm_frames(37,15,125,body))[:651]
         self.assertNotEqual(sum(wrong[:-2])&65535,int.from_bytes(wrong[-2:],'big'))
         with self.assertRaises(ValueError):gm_frames(1,1,1,fragment_payload=640)
@@ -105,10 +103,8 @@ class BridgeTransportTests(unittest.TestCase):
                     if data[6] == 1:
                         reply = gm_frames(1, 1, 1, tlv(6, b"\0"))[0]
                     else:
-                        # Large valid device info tests continuation over arbitrary reads.
                         value = json.dumps({"model": "H001Y", "ver": "1.0.3.127", "padding": "x" * 600}).encode()
                         reply = b"".join(gm_frames(2, 1, 2, tlv(2, value)))
-                    # Data deliberately arrives before the local write acknowledgment.
                     for offset in range(0, len(reply), 17):
                         send({"event": "data", "hex": reply[offset:offset+17].hex()})
                     send({"id": request["id"], "ok": True, "result": {"written": len(data)}})

@@ -13,7 +13,7 @@ from ghidra.program.model.listing import Function
 from ghidra.util.exception import DuplicateNameException
 
 fm = currentProgram.getFunctionManager()
-funcs = fm.getFunctions(True) # True means 'forward'
+funcs = fm.getFunctions(True)
 total = 0
 labeled = 0
 zephyr = 0

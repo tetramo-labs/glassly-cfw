@@ -20,7 +20,6 @@ C_KEYWORDS = {'static', 'const', 'volatile', 'inline', 'extern', 'struct', 'unio
               '__STATIC_FORCEINLINE', '__weak', '_ELIDABLE_INLINE', 'register',
               '__restrict'}
 
-# Equivalent type groups — any type in the same group matches any other
 _EQUIV_GROUPS = [
     {'ulong', 'unsigned long', 'uint32_t'},
     {'uint', 'unsigned int', 'uint32_t', 'unsigned'},
@@ -35,16 +34,13 @@ _EQUIV_GROUPS = [
     {'ssize_t', 'int', 'int32_t'},
 ]
 
-# Build lookup: type -> canonical representative (first element of group)
 _TYPE_CANONICAL = {}
 for group in _EQUIV_GROUPS:
-    canon = sorted(group)[0]  # deterministic pick
+    canon = sorted(group)[0]
     for t in group:
-        # If already mapped, merge groups by using the existing canonical
         if t in _TYPE_CANONICAL:
             existing_canon = _TYPE_CANONICAL[t]
             if existing_canon != canon:
-                # Remap everything pointing to the old canon
                 for k, v in list(_TYPE_CANONICAL.items()):
                     if v == canon:
                         _TYPE_CANONICAL[k] = existing_canon
@@ -60,12 +56,7 @@ def canonicalize_type(t):
 
 def normalize_pointers(s):
     """Normalize all pointer styles to 'type *name' form."""
-    # Ensure space before * and no space after *
-    # "uint32_t* pData" -> "uint32_t *pData"
-    # "uint32_t * pData" -> "uint32_t *pData"
-    # "uint32_t *pData" -> "uint32_t *pData" (already ok)
-    # "int**c" -> "int **c"
-    s = re.sub(r'\s*\*\s*', ' *', s)  # put space before each *, remove space after
+    s = re.sub(r'\s*\*\s*', ' *', s)
     s = re.sub(r'\s+', ' ', s).strip()
     return s
 
@@ -76,11 +67,8 @@ def strip_for_compare(sig):
     for kw in C_KEYWORDS:
         result = re.sub(rf'\b{re.escape(kw)}\b', '', result)
     result = re.sub(r'\b(__stdcall|__cdecl|__fastcall|__thiscall)\b', '', result)
-    # Normalize array params to pointers for comparison
     result = re.sub(r'(\w+)\s*\[[^\]]*\]', r' *\1', result)
-    # Collapse whitespace
     result = re.sub(r'\s+', ' ', result).strip()
-    # Normalize pointer spacing
     result = normalize_pointers(result)
     return result
 
@@ -107,7 +95,6 @@ def normalize_params(params_str):
     """Normalize parameter string for comparison."""
     if not params_str or params_str == 'void':
         return 'void'
-    # Split params, normalize each
     depth = 0
     current = ''
     params = []
@@ -123,7 +110,6 @@ def normalize_params(params_str):
 
     normalized = []
     for p in params:
-        # Normalize spaces around *
         p = re.sub(r'\s*\*\s*', ' *', p).strip()
         p = re.sub(r'\s+', ' ', p)
         normalized.append(p)
@@ -158,10 +144,8 @@ def extract_param_type(param):
     tokens = param.split()
     if len(tokens) <= 1:
         return param.rstrip(' *').strip()
-    # Last token is the name (possibly with leading *)
     name_tok = tokens[-1]
     type_toks = tokens[:-1]
-    # If name starts with *, the * is part of the type
     stars = ''
     while name_tok.startswith('*'):
         stars += '*'
@@ -180,7 +164,6 @@ def params_equivalent(cp, tp):
     if ct == tt:
         return True
 
-    # Check with type canonicalization
     ct_stars = ct.count('*')
     tt_stars = tt.count('*')
     ct_base = ct.replace('*', '').strip()
@@ -189,20 +172,13 @@ def params_equivalent(cp, tp):
     if ct_stars == tt_stars and canonicalize_type(ct_base) == canonicalize_type(tt_base):
         return True
 
-    # Function pointer params in true sig get simplified to void* in Ghidra.
-    # After normalize_pointers, "(*func)" becomes "( *func)", so check both patterns
-    # Function pointer or pointer-to-array params in true sig get simplified in Ghidra.
-    # "void (*func)(...)" -> "void *func", "int (*c)[16]" -> "int **c"
     has_complex_ptr_in_true = '(*' in tp or '( *' in tp
     if has_complex_ptr_in_true and ct_stars >= 1:
         return True
 
-    # Function pointer typedefs (ending in _t, _cb, _handler) -> void* is acceptable
     if ct.strip() == 'void *' and re.search(r'_t$|_cb$|_handler$|_func$', tt_base):
         return True
 
-    # int (*x)[N] in true sig -> int **x in Ghidra (array-of-pointer simplification)
-    # After fix_sig, true has "int **x" and Ghidra has "int * *x" - pointer count matches
     if ct.replace(' ', '') == tt.replace(' ', ''):
         return True
 
@@ -210,7 +186,6 @@ def params_equivalent(cp, tp):
 
 
 def main():
-    # Load all entries from prototype_targets.txt (the ones we tried to update)
     entries = []
     with open(TARGETS_FILE) as f:
         for line in f:
@@ -221,7 +196,6 @@ def main():
             if len(parts) >= 6:
                 entries.append(parts)
 
-    # Also load missing_types entries
     missing_entries = []
     with open(MISSING_TYPES_FILE) as f:
         for line in f:
@@ -240,7 +214,6 @@ def main():
         true_name = parts[4]
         true_sig = parts[5]
 
-        # Fetch current Ghidra signature
         try:
             r = subprocess.run(
                 ['bash', '-i', '-c',
@@ -257,15 +230,12 @@ def main():
             mismatched.append(f"{ghidra_name} at {addr} | {true_sig} | TIMEOUT | fetch timeout")
             continue
 
-        # Compare: strip keywords and normalize both
         norm_current = strip_for_compare(current_sig)
         norm_true = strip_for_compare(true_sig)
 
-        # Replace ghidra name with true name in current for comparison
         stripped_name = strip_ghidra_prefix(ghidra_name)
         norm_current_compare = norm_current.replace(ghidra_name, stripped_name)
 
-        # Extract and compare components
         curr_ret, curr_func, curr_params = extract_ret_and_params(norm_current_compare)
         true_ret, true_func, true_params = extract_ret_and_params(norm_true)
 
@@ -273,27 +243,22 @@ def main():
             mismatched.append(f"{ghidra_name} at {addr} | {true_sig} | {current_sig} | parse error")
             continue
 
-        # Normalize params
         norm_curr_params = normalize_params(curr_params)
         norm_true_params = normalize_params(true_params)
 
-        # Compare return type (with equivalence)
         if canonicalize_type(curr_ret) != canonicalize_type(true_ret):
             curr_ret_base = curr_ret.rstrip(' *').strip()
             true_ret_base = true_ret.rstrip(' *').strip()
             curr_is_ptr = '*' in curr_ret
             true_is_ptr = '*' in true_ret
-            # Pointer equivalence: same base type
             if curr_is_ptr and true_is_ptr and canonicalize_type(curr_ret_base) == canonicalize_type(true_ret_base):
-                pass  # equivalent
-            # Ghidra inferred a more specific pointer for a void* return — acceptable
+                pass
             elif true_ret.strip() == 'void *' and curr_is_ptr:
-                pass  # Ghidra refined void* to a specific type
+                pass
             else:
                 mismatched.append(f"{ghidra_name} at {addr} | {true_sig} | {current_sig} | return type mismatch: '{curr_ret}' vs '{true_ret}'")
                 continue
 
-        # Compare params with equivalence
         curr_param_list = split_params(curr_params)
         true_param_list = split_params(true_params)
 
@@ -322,7 +287,6 @@ def main():
     print(f"Mismatched: {len(mismatched)}")
     print(f"Missing types (not attempted): {len(missing_entries)}")
 
-    # Write mismatches
     with open(OUTPUT_FILE, 'w') as f:
         f.write(f"# Remaining mismatches after prototype update workflow\n")
         f.write(f"# Format: ghidra_name at addr | true_signature | ghidra_current_signature | reason\n\n")

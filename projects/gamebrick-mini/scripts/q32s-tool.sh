@@ -1,5 +1,4 @@
 #!/bin/sh
-# Official Linux tools in an isolated container; source tree is read-only.
 set -eu
 cd "$(dirname "$0")/.."
 repo=$(pwd)

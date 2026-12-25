@@ -1,5 +1,3 @@
-/* Applicable pinned vector_host_test predicates plus differential/bounds tests.
- * MIT. Scene/timer/lease/transaction predicates remain unimplemented. */
 #include "../vector.h"
 #include <assert.h>
 #include <limits.h>
@@ -148,7 +146,6 @@ static void limits(void) {
     assert(compile(len,0)==512);
     len=point(0,0,0,0);for(int i=0;i<513;i++)len=point(len,1,i%2?100:0,i+1);commands[len++]=4;
     assert(compile(len,0)==MM_VECTOR_MESSAGE);
-    /* Degenerate paths hit command budget without consuming edge budget. */
     len=0;for(unsigned i=0;i<512;i++){len=point(len,0,0,0);commands[len++]=4;}
     assert(compile(len,0)==0);len=point(len,0,0,0);commands[len++]=4;
     assert(compile(len,0)==MM_VECTOR_MESSAGE);

@@ -789,7 +789,6 @@ class HardwareReplayTests(unittest.TestCase):
         radio = ScriptRadio(glasses, identity['mac'], [('normal', lambda: FakeChannel(radio, 'normal')),
                                                        ('normal', lambda: control), ('ota', lambda: ota),
                                                        ('normal', booted)])
-        # The recording is of the revision 25 image; run() would send the bundled revision 29, which no capture covers.
         with tempfile.TemporaryDirectory() as folder, (Path(folder) / 'trace.jsonl').open('x') as trace:
             result = Session(radio, Path(folder), Recorder(), trace).update('install', image, 25, IMAGE_25_SHA)
         self.assertTrue(ota.finished())

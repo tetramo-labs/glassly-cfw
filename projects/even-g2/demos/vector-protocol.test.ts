@@ -35,10 +35,10 @@ describe("revision 38 encoder", () => {
     const box = shape(1,3,[100,100,80,40]);
     const version = hash31(box.record.join(","));
     const msg = scene([box], {ops:[rotate(1,90,140,120,700)], bg: 2});
-    expect([...msg.slice(0,8)]).toEqual([38, 0,0, 0,0, 0x01, 2, 1]);            // mode, epoch 0, request 0, PRESENT, bg, one put
+    expect([...msg.slice(0,8)]).toEqual([38, 0,0, 0,0, 0x01, 2, 1]);
     expect([...msg.slice(8,17)]).toEqual([1, 2,0,0,0, ...[version & 255, (version>>>8)&255, (version>>>16)&255, (version>>>24)&255]]);
     expect([...msg.slice(17,37)]).toEqual(box.record);
-    expect([...msg.slice(37,39)]).toEqual([1,0]);                                 // one reference
+    expect([...msg.slice(37,39)]).toEqual([1,0]);
     expect([...msg.slice(39,43)]).toEqual([2,0,0,0]);
     expect(msg.length).toBe(47 + 19);
     expect([...withEpoch(msg, 0x1234).slice(0,5)]).toEqual([38, 0x34, 0x12, 0, 0]);

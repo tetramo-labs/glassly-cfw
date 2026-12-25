@@ -84,7 +84,7 @@ class PortMetadataTests(unittest.TestCase):
                 match = re.search(r'#define FW_CFW_RAM' + suffix + '_' + name + r' (0x[0-9a-f]+)', header.decode())
                 self.assertEqual(int(match[1], 16), expected)
         base, size = TARGET['ram_regions'][1]
-        self.assertEqual(base + size, 0x2001db40)  # Live stock word must remain outside CFW RAM.
+        self.assertEqual(base + size, 0x2001db40)
 
     @unittest.skipUnless(shutil.which(CLANG), 'ARM clang required for source replay')
     def test_compiled_code_and_relocated_helper_match_profile(self):
@@ -165,8 +165,6 @@ class SignedPortTests(unittest.TestCase):
         self.assertEqual(branch_target(self.image[offset:offset + 4], 0x80d76),
                          PROFILE['blob']['address'] + fn['offset'])
         self.assertEqual(struct.unpack_from('<HH', self.image, offset)[1] & 0xd000, 0x9000)
-        # Stock init calls the replacement after reset/write setup, before its
-        # C0/power sequence and A3. Guard the entire intervening instruction run.
         call = 0x80e50 - 0xc000
         self.assertEqual(branch_target(self.stock[call:call + 4], 0x80e50), 0x80d76)
         self.assertEqual(self.stock[0x80eae - 0xc000:0x80eb0 - 0xc000], bytes.fromhex('a320'))
@@ -175,7 +173,6 @@ class SignedPortTests(unittest.TestCase):
         self.assertGreaterEqual(guard['address'] + len(bytes.fromhex(guard['expected'])), 0x80eb4)
 
     def test_naked_detours_replay_stock_stack_and_resume(self):
-        # The 1.6.3 checker saves six registers; replaying the old eight corrupts the return stack.
         cases = [('cfw_work_mode_entry', 0x169c0, 2, 0x169c5),
                  ('cfw_work_mode_tick_entry', 0x297e0, 4, 0x297e5),
                  ('cfw_suspend_entry', 0x2d8f8, 2, 0x2d8ff)]
@@ -184,7 +181,6 @@ class SignedPortTests(unittest.TestCase):
             off = PROFILE['blob']['address'] - 0xc000 + fn['offset']
             code = self.image[off:off + fn['size']]
             self.assertEqual(code[:push_size], self.stock[site - 0xc000:site - 0xc000 + push_size])
-            # Decode the final movw/movt r12; bx r12, allowing trailing alignment NOP.
             end = code.index(bytes.fromhex('6047'))
             lo = movwt_imm(*struct.unpack_from('<HH', code, end - 8))
             hi = movwt_imm(*struct.unpack_from('<HH', code, end - 4))

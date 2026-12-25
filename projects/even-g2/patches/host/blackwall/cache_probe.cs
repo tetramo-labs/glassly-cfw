@@ -5,9 +5,6 @@ namespace Antmicro.Renode.Peripherals.Miscellaneous
     using Antmicro.Renode.Core;
     using Antmicro.Renode.Peripherals.CPU;
 
-    /* Records CFW entry points and borrows one task at a quiescent instruction to
-     * call injected code. The borrowed task returns to the same instruction with
-     * the same SP, which is how the return is told apart from a fresh pass. */
     public sealed class GlasslyCacheProbe
     {
         public const int Idle = 0, Armed = 1, Borrowed = 2, Calling = 3, Returned = 4;

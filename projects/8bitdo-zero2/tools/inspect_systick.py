@@ -23,7 +23,6 @@ def verify(data):
     def word(address):
         return int.from_bytes(uc.mem_read(address, 4), 'little')
 
-    # Real run-loop initialization registers its tick callback through 0x205f4.
     call(uc, 0x1023f24)
     require(word(0x205f4) == 0x1023f9d, 'Unexpected callback registration')
     cases, examples = 0, []
@@ -57,7 +56,6 @@ def verify(data):
         side_calls.append(address)
         emu.reg_write(UC_ARM_REG_PC, emu.reg_read(UC_ARM_REG_LR))
 
-    # Isolate only the unrelated side helper; ISR/callback/counter instructions execute.
     hook = uc.hook_add(UC_HOOK_CODE, side, begin=0x101ee40, end=0x101ee40)
     for hardware_count, loop_count in [(0, 0), (100, 200), (0x7ffffffe, 0xffffffff)]:
         setword(0x2003c, hardware_count)

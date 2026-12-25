@@ -4,7 +4,6 @@ static uint16_t crc16(const uint8_t *data, unsigned n)
 {
     uint16_t crc = 0xffff;
     while (n--) {
-        // One CCITT-FALSE byte per step, without an eight-iteration inner loop.
         unsigned x = (crc >> 8) ^ *data++;
         x ^= x >> 4;
         crc = (crc << 8) ^ (x << 12) ^ (x << 5) ^ x;
@@ -47,7 +46,6 @@ void ring_pop(struct ring *r)
 
 void ring_reset(struct ring *r)
 {
-    // Glassly suppresses previously seen records across reconnects, even with a new token.
     r->started = r->enabled = r->stream = r->ready = r->power_reported = false;
     r->head = r->count = 0;
     r->touch = (struct touch){0};
@@ -75,7 +73,6 @@ static bool report_power(struct ring *r, uint8_t battery, bool charging)
 
 void ring_power_changed(struct ring *r, uint8_t battery, bool charging)
 {
-    // Coalesce changes during backpressure and leave room for gestures.
     if (r->ready && r->power_reported && r->charging != charging && r->count < FIFO_SIZE - 2)
         report_power(r, battery, charging);
 }
@@ -158,8 +155,6 @@ static void emit(struct ring *r, enum gesture gesture)
     reply(r, body, sizeof(body));
 }
 
-// Preserve the wire convention TK0 -> TK1 = UP. The wearer can rotate
-// the ring. The signal identifies a traversal, not a physical orientation.
 void ring_sample(struct ring *r, uint8_t pads, uint32_t ms)
 {
     enum { DEBOUNCE = 15, DOUBLE_GAP = 280, LONG_PRESS = 1000 };
@@ -174,8 +169,6 @@ void ring_sample(struct ring *r, uint8_t pads, uint32_t ms)
         emit(r, SINGLE);
     }
     if (pads != t->stable && ms - t->changed >= DEBOUNCE) {
-        // A slow stroke can spend most of a second on each side. Only
-        // stationary contact counts toward a hold, including in the center.
         if (pads) t->pressed = ms;
         if (!t->stable) {
             t->consumed = t->held = false;

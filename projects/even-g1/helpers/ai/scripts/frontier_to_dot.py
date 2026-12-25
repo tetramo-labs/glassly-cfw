@@ -73,7 +73,6 @@ def pick_component_name(comp, by_name):
     """Pick a readable slug for a component: prefer a non-FUN_ name with highest degree."""
     named = [n for n in comp if not (n.startswith("FUN_") or n.startswith("$_FUN_"))]
     if named:
-        # Prefer plain names (like `main`, `imu_fusion_thread`) over prefixed SDK names
         plain = [n for n in named if not (n.startswith("$_") or n.startswith("#_$_"))]
         pool = plain or named
         pool.sort(key=lambda n: -len(n))
@@ -149,7 +148,6 @@ def main():
     comps.sort(key=lambda c: -len(c))
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    # Clear stale files from prior runs
     for old in os.listdir(OUT_DIR):
         if old.endswith(".dot"):
             os.remove(os.path.join(OUT_DIR, old))
@@ -164,7 +162,6 @@ def main():
         write_component(path, comp, comp_edges, by_name, in_deg, out_deg)
         sizes.append((fname, len(comp), len(comp_edges)))
 
-    # Index file
     with open(os.path.join(OUT_DIR, "INDEX.txt"), "w") as f:
         f.write(f"{len(comps)} components · {len(all_nodes)} total nodes · {len(edges)} total edges\n\n")
         f.write(f"{'file':60s}  {'nodes':>6s}  {'edges':>6s}\n")

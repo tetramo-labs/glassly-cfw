@@ -21,22 +21,20 @@ def build():
     original=(ROOT/'unpacked/files/app.bin').read_bytes()
     assert hashlib.sha256(original).hexdigest()==EXPECTED, 'Unrecognized stock application'
     assert original[CALL_OFFSET:CALL_OFFSET+4]==call(BASE+CALL_OFFSET,ATT_SEND)
-    # Exact stock GATT declaration: AE42 is a NOTIFY characteristic at handle 0x54.
     assert bytes.fromhex('0d0002005300032810540042ae08001000540042ae') in original
-    # The original call sets its fifth argument (ATT_OP_AUTO_READ_CCC) to zero.
     assert original[0x4122:0x4128]==bytes.fromhex('03700b024308')
     offset=(len(original)+15)&~15
     stub=bytearray()
     def raw(h): stub.extend(bytes.fromhex(h))
     def invoke(): stub.extend(call(BASE+offset+len(stub),ATT_SEND))
-    raw('7701 fe0b')       # save rets, r4-r7; reserve fifth argument
-    raw('0408 1508 2608 3708')  # preserve connection, handle, data, length
-    raw('0070 0802 4008')  # fifth argument = 0; restore connection
-    invoke()              # original HID send, original handle/data/length
-    raw('0508')           # preserve original return value in r5
-    raw('4008 4175 6208 7308')  # connection, AE42 handle, original data, length
-    invoke()              # mirror, ignored return value
-    raw('5008 020a 5701')  # original return; restore stack and registers
+    raw('7701 fe0b')
+    raw('0408 1508 2608 3708')
+    raw('0070 0802 4008')
+    invoke()
+    raw('0508')
+    raw('4008 4175 6208 7308')
+    invoke()
+    raw('5008 020a 5701')
     growth=(offset+len(stub)-len(original)+31)&~31
     patched=bytearray(original)+bytearray(growth)
     patched[offset:offset+len(stub)]=stub

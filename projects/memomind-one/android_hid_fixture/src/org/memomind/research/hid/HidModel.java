@@ -2,13 +2,10 @@ package org.memomind.research.hid;
 
 import java.util.Arrays;
 
-/** Android-independent ATT value semantics shared by the APK and JVM tests. */
 public final class HidModel {
     private HidModel() {}
-    // Keyboard Application, Report ID1: eight modifiers, reserved byte, six usages;
-    // output Report ID1: five LED bits + three constant padding bits.
     public static final byte[] REPORT_MAP = hex("05010906a1018501050719e029e7150025017501950881029501750881019506750815002565050719002965810015002501950575010508190129059102950175039101c0");
-    public static final byte[] HID_INFO = hex("11010002"); // HID1.11, country0, NormallyConnectable
+    public static final byte[] HID_INFO = hex("11010002");
     public static final byte[] INPUT_REFERENCE = hex("0101");
     public static final byte[] OUTPUT_REFERENCE = hex("0102");
     public static final int OK=0, READ_NOT_PERMITTED=2, WRITE_NOT_PERMITTED=3,
@@ -32,8 +29,6 @@ public final class HidModel {
             case MANUFACTURER: return ascii("Local Research");
             case MODEL: return ascii("MemoMind HID Fixture");
             case FIRMWARE: return ascii("offline-fixture-0.1");
-            // Vendor source Bluetooth SIG; zero is a deliberate unassigned test identity.
-            // Not a certified product/vendor identifier; do not ship this fixture.
             case PNP: return hex("01000000000100");
             default: return null;
             }

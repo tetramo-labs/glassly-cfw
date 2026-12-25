@@ -2,8 +2,6 @@
 .cpu cortex-m0
 .thumb
 .text
-// Section-relative anchors let the assembler resolve all BL instructions.
-// Only the two hook words and [0x11c04, end) are copied into the image.
 .org 0x1918
     bl .Lecho
 .org 0x3e36
@@ -21,21 +19,18 @@
 
 .org 0x11c04
 .Lecho:
-    // Replaces the existing clear-idle call in the matched FF13 write path.
-    // Caller r5 = matched dynamic handle; r6 = handle+value length.
-    // Caller [sp+32] begins characteristic value. Preserve all saved registers.
     push {r4,r5,r6,r7,lr}
     sub sp, #28
     bl .Lclear_idle
     cmp r6, #3
     bne .Lecho_return
-    ldr r0, [sp, #80]       // old sp+32; only the first byte is used
+    ldr r0, [sp, #80]
     uxtb r0, r0
     lsls r0, r0, #16
     orrs r0, r5
-    str r0, [sp, #8]        // LE16 dynamic handle, one echo byte, padding
+    str r0, [sp, #8]
     ldr r0, .Ldescriptor
-    str r0, [sp]            // type 0 (stock sets 1), opcode 09, length 3
+    str r0, [sp]
     add r0, sp, #8
     str r0, [sp, #4]
     mrs r4, primask
@@ -43,12 +38,12 @@
     ldr r0, .Lsleep_flag
     ldrb r0, [r0]
     cmp r0, #0
-    bne .Lrestore_irq       // do not enter stock's delayed wake path
+    bne .Lrestore_irq
     bl .Lcapacity
-    cmp r0, #6             // 3-byte IPC header + 3-byte payload
-    bls .Lrestore_irq       // retain one byte: exact fill is ambiguous
+    cmp r0, #6
+    bls .Lrestore_irq
     mov r0, sp
-    bl .Lsubmit            // synchronous copy, no wait/retry/ACK claim
+    bl .Lsubmit
 .Lrestore_irq:
     msr primask, r4
 .Lecho_return:
@@ -60,8 +55,6 @@
 
 .org 0x11cc0
 .Lidle:
-    // Experimental policy: any BLE connection keeps the controller awake,
-    // regardless of CCC state. Disconnected operation retains stock counting.
     push {r4,lr}
     ldr r0, .Lble_state
     ldrb r0, [r0]

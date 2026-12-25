@@ -1,15 +1,10 @@
 import Foundation
 
-/// Bounded carrier for one raw G2 command. Assembly is volatile and owned by the
-/// glasses' display lease. Commit consumes the token before command execution;
-/// a lost commit response is ambiguous and must never be retried automatically.
 public struct LargeMessage {
     public static let maximumBytes = 65535
     public static let chunkBytes = 1024
     public let token: UInt32
     public let packets: [Data]
-    /// Chunks below the advertised 1024 bytes are valid; the firmware only
-    /// requires in-order offsets. Use them to keep each packet in one GM frame.
     public init(command: Data, token: UInt32, chunkBytes: Int = Self.chunkBytes) throws {
         try requireProtocol(token != 0 && !command.isEmpty && command.count <= Self.maximumBytes,
                             "Large message requires a nonzero token and 1...65535 command bytes")
@@ -33,17 +28,6 @@ public struct LargeMessage {
 }
 
 public extension GMSession {
-    /// Caller serializes this session and supplies fresh nonzero tokens. Returns
-    /// the actual command reply after all chunks have been acknowledged. Does
-    /// not retry, abort after timeout, or interpret a queued frame as completion.
-    /// `carrierVerified` skips the capability probe; pass it only when this
-    /// connection's capabilities already advertised the same carrier.
-    /// Up to `window` single-frame packets are on the wire before their replies
-    /// are read; replies are matched by event, and a chunk that is not accepted
-    /// stops further writes. After each reply `pause` is consulted: when it asks,
-    /// no more chunks are written until the in-flight ones have replied, then
-    /// `paused` runs with the link free (a wake claim must not wait out a
-    /// transfer). Packets that need fragment ACKs are always sent alone.
     func sendLargeGraphicsMessage(_ command: Data, token: UInt32, event: inout UInt8,
                                   chunkBytes: Int = LargeMessage.chunkBytes,
                                   carrierVerified: Bool = false, window: Int = 1,
@@ -79,7 +63,6 @@ public extension GMSession {
             return try JSONDecoder().decode(Result.self, from: json(message)).result != "settled"
         }
         let accepted = Data("{\"glassly\":\"large-message\",\"abi\":1,\"result\":\"accepted\"}".utf8)
-        /// The commit reply, or nil for an accepted chunk.
         func check(_ reply: GMMessage, _ index: Int) throws -> GMMessage? {
             if index == transfer.packets.count - 1 { return reply }
             try requireProtocol(json(reply) == accepted, "Large-message chunk was not accepted")

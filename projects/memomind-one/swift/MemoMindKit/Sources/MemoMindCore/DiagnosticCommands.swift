@@ -1,39 +1,17 @@
 // SPDX-License-Identifier: MIT
-// Wire contract: G2 commit1a6db4fd75de202a96599cc8f9f12fa721e7c3ce,
-// patches/zlib_glue.c image_dispatch modes7/11. License: LICENSE.
 import Foundation
 
 public enum DiagnosticControl: UInt8, CaseIterable, Sendable {
-    /// Clear sticky diagnostic flags/counters and frame-order tracking.
-    /// This changes diagnostic state; it is not a read-only status query.
     case clear = 0
-    /// Hide the diagnostic overlay, preserving its history.
     case hide = 1
-    /// Enable the diagnostic overlay; does not itself request a frame refresh.
     case show = 2
 }
 
 public extension RasterCommands {
-    /// Canonical mode7 [07][sub], with no transport or zlib envelope.
-    /// Requires native mode7 capability. This only constructs bytes; it does not
-    /// query diagnostics, send a command or guarantee a visible overlay.
-    ///
-    /// Upstream also accepts87, missing/unknown subcommands as successful no-ops,
-    /// and ignored trailing bytes. This typed API emits only the three defined
-    /// actions and no trailing bytes. Mode7 cannot be a mode8 bundle child.
     static func diagnostics(_ action: DiagnosticControl) -> Data {
         Data([7, action.rawValue])
     }
 
-    /// Canonical session cleanup [0b], with no transport or zlib envelope.
-    /// Requests release of the receiver's implemented custom display/session
-    /// resources. Exact cleanup coverage is firmware-specific; encoding this
-    /// command does not establish completion, restore stock UI, close the host
-    /// connection, or authorize a retry after an ambiguous transport failure.
-    ///
-    /// Upstream accepts8b and ignores trailing bytes; this API emits exactly0b.
-    /// Mode11 cannot be a mode8 bundle child. Upstream cleanup preserves sticky
-    /// diagnostic history and hides the overlay; mode7 clear is a separate action.
     static func cleanupSession() -> Data {
         Data([11])
     }
@@ -49,10 +27,6 @@ public enum DiagnosticReplyError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Native-v1 snapshot, distinct from G2's settings diagnostic wire/overlay.
-/// Requires advertised diagnostics:"native-v1", snapshotBytes:20 and cleanup:
-/// "graphics-input-current-screen". Native fonts, overlay layout and lifetime
-/// differ from G2; snapshot decoding does not establish capability or visibility.
 public struct DiagnosticSnapshot: Equatable, Codable, Sendable {
     public let flags: UInt8
     public let hidden: Bool
@@ -77,12 +51,6 @@ public struct DiagnosticSnapshot: Equatable, Codable, Sendable {
         flags & 4 != 0
     }
 
-    /// Decode one correlated service15/cmd7d business response. Callers may supply
-    /// expectedEvent when decoding saved wire messages outside GMSession.
-    /// Requires exact five-key JSON with ABI integer1 (never Boolean), resultok,
-    /// presentationunchanged and40 lowercase hex digits. Exactly one optional
-    /// terminal JSON NUL is accepted, matching native response framing.
-    /// No cross-field relationship or counter monotonicity is assumed.
     public static func decode(_ message: GMMessage, expectedEvent: UInt8? = nil) throws -> DiagnosticSnapshot {
         func invalid(_ reason: String) -> DiagnosticReplyError {
             .invalidReply(reason)

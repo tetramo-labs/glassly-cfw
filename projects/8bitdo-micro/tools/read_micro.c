@@ -1,7 +1,3 @@
-/* Micro read-only identity/application/metadata backup. No arbitrary addresses,
- * writes, erase, reset, ROM or peripheral-register access. Packet constructor
- * independently checked against macOS updater boot type 17 in offline emulation.
- */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <errno.h>
@@ -17,7 +13,7 @@ static uint32_t expected_address;
 static FILE *image;
 static uint8_t last_data[46];
 static uint16_t crc16(const uint8_t *data, unsigned size) {
-    uint16_t crc = 0xffff; /* vendor 0x10009b70, polynomial table at 0x101aee94 */
+    uint16_t crc = 0xffff;
     for (unsigned i=0; i<size; ++i) {
         crc ^= data[i];
         for (unsigned bit=0; bit<8; ++bit) crc = (crc >> 1) ^ ((crc & 1) ? 0xa001 : 0);
@@ -50,8 +46,7 @@ static void input(void *context, IOReturn result, void *sender,
            (unsigned)result, (int)type, report_id, (long)length);
     if (result != kIOReturnSuccess || length < 0 || length > 64) return;
     dump("response", report, length);
-    /* ReadHid strips Windows' report-ID byte. The observed protocol reply
-     * itself starts with 00 05; keep the vendor's data offset 18 unchanged. */
+    // external(macOS): reports arrive with the report ID byte that Windows' ReadHid strips, so the vendor's data offset 18 holds.
     if (type == kIOHIDReportTypeInput && report_id == 0 && length >= 18 &&
         report[0] == 0 && report[1] == 5 &&
         report[4] == expected_command && report[5] == 0) {

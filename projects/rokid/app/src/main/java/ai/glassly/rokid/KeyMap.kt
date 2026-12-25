@@ -6,8 +6,6 @@ import android.view.KeyEvent
 
 enum class KeyRole { SWIPE_LEFT, SWIPE_RIGHT, SWIPE_UP, SWIPE_DOWN, SELECT, BACK }
 
-// The real touchpad and AI-key codes are unknown until the probe runs; every key the activity
-// sees is logged, and this table is the one place to map them.
 val KEY_TABLE: Map<Int, KeyRole> = mapOf(
     KeyEvent.KEYCODE_DPAD_LEFT to KeyRole.SWIPE_LEFT,
     KeyEvent.KEYCODE_DPAD_RIGHT to KeyRole.SWIPE_RIGHT,

@@ -1,11 +1,3 @@
-// Business-0xF0 record transport for the RayNeo iO, over the Mac harness's
-// `rayneo-io bridge` socket (glassly/mobile/modules/bluetooth-sdk/tools/
-// rayneo-io-mac). Same record layout as the G2 demos' cfw-transport.ts: one
-// record per message `[flags][len:u16][crc16][body]`, deflated on its own
-// with RESET_CONTEXT; the bridge packetizes a stream and tells us its id.
-// Revision 5 firmware keeps a scene per lens and answers each targeted lens
-// with its own REPLY and ACK, exactly like the two G2 lenses, so CacheLink
-// is the G2 one unchanged.
 import { deflateSync, constants } from "node:zlib";
 import { control, describeReply, isCacheMessage, parseReply, REPLY, withEpoch, type Reply } from "./object-cache";
 
@@ -27,7 +19,6 @@ export function crc16(bytes: Uint8Array): number {
   return crc;
 }
 
-/** One stream record: `[flags][len:u16][crc16 of the plain message][body]`. */
 export function record(message: Uint8Array, targets = LENS_BOTH): Uint8Array {
   if (message.length > 0xffff) throw new Error(`message of ${message.length} bytes exceeds the 65535-byte record limit`);
   const crc = crc16(message);
@@ -45,27 +36,23 @@ export interface Ack { success: boolean; streamId: number; ordinal: number; lens
 export interface CacheReplyFrame { streamId: number; ordinal: number; lens: number; reply: Reply }
 export interface Page { open: boolean; reason: number }
 
-/** `[01|03][stream][ordinal:u16][lens][size:u16][crc:u16]` */
 export function parseAck(p: Uint8Array): Ack | null {
   if (p.length < 9 || (p[0] !== 1 && p[0] !== 3) || (p[4] !== 1 && p[4] !== 2)) return null;
   return { success: p[0] === 1, streamId: p[1]!, ordinal: p[2]! | (p[3]! << 8), lens: p[4]!, size: p[5]! | (p[6]! << 8), crc: p[7]! | (p[8]! << 8) };
 }
 
-/** `[05][stream][ordinal:u16][lens][reply…]` */
 export function parseCacheReply(p: Uint8Array): CacheReplyFrame | null {
   if (p.length < 15 || p[0] !== 5 || (p[4] !== 1 && p[4] !== 2)) return null;
   const reply = parseReply(p.subarray(5));
   return reply ? { streamId: p[1]!, ordinal: p[2]! | (p[3]! << 8), lens: p[4]!, reply } : null;
 }
 
-/** `[11][ver][w:u16][h:u16][maxChunk:u16][storeKiB:u16][revision:u16][flags]name` */
 export function parseIdent(p: Uint8Array): Ident | null {
   if (p.length < 13 || p[0] !== 0x11) return null;
   const u16 = (i: number) => p[i]! | (p[i + 1]! << 8);
   return { name: new TextDecoder().decode(p.subarray(13)).replace(/\0+$/, ""), revision: u16(10), width: u16(2), height: u16(4), maxChunk: u16(6), flags: p[12]! };
 }
 
-/** The bridge socket: lines in, lines out, replies fanned out to listeners. */
 export class RayNeoBridge {
   private socket!: Awaited<ReturnType<typeof Bun.connect>>;
   private pending = "";
@@ -117,14 +104,12 @@ export class RayNeoBridge {
 
   private line(cmd: string): void { this.socket.write(cmd + "\n"); }
 
-  /** A non-reply answer line (`sent N`, `error …`). */
   private answer(cmd: string): Promise<string> {
     return new Promise((resolve) => { this.lineWaiters.push(resolve); this.line(cmd); });
   }
 
   control(verb: "query" | "open" | "close" | "keepalive"): void { this.line(verb); }
 
-  /** Send one record stream; resolves with the stream id the bridge used. */
   async stream(bytes: Uint8Array): Promise<number> {
     const a = await this.answer(`stream ${hex(bytes)}`);
     const m = /^sent (\d+)$/.exec(a);
@@ -132,7 +117,6 @@ export class RayNeoBridge {
     return Number(m[1]);
   }
 
-  /** Wait for one business-0xF0 payload the predicate accepts. */
   waitReply<T>(pick: (payload: Uint8Array) => T | null, timeoutMs: number): Promise<T> {
     return new Promise((resolve, reject) => {
       const off = this.onReply((payload) => {
@@ -162,7 +146,6 @@ export class RayNeoBridge {
   }
 }
 
-/** ACK-gated sender: one stream per payload, every targeted lens must ack. */
 export class CfwTransport {
   private waiter: ((ack: Ack) => void) | undefined;
   private readonly off: () => void;
@@ -211,7 +194,6 @@ export class StaleEpochError extends Error {
   constructor(public readonly lens: number, public readonly epoch: number) { super(`lens ${lens === 1 ? "L" : "R"} is at cache epoch ${epoch}`); }
 }
 
-/** Object-cache session over the transport (the G2 demos' CacheLink, unchanged). */
 export class CacheLink {
   epoch = 0;
   storeKiB = 0;

@@ -2,16 +2,11 @@
 #include "memory.h"
 
 #ifndef CFW_STOCK_RECEIVE
-/* 2.2.10.10 addresses (upstream 2.2.9.22 in the comments), located by masked
- * instruction-window match and confirmed by decoding the hooked `bl`s; the
- * stock prologues are pinned by validate_message_transport_stock(). */
-#define CFW_STOCK_RECEIVE ((uint32_t (*)(uint8_t, const uint8_t *, uint16_t))0x004cf471u)        /* TPL_ReceivePacket, was 0x004cf3e9 */
-#define CFW_STOCK_BRIDGE_RECEIVE ((uint32_t (*)(uint32_t, const uint8_t *, uint32_t, uint16_t))0x00465f11u) /* was 0x0045d1a1 */
-#define CFW_LENS_SIDE ((uint32_t (*)(void))0x00465d4du)                                          /* FUN_0045cfdc */
-/* Both APIs copy the supplied bytes into owned queue storage before returning.
- * SendDataToBoth also delivers a local echo; origin tags below suppress it. */
-#define CFW_BRIDGE_SEND ((int (*)(uint16_t, const uint8_t *, uint16_t, void *))0x0046a861u)     /* was 0x0046a58d */
-#define CFW_BLE_SEND ((int (*)(uint8_t, uint8_t, const uint8_t *, uint16_t))0x0047ee0bu)        /* was 0x0047d72d */
+#define CFW_STOCK_RECEIVE ((uint32_t (*)(uint8_t, const uint8_t *, uint16_t))0x004cf471u)
+#define CFW_STOCK_BRIDGE_RECEIVE ((uint32_t (*)(uint32_t, const uint8_t *, uint32_t, uint16_t))0x00465f11u)
+#define CFW_LENS_SIDE ((uint32_t (*)(void))0x00465d4du)
+#define CFW_BRIDGE_SEND ((int (*)(uint16_t, const uint8_t *, uint16_t, void *))0x0046a861u)
+#define CFW_BLE_SEND ((int (*)(uint8_t, uint8_t, const uint8_t *, uint16_t))0x0047ee0bu)
 #define CFW_TASK_DELAY ((int (*)(uint32_t))0x00442b2bu)
 #endif
 
@@ -55,13 +50,6 @@ static void cfw_nack_note(uint8_t reason) {
 #define CFW_NACK_NOTE cfw_nack_note
 #endif
 
-/* Revision 38: a handler may answer with an object-cache reply. The transport
- * tells it how many payload bytes one notification can carry on this link and
- * sends the reply, kind 5, ahead of the ACK. Revision 42: the reply lands in
- * the stream's own buffer (cfw_message_received copies it out under the
- * handler's lock), not in the context the two ingress tasks share. */
-
-/* CRC-16/CCITT-FALSE (poly 0x1021, init 0xffff), four bits per table step. */
 static uint16_t cfw_message_crc(const uint8_t *data, uint16_t size) {
     static const uint16_t nibble[16] = {
         0x0000u, 0x1021u, 0x2042u, 0x3063u, 0x4084u, 0x50a5u, 0x60c6u, 0x70e7u,
@@ -76,7 +64,7 @@ static uint16_t cfw_message_crc(const uint8_t *data, uint16_t size) {
 }
 
 static uint8_t cfw_message_lens(void) {
-    uint32_t side = CFW_LENS_SIDE(); /* Stock identity: 1 = right, 2 = left. */
+    uint32_t side = CFW_LENS_SIDE();
     return side == 1 ? CFW_MESSAGE_RIGHT : side == 2 ? CFW_MESSAGE_LEFT : 0;
 }
 
@@ -90,8 +78,6 @@ static uint32_t cfw_message_validate(const uint8_t *packet, uint16_t length) {
     return cfw_message_crc(packet + 8, length - 10) == expected ? 0 : 0xau;
 }
 
-/* Private bridge envelope: kind, ingress-lens bit, body. No borrowed pointer
- * escapes this function. The stock queue wakes its worker on enqueue. */
 CFW_TIMING_COLD static int cfw_message_bridge_send(uint8_t kind, uint8_t origin,
                                    const uint8_t *body, uint16_t length) {
     uint8_t envelope[CFW_BRIDGE_ENVELOPE_MAX];
@@ -187,9 +173,6 @@ static int cfw_message_reply(cfw_message_stream *stream, uint8_t here,
         (uint8_t)stream->checksum, (uint8_t)(stream->checksum >> 8)};
     uint16_t length = CFW_ACK_SIZE;
     if (kind == CFW_MESSAGE_ACK) {
-        /* Explicit successes, newest first; never imply success across a gap.
-         * Remember processing even if enqueueing this reply fails, so a later
-         * reply can repair that loss without executing the command again. */
         unsigned count = (stream->ack_capacity - CFW_ACK_SIZE) / CFW_ACK_ENTRY_SIZE;
         if (count > stream->ack_count) count = stream->ack_count;
         length += count * CFW_ACK_ENTRY_SIZE;
@@ -207,8 +190,6 @@ static int cfw_message_reply(cfw_message_stream *stream, uint8_t here,
         cfw_message_bridge_send(CFW_BRIDGE_RETURN, origin, reply, length);
 }
 
-/* A RESET may declare the link's notification capacity (scene.c); the streams
- * otherwise learn it from the request packets they see. */
 static void cfw_message_reply_capacity_hint(uint8_t capacity) {
     if (capacity > CFW_REPLY_MAX_SIZE) capacity = CFW_REPLY_MAX_SIZE;
     for (uint8_t origin = CFW_MESSAGE_LEFT; origin <= CFW_MESSAGE_RIGHT; origin++) {
@@ -217,8 +198,6 @@ static void cfw_message_reply_capacity_hint(uint8_t capacity) {
     }
 }
 
-/* Kind-5 reply: [5][stream][ordinal LE16][lens][payload], the payload already
- * in place in stream->reply. Same route as the ACK. */
 static int cfw_message_send_reply(cfw_message_stream *stream, uint8_t here, uint8_t origin,
                                   uint8_t length) {
     uint8_t *reply = stream->reply;
@@ -233,9 +212,6 @@ static int cfw_message_send_reply(cfw_message_stream *stream, uint8_t here, uint
         cfw_message_bridge_send(CFW_BRIDGE_RETURN, origin, reply, total);
 }
 
-/* An incomplete record will never reach the decoded-CRC check. Report the
- * original attempt before discarding it, otherwise the phone waits 3.5 seconds
- * for an ACK while later messages fill its window. Only report once per abort. */
 static void cfw_message_abort(cfw_message_stream *stream, uint8_t here, uint8_t origin) {
     if (!stream || !stream->active) return;
     cfw_message_reply(stream, here, origin, CFW_MESSAGE_NACK, 0);
@@ -251,15 +227,6 @@ static void cfw_message_consumed(cfw_message_stream *stream) {
     ++stream->message_id;
 }
 
-/* ACK identifies the stream and message ordinal, independent of packet splits.
- * Several messages ending in one packet must still have distinct ACKs.
- *
- * Revision 41: a record may address a subset of the stream's lenses, so a
- * frame's left and right SHOWs travel as the records of one stream and both
- * lenses apply them on the same packet arrival. A lens the record does not
- * address consumes it without inflating, running or answering it; its
- * inflate context is untouched (the phone brackets exclusive records with
- * RESET_CONTEXT). The ordinal still counts every record of the stream. */
 __attribute__((noinline)) static uint32_t cfw_message_run(cfw_message_stream *stream, uint8_t here,
                                 uint8_t origin, uint32_t start) {
     uint8_t empty = 0;
@@ -277,7 +244,6 @@ __attribute__((noinline)) static uint32_t cfw_message_run(cfw_message_stream *st
     }
     if (stream->flags & CFW_MESSAGE_RESET_CONTEXT) {
         cfw_inflate_reset(stream);
-        /* Also bounds history across reconnects, retries and target changes. */
         stream->ack_count = 0;
         stream->ack_capacity = stream->packet_capacity;
         stream->context_valid = 1;
@@ -305,7 +271,7 @@ __attribute__((noinline)) static uint32_t cfw_message_run(cfw_message_stream *st
     if (!valid) {
         CFW_NACK_NOTE(reason);
         cfw_inflate_reset(stream);
-        stream->context_valid = 0; /* only an explicit record reset can recover */
+        stream->context_valid = 0;
     }
     int result = cfw_message_reply(stream, here, origin,
         valid ? CFW_MESSAGE_ACK : CFW_MESSAGE_NACK, (uint16_t)size);
@@ -355,8 +321,6 @@ static uint32_t cfw_message_complete(cfw_message_stream *stream, uint8_t here,
     return result ? result : held;
 }
 
-/* The clear five-byte header may span packets. Allocate only after it arrives.
- * No packet boundary has any meaning to the record parser. */
 static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
                                     uint8_t here, uint8_t origin, uint32_t start) {
     cfw_message_stream *stream = CFW_STREAM_STATE(origin);
@@ -376,12 +340,7 @@ static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
         cfw_message_discard(stream);
         return 0xau;
     }
-    ++stream->next_sequence; /* uint8 wrap is intentional. */
-    /* Replies must still fit one ATT notification, including on MTU 23 links.
-     * An observed request proves the ingress can carry that many bytes. Track
-     * this per compression context (reset on reconnect), capped at 40 bytes
-     * including the reply envelope. The bridge sees the same request sizes. */
-    /* Stock TPL reserves 11 bytes per fragment, including its CRC allowance. */
+    ++stream->next_sequence;
     unsigned capacity = length - 11;
     if (capacity > CFW_REPLY_MAX_SIZE) capacity = CFW_REPLY_MAX_SIZE;
     if (capacity > stream->reply_capacity) stream->reply_capacity = (uint8_t)capacity;
@@ -404,7 +363,7 @@ static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
                 stream->buffer = CFW_MESSAGE_MALLOC(stream->size);
                 if (!stream->buffer) {
                     cfw_message_abort(stream, here, origin);
-                    return 6; /* Cannot resume at a guessed record boundary. */
+                    return 6;
                 }
             }
         }
@@ -421,7 +380,7 @@ static uint32_t cfw_message_process(const uint8_t *packet, uint16_t length,
     if (packet[8] & CFW_MESSAGE_END) {
         if (stream->length_bytes) {
             cfw_message_abort(stream, here, origin);
-            status = 0xbu; /* Truncated header or payload. */
+            status = 0xbu;
         } else {
             uint32_t result = cfw_message_run_held(stream, here, origin, start);
             if (result) status = result;
@@ -454,7 +413,6 @@ CFW_TIMING_COLD static int cfw_message_forward(const uint8_t *packet, uint16_t l
 uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length) {
     if (pipe != 0 || !packet || length < 8 || packet[0] != 0xaa || packet[6] != CFW_MESSAGE_SID)
         return CFW_STOCK_RECEIVE(pipe, packet, length);
-    /* Consume malformed private packets before the stock multipart allocator. */
     uint32_t status = cfw_message_validate(packet, length);
     if (status) {
         uint8_t here = cfw_message_lens();
@@ -466,7 +424,6 @@ uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length
     uint32_t start = 0;
     if (packet[8] & (here ^ CFW_MESSAGE_BOTH))
         if (cfw_message_forward(packet, length, here, &start) != 0) status = 6;
-    /* A failed peer enqueue does not prevent the selected local lens processing. */
     if (packet[8] & here) {
         uint32_t local_status = cfw_message_process(packet, length, here, here, start);
         if (local_status) status = local_status;
@@ -474,10 +431,6 @@ uint32_t cfw_receive_packet(uint8_t pipe, const uint8_t *packet, uint16_t length
     return status;
 }
 
-/* Intercept bridge delivery BEFORE SendUserDataToThreadPool. Its eight workers
- * can reorder callbacks; reconstruction instead runs on ordered bridge arrival.
- * Ordinary app IDs retain the original worker dispatch. The buffer is borrowed
- * only until return. Local echoes never process or forward a request. */
 uint32_t cfw_message_bridge_received(uint32_t app_id, const uint8_t *data,
                                      uint32_t length, uint16_t event) {
     if (app_id != CFW_MESSAGE_SID)

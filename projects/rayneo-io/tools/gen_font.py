@@ -24,12 +24,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT = "/System/Library/Fonts/SFNS.ttf"
 VARIATION = "Regular"
-SIZE = 20          # em size; caps are 14 px, line (ascent + descent) 25 px
+SIZE = 20
 FIRST, LAST = 0x20, 0xFF
-# Beyond Latin-1: the punctuation and arrows app text uses most (curly quotes,
-# dashes, ellipsis, bullet, euro, trademark, arrows, check mark), in table
-# slots after the Latin-1 ones; scene.c maps their UTF-8 three-byte sequences
-# to these slots, and the phone's RayNeoIOCfwText keeps the same list.
 EXTRA = [0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2013, 0x2014, 0x2026, 0x2022,
          0x20AC, 0x2122, 0x2190, 0x2192, 0x2191, 0x2193, 0x2713]
 CODES = [c for c in range(FIRST, LAST + 1) if c <= 0x7E or c >= 0xA0] + EXTRA
@@ -47,7 +43,6 @@ def main():
         adv = font.getlength(ch)
         advance = max(1, int(round(adv)))
         left, _, right, _ = font.getbbox(ch)
-        # the image holds the ink plus a 1 px lead-in; even width for byte-aligned rows
         w = max(advance, right) + 2
         w += w & 1
         img = Image.new("L", (w, cell_h), 0)

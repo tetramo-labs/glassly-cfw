@@ -1,4 +1,3 @@
-/* Actual optional native adapter/session/core plus explicit native mocks. */
 #define main legacy_geometry_main
 #include "test_graphics.c"
 #undef main
@@ -37,7 +36,6 @@ static void malformed(mm_raster *r,const uint8_t *key,size_t kn,const uint8_t *d
     rejected(r,r->pixels,kn);rejected(r,(const uint8_t *)r,sizeof(*r));
     assert(mm_raster_command_validate(r,(const uint8_t *)(UINTPTR_MAX-1),8));
     mm_raster bad=*r;bad.pixels=(uint8_t *)(UINTPTR_MAX-4);assert(mm_raster_command_validate(&bad,key,kn));
-    /* Descriptor embedded in its target is rejected without being overwritten. */
     union {mm_raster align;uint8_t bytes[64];} self;
     self.align=(mm_raster){self.bytes,sizeof self.bytes,2,2,1};mm_raster saved=self.align;
     const uint8_t small[]={6,0x21,0x22};assert(mm_raster_command_draw(&self.align,small,sizeof small));
@@ -55,7 +53,6 @@ static void windows(void) {
         assert(g2_rle_decode_reference(ref+16+top*32+left/2,32,2,2,m+7,(uint32_t)n));
         assert(!mm_raster_command_draw(&r,m,n+7) && !memcmp(pixels,ref,sizeof pixels));checks++;
     }
-    /* Last physical row with nonzero x must be permitted, no padded-subview fiction. */
     uint8_t last[]={3,6,7,1,1,0,0,0x87};assert(!mm_raster_command_draw(&r,last,sizeof last));
     mm_rle_surface s={pixels+16,512,16,16,32};
     uint8_t run[]={0x87};assert(mm_rle_decode_window(&s,16,15,1,1,run,1));
@@ -71,7 +68,6 @@ static void native_flow(const uint8_t *key,size_t kn,const uint8_t *raw,const ui
     assert(g2_rle_decode_reference(expected+348*300+298,300,2,2,delta+7,(uint32_t)dn-7));
     called=source_calls;send_raster(delta,dn);assert(source_calls==called+1);
     assert(!memcmp(images->source->data+64,expected,105000));
-    /* A reused frame ID still executes; no frame-id deduplication. */
     uint8_t d[32];assert(dn<sizeof d);memcpy(d,delta,dn);d[dn-1]^=1;
     called=source_calls;send_raster(d,dn);assert(source_calls==called+1);
     uint8_t stereo[]={0x83,149,174,1,1,255,255,1,1,0,0,0x87};

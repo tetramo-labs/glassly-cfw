@@ -172,7 +172,6 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
                     if sleep:
                         setting(1)
                         dispatch(queued.pop())
-                    # Each reply is (transport status, GX8002 acknowledgement).
                     for replies, flags in (
                         ([(-1, 0), (0, 0)], 12),
                         ([(0, 0), (0, 1)], 4),

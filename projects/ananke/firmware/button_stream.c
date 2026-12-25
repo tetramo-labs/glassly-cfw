@@ -36,9 +36,6 @@ int ag_stream_poll(struct ag_stream *s, ag_u16 connection, ag_u32 epoch,
         if (s->count == AG_QUEUE_CAPACITY) {
             s->head = (s->head + 1u) & (AG_QUEUE_CAPACITY - 1u);
             s->count--;
-            /* A pending baseline may have been dropped: overflow requires the
-             * receiver to resynchronize from the next complete state instead.
-             */
             s->flags = AG_FLAG_OVERFLOW;
         }
         s->queue[(s->head + s->count) & (AG_QUEUE_CAPACITY - 1u)] = keys;

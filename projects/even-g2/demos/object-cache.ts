@@ -1,13 +1,3 @@
-// Retained object cache protocol (GLASSLYCFW/38, g2flash patches/scene.c).
-//
-// Objects and assets carry 32-bit ids and versions. A view is one SHOW of
-// (id, version) references in paint order; the glasses redraw from what they
-// retain and answer with a reply (transport kind 5) before the ACK. Every
-// message starts [mode][epoch:u16][request:u16]; encoders here leave the epoch
-// as 0 and the link fills in the session epoch (`withEpoch`) so the same bytes
-// can be dumped offline and replayed by patches/host/vector_host_test.c.
-// No mobile dependencies.
-
 export const MODE = { PUT: 37, SHOW: 38, HIDE: 39, STATE: 40, CONTROL: 41 } as const;
 export const ASSET = { IMAGE: 0, FONT: 1, STRING: 2 } as const;
 export const T = {
@@ -22,7 +12,6 @@ export const REFUSE = ["", "duplicate", "asset", "target", "mask", "active", "ed
 export const FRAME_PERIOD_MS = 33;
 export const MAX_OBJECTS = 256;
 export const MAX_INLINE_BYTES = 128;
-/** CSS cubic-bezier control points scaled to 0..255. */
 export const EASE = { linear: [0, 0, 255, 255], inOut: [107, 0, 148, 255], out: [0, 0, 148, 255], in: [107, 0, 255, 255], ease: [64, 26, 64, 255] } as const;
 
 export const u16 = (v: number) => [v & 0xff, (v >>> 8) & 0xff];
@@ -35,7 +24,6 @@ const int = (v: number, min: number, max: number, name: string): number => {
 const id32 = (v: number, name = "id") => int(v, 1, 0xfffffffe, name);
 const ver32 = (v: number) => int(v, 1, 0x7fffffff, "version");
 
-/** FNV-1a over a string, folded into a nonzero 31-bit value: a stable id or a content version. */
 export function hash31(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -43,8 +31,6 @@ export function hash31(s: string): number {
   return h === 0 ? 1 : h;
 }
 
-// ---- shape records (shapes.h) ----------------------------------------------------------------
-/** Geometric record: [type][flags][color][width][p0..p7 i16]. */
 export function record(type: number, color: number, width: number, ...p: number[]): number[] {
   int(type, 1, 13, "geometric shape");
   const out = [type, VISIBLE, int(color, 0, 255, "color"), int(width, 0, 255, "width")];
@@ -52,19 +38,14 @@ export function record(type: number, color: number, width: number, ...p: number[
   for (let i = 0; i < 8; i++) out.push(...i16(int(p[i] ?? 0, -32768, 32767, "parameter")));
   return out;
 }
-/** `rec` with `px` added to every x coordinate on the right lens only (revision 73). */
 export const lensShift = (rec: number[], px: number) => [rec[0]!, rec[1]! | ((int(px, -64, 63, "lens shift") & 0x7f) << 1), ...rec.slice(2)];
 
-/** [14][flags][options][0][x][y][image asset:u32] */
 export const imageRecord = (options: number, x: number, y: number, asset: number) =>
   [T.IMAGE, VISIBLE, options & 0xff, 0, ...i16(x), ...i16(y), ...u32(id32(asset, "asset"))];
-/** [15][flags][options][0][x][y][string asset:u32]: built-in font */
 export const textRecord = (options: number, x: number, y: number, asset: number) =>
   [T.TEXT, VISIBLE, options & 0xff, 0, ...i16(x), ...i16(y), ...u32(id32(asset, "asset"))];
-/** [16][flags][options][0][x][y][string asset:u32][font asset:u32] */
 export const textCachedRecord = (options: number, x: number, y: number, asset: number, font: number) =>
   [T.TEXT_CACHED, VISIBLE, options & 0xff, 0, ...i16(x), ...i16(y), ...u32(id32(asset, "asset")), ...u32(id32(font, "font"))];
-/** UTF-8 bytes of a line without firmware control bytes (1..31), cut at a codepoint boundary. */
 export function textBytes(line: string, limit = MAX_INLINE_BYTES): number[] {
   const out: number[] = [];
   const enc = new TextEncoder();
@@ -76,13 +57,11 @@ export function textBytes(line: string, limit = MAX_INLINE_BYTES): number[] {
   }
   return out;
 }
-/** [17][flags][options][0][x][y][w][h][len][bytes]: built-in font, clipped to w/h when > 0. */
 export function inlineText(options: number, x: number, y: number, w: number, h: number, s: string | number[]): number[] {
   const bytes = typeof s === "string" ? textBytes(s) : s.slice(0, MAX_INLINE_BYTES);
   if (!bytes.length) throw new Error("inline text needs at least one byte");
   return [T.TEXT_INLINE, VISIBLE, options & 0xff, 0, ...i16(x), ...i16(y), ...i16(w), ...i16(h), bytes.length, ...bytes];
 }
-/** [18][flags][color][rule][x][y][scale:u16][len:u16][commands]: compiled path (VECTOR_PROTOCOL.md). */
 export function pathRecord(commands: number[], rule: "nonzero" | "evenodd" = "nonzero", x = 0, y = 0, scale = 1, color = 15): number[] {
   int(commands.length, 1, 8192, "path bytes");
   return [T.PATH, VISIBLE, int(color, 0, 15, "color"), rule === "evenodd" ? 1 : 0,
@@ -90,25 +69,20 @@ export function pathRecord(commands: number[], rule: "nonzero" | "evenodd" = "no
     ...u16(int(Math.round(scale * 256), 0, 2048, "scale")), ...u16(commands.length), ...commands];
 }
 
-// ---- PUT entries -------------------------------------------------------------------------------
-/** [0][id][version][kind][total][offset][len][data] */
 export function putAsset(id: number, version: number, kind: number, data: ArrayLike<number>, total = data.length, offset = 0): number[] {
   int(kind, 0, 2, "asset kind"); int(data.length, 1, 65535, "chunk length");
   return [0, ...u32(id32(id, "asset")), ...u32(ver32(version)), kind, ...u32(int(total, 1, 256 * 1024, "asset length")),
     ...u32(int(offset, 0, total - data.length, "chunk offset")), ...u16(data.length), ...Array.from(data)];
 }
-/** [1][id][version][record] */
 export const putObject = (id: number, version: number, rec: number[]) => [1, ...u32(id32(id)), ...u32(ver32(version)), ...rec];
 
 export interface Ref { id: number; version: number }
 
-// ---- ops (addressed by object id; ALL_OBJECTS for 2/3/4/6/7) -------------------------------------
 export const ops = {
   visible: (id: number, on: boolean) => [2, ...u32(id), on ? 1 : 0],
   move: (id: number, dx: number, dy: number) => [3, ...u32(id), ...i16(dx), ...i16(dy)],
   glide: (id: number, dx: number, dy: number, frames: number, curve: ArrayLike<number>) =>
     [4, ...u32(id), ...i16(dx), ...i16(dy), int(frames, 0, 255, "frames"), ...Array.from(curve).slice(0, 4)],
-  /** mask bits 0-7 = p0..p7, 0x100 color, 0x200 width, 0x400 lens shift (revision 73); one i16 value per set bit, low bit first */
   tween: (id: number, mask: number, frames: number, curve: ArrayLike<number>, values: number[]) => {
     let bits = 0; for (let k = 0; k < 11; k++) if (mask & (1 << k)) bits++;
     if (bits !== values.length || !mask || mask & ~0x7ff) throw new Error(`tween mask ${mask} needs ${bits} values, got ${values.length}`);
@@ -122,7 +96,6 @@ export const ops = {
       ...u16(int(durationMs, 0, 65535, "duration")), ...Array.from(curve).slice(0, 4)],
 };
 
-// ---- messages (epoch 0, filled in by the link) ---------------------------------------------------
 const header = (mode: number, request: number) => [mode, 0, 0, ...u16(int(request, 0, 65535, "request"))];
 
 export const put = (entries: number[][], request = 0) => Uint8Array.from([...header(MODE.PUT, request), ...entries.flat()]);
@@ -142,22 +115,13 @@ export function show(o: ShowOptions): Uint8Array {
 }
 export const hide = (o: { request?: number; present?: boolean; tag?: boolean; bg?: number } = {}) =>
   Uint8Array.from([...header(MODE.HIDE, o.request ?? 0), (o.present === false ? 0 : SHOW_FLAGS.PRESENT) | (o.tag ? SHOW_FLAGS.TAG : 0), int(o.bg ?? 0, 0, 15, "background")]);
-/** [40][epoch][revision:u32][page:u16] */
 export const state = (revision: number, page = 0) => Uint8Array.from([MODE.STATE, 0, 0, ...u32(revision >>> 0), ...u16(int(page, 0, 65535, "page"))]);
 export const control = {
-  /** The link fills the epoch: a RESET adopts it as the session epoch on every lens. `replyCapacity` declares how many bytes one notification carries on this link. */
   reset: (request = 0, replyCapacity = 0) => Uint8Array.from([...header(MODE.CONTROL, request), 0, ...(replyCapacity ? [int(replyCapacity, 16, 255, "reply capacity")] : [])]),
   drop: (ids: number[], request = 0) => Uint8Array.from([...header(MODE.CONTROL, request), 1, int(ids.length, 0, 255, "ids"), ...ids.flatMap((id) => u32(id32(id)))]),
   period: (ms: number, request = 0) => Uint8Array.from([...header(MODE.CONTROL, request), 2, int(ms, 10, 250, "period")]),
 };
 export const isCacheMessage = (m: Uint8Array) => m.length >= 5 && m[0]! >= MODE.PUT && m[0]! <= MODE.CONTROL;
-/**
- * Copy of `m` with the session epoch filled in and, when the encoder left the
- * request id 0 (PUT/SHOW/HIDE/CONTROL), `request` stamped: the firmware treats
- * a SHOW or HIDE repeating the last applied request id as a retransmission and
- * applies nothing, so every distinct message needs its own id. Non-cache
- * messages are returned as-is.
- */
 export function withEpoch(m: Uint8Array, epoch: number, request = 0): Uint8Array {
   if (!isCacheMessage(m)) return m;
   const out = Uint8Array.from(m);
@@ -166,11 +130,9 @@ export function withEpoch(m: Uint8Array, epoch: number, request = 0): Uint8Array
   return out;
 }
 
-// ---- replies (kind-5 payload after the 5-byte transport prefix) ----------------------------------
 export interface Reply {
   mode: number; request: number; status: number; epoch: number; revision: number;
   evicted?: number; reason?: number; missing?: number[]; more?: boolean;
-  /** RESET replies: the store the glasses could allocate, in KiB (256 normally; less on a tight heap). */
   storeKiB?: number;
   entries?: { asset: boolean; id: number; version: number; lastUse?: number }[]; total?: number; page?: number;
 }
@@ -216,8 +178,6 @@ export function describeReply(r: Reply): string {
   return s;
 }
 
-// ---- RLE image assets --------------------------------------------------------------------------
-/** [w][h][4bpp RLE] over exactly w*h pixels (no row padding), from a row-major 0..15 gray buffer. */
 export function rleImage(gray: ArrayLike<number>, width: number, height: number): number[] {
   int(width, 1, 255, "image width"); int(height, 1, 255, "image height");
   if (gray.length !== width * height) throw new Error("image buffer does not match its dimensions");
@@ -234,7 +194,6 @@ export function rleImage(gray: ArrayLike<number>, width: number, height: number)
   }
   return out;
 }
-/** A font asset: 96 relative uint32 glyph offsets (chars 32..127) followed by the glyph images. */
 export function fontAsset(glyphs: Map<string, number[]>): number[] {
   const table = new Array<number>(96 * 4).fill(0);
   const body: number[] = [];

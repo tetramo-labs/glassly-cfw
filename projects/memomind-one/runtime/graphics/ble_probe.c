@@ -1,5 +1,3 @@
-/* MIT. Glassly BLE link: service 0x9400 carries the stock GM stream on 0x9401
- * and the stock OTA stream on 0x9402 for the bonded phone. */
 #include "ble_probe.h"
 #if defined(MM_BLE_MICROPHONE) && defined(MM_MICROPHONE_CONTROL)
 #include "microphone_native.h"
@@ -219,9 +217,7 @@ static void reply_control(const uint8_t *msg,uint8_t *chr,state *g,uint8_t op,ui
         (uint8_t)((g->bonded?1:0)|(g->requests?2:0)|(g->param_rc==0?4:0)),detail};
     (void)notify_bytes(msg,chr,g,g->notify_max,reply,sizeof(reply));
 }
-/* The stock classifies the bonded phone when the link comes up, so its peer
- * is accepted at the first hello; anyone else waits out the window the stock
- * uses to drop unbonded centrals. */
+// external(MemoMind firmware): the bonded phone is classified when the link comes up; any other central is dropped after a window.
 static void hello(const uint8_t *msg,uint8_t *chr,state *g,const uint8_t *data,uint32_t len){
     if(len<4)return;
     uint32_t limit=data[2]|((uint32_t)data[3]<<8);

@@ -16,8 +16,6 @@ BLE_START, BLE_END = 0x1e05248, 0x1e05278
 ORIGINAL_SIZE = 198824
 STOCK_TEXT_END = 0x1e2dfc8
 STOCK_RANGES = [(APP_BASE, STOCK_TEXT_END), (0x40c0, 0x61a8), (0x100000, 0x110000)]
-# Hook candidates: task tick call, CCC setter call, the BLE register moves (replacement
-# candidate) and the BLE event call (stock two-byte call; the withdrawn candidate's goto).
 HOOK_SITES = (0x1e0f194, 0x1e04b86, 0x1e05270, 0x1e05274)
 
 class DebugSetup(Machine):
@@ -45,8 +43,6 @@ def execution_limits(app):
 
 
 def in_execution_range(address, size, ranges):
-    # Treat the upper bound conservatively as exclusive; the failing payload is
-    # over 10 KiB beyond it, so endpoint inclusivity cannot explain the failure.
     return any(lo <= address and address + size <= hi for lo, hi in ranges)
 
 
@@ -69,8 +65,6 @@ def audit_app(app):
     errors = []
     if control & 0x10 == 0:
         errors.append({'code': 'PC_PROTECTION_DISABLED', 'detail': 'Do not solve placement by disabling PC protection.'})
-    # The flash text limit may only grow together with the application, exactly to its end.
-    # RAM/ROM ranges and the text start must stay stock.
     expected_end = STOCK_TEXT_END if len(app) <= ORIGINAL_SIZE else APP_BASE + len(app)
     if ranges[1:] != STOCK_RANGES[1:] or ranges[0][0] != APP_BASE:
         errors.append({'code': 'EXECUTION_LIMITS_CHANGED', 'ranges': [[hex(lo), hex(hi)] for lo, hi in ranges]})
@@ -88,14 +82,12 @@ def audit_app(app):
         if ins.mnem in ('call', 'goto') and ins.body.startswith('0x'):
             destinations.append((hex(address), int(ins.body, 16)))
         elif address == 0x1e05270 and app[address-APP_BASE:address-APP_BASE+4] == bytes.fromhex('51084208'):
-            continue  # Stock register moves; not hooked.
+            continue
         else:
             raise ValueError(f'Unrecognized hook instruction at {address:#x}')
     for name, address in destinations:
         if not in_execution_range(address, 2, ranges):
             errors.append({'code': 'HOOK_OUTSIDE_PC_LIMIT', 'site': name, 'target': hex(address)})
-    # Decode the entire affected stock function, including the branch that the
-    # old test omitted. Its target must still be an instruction boundary.
     block = list(instructions(machine, BLE_START, BLE_END))
     boundaries = {i.addr.offset for i in block}
     for ins in block:
@@ -109,7 +101,6 @@ def audit_app(app):
             if BLE_START <= target.offset < BLE_END and target.offset not in boundaries:
                 errors.append({'code': 'BRANCH_INTO_INSTRUCTION', 'site': hex(ins.addr.offset),
                                'target': hex(target.offset)})
-    # Audit every appended instruction, not just entry addresses.
     if len(app) > ORIGINAL_SIZE:
         start = APP_BASE + ((ORIGINAL_SIZE + 15) & ~15)
         invalid = [i.addr.offset for i in instructions(machine, start, APP_BASE+len(app))

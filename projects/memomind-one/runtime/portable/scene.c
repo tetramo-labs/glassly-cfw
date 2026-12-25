@@ -1,10 +1,7 @@
-/* Retained scene/cache port; no firmware imports or singleton context. MIT. */
 #include "scene_internal.h"
 static void bzero(uint8_t *p,uint32_t n) { volatile uint8_t *v=p;while(n--)*v++=0; }
 static void *mm_scene_memcpy(void *d,const void *s,size_t n) {
-    /* The 45 KiB rollback snapshot runs through here on every transaction:
-     * copy words while both sides are aligned, bytes for the rest. */
-    volatile uint8_t *a=d;const uint8_t *b=s;      /* volatile: no memcpy idiom in a freestanding build */
+    volatile uint8_t *a=d;const uint8_t *b=s;
     if(!(((uintptr_t)a|(uintptr_t)b)&3u)){
         volatile uint32_t *wa=(volatile uint32_t *)a;const uint32_t *wb=(const uint32_t *)(const void *)b;
         for(;n>=4;n-=4)*wa++=*wb++;
@@ -56,12 +53,6 @@ static void cfw_scene_render_if_due(customCfwContext *ctx,uint8_t *fb);
 #ifdef MM_SCENE_STEREO_EYES
 static void cfw_scene_plan(customCfwContext *ctx,cfw_cache *sc,uint8_t *fb,cfw_rectlist *rl);
 static void cfw_scene_paint(customCfwContext *ctx,cfw_cache *sc,uint8_t *fb);
-/* A presented frame of a scene holding eye-tagged objects is painted once per
- * eye with the other eye's objects skipped and ctx->eye naming the panel: the
- * frame's own paint is the left pass and stereo_present adds the right one over
- * the same box. Synced panels redraw only what the frame changed, and nothing
- * when it changed nothing; otherwise the box of every tagged object joins it.
- * The shared raster ends holding the right eye. */
 static void eye_join(int16_t *box,const int16_t *r) {
     if(r[2]<=r[0] || r[3]<=r[1])return;
     for(unsigned k=0;k<4;k++)if(k<2 ? r[k]<box[k]:r[k]>box[k])box[k]=r[k];
@@ -267,8 +258,6 @@ size_t mm_scene_trim_reset_undo(mm_scene_context *ctx) {
         sc->tag || sc->last_show_request || sc->active_count || sc->revision ||
         sc->use_clock || sc->journal_lost_rev || sc->journal_head || sc->journal_count)
         return 0;
-    /* RESET zeros the entire transaction, bitmap, descriptors and journal.
-     * Check in place: no large stack snapshot and no allocator calls. */
     const uint8_t *tail=(const uint8_t *)&sc->txn;
     size_t tail_bytes=sizeof(*sc)-offsetof(cfw_cache,txn);
     for (size_t i=0;i<tail_bytes;i++) if (tail[i]) return 0;

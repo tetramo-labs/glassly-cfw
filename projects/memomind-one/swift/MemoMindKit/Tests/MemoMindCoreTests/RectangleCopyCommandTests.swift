@@ -23,7 +23,6 @@ final class RectangleCopyCommandTests: XCTestCase {
     }
 
     func testOddAlignmentOverlapAndSelfCopyAreAllowed() throws {
-        // Every combination here is valid; mode9 must not inherit mode3 alignment.
         for width in [1, 3, 4, 15, 257] {
             for height in [1, 3, 4, 17] {
                 let source = RasterRectangle(x: 1, y: 3, width: width, height: height)
@@ -76,7 +75,6 @@ final class RectangleCopyCommandTests: XCTestCase {
         XCTAssertEqual(restored, source)
         let first = try RasterCommands.rectangleCopy(source: source, destination: source)
         XCTAssertEqual(try RasterCommands.rectangleCopy(source: restored, destination: restored), first)
-        // Always ordinary09. No unused/right rectangle, trailing bytes, RLE or zlib.
         XCTAssertEqual(first.count, 17); XCTAssertEqual(first.first, 9)
     }
 }

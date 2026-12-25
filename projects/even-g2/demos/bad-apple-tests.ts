@@ -1,36 +1,4 @@
 #!/usr/bin/env bun
-// The glassly example-miniapp's three Bad Apple tests, played straight at the
-// glasses over BLE. The miniapp renders the same clip through display.render()
-// three ways; this script sends what the phone would put on the air for each:
-//
-//   --text    half-block mono text (▀ ▄ █) at 78×40. The phone rasterizes
-//             mono text that is not plain ASCII, and a full-canvas element
-//             does not fit the texture cache, so this rides the raster path:
-//             one mode-6 keyframe, then mode-3 bounding-box deltas.
-//   --bitmap  one full-canvas 4bpp image element per frame at the stored
-//             156×80. Same raster path, finer pixels: the cost of streaming
-//             images rather than glyph cells.
-//   --shapes  up to 80 filled rects per frame covering the silhouette, ids
-//             carried from frame to frame, a one-frame linear transition:
-//             mode-37 scene patches where the moving parts are TWEENs and the
-//             rest is untouched, so the glasses animate the silhouette.
-//
-// Frames come from bad_apple_quarter.gif sampled exactly as the miniapp's
-// scripts/generate-bad-apple.ts does (156×80, 1-bit, 10 fps, 300 frames), so
-// what plays here is the miniapp's clip, not a re-encode.
-//
-//     bun bad-apple-tests.ts                       # text, bitmap, shapes in turn
-//     bun bad-apple-tests.ts --shapes              # one mode
-//     bun bad-apple-tests.ts --text --bitmap       # several, in this order
-//     bun bad-apple-tests.ts --shapes --loops 3    # play the clip three times
-//     bun bad-apple-tests.ts --frames 100 --fps 15 # shorter, faster
-//     bun bad-apple-tests.ts --dry-run             # decode + encode + report, no glasses
-//     bun bad-apple-tests.ts --trace               # per-frame bytes and ack times
-//     bun bad-apple-tests.ts --gif other.gif       # another grayscale GIF
-//
-// Every mode plays by the clock: the frame due now goes out, and a frame the
-// link could not keep up with is skipped rather than queued, as the miniapp
-// does. Needs the glassly-cfw firmware, revision 26 or later.
 
 import {
   G2Session,
@@ -48,7 +16,6 @@ import { startHeartbeat } from "g2-kit/ui";
 import { deflateSync } from "node:zlib";
 import { GifReader } from "omggif";
 
-// ---- CLI ---------------------------------------------------------------------
 type Mode = "text" | "bitmap" | "shapes";
 const ALL_MODES: Mode[] = ["text", "bitmap", "shapes"];
 
@@ -61,7 +28,6 @@ const value = (name: string, fallback: string) => {
   if (v === undefined || v.startsWith("--")) { console.error(`--${name} needs a value`); process.exit(2); }
   return v;
 };
-/** A positive number flag; NaN would otherwise make the playback loop run forever. */
 const numeric = (name: string, fallback: string, min: number, max: number) => {
   const n = Number(value(name, fallback));
   if (!Number.isFinite(n)) { console.error(`--${name} must be a number, got ${value(name, fallback)}`); process.exit(2); }
@@ -92,15 +58,11 @@ for (const a of argv) {
   }
 }
 
-// ---- the clip: the miniapp's frames --------------------------------------------
-// 156×80 = the bitmap test's full resolution; the text test samples every
-// second pixel for its 78×40 half-block grid.
 const CLIP_W = 156;
 const CLIP_H = 80;
 const THRESHOLD = 128;
 const FRAME_BYTES = Math.ceil((CLIP_W * CLIP_H) / 8);
 
-/** The panel the CFW draws, and where the phone's 576×288 window sits in it. */
 const PANEL_W = 640;
 const PANEL_H = 480;
 const CANVAS_W = 576;
@@ -109,7 +71,6 @@ const ORIGIN = { x: 32, y: 128 };
 
 interface Clip { count: number; pixels: Uint8Array; source: string }
 
-/** Decode the GIF the way scripts/generate-bad-apple.ts does: stride to FPS, box-sample, threshold. */
 async function loadClip(path: string, fps: number, maxFrames: number): Promise<Clip> {
   const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
   const gif = new GifReader(bytes);
@@ -148,19 +109,11 @@ const frameBits = (clip: Clip, frame: number): BitAt => {
   };
 };
 
-// ---- shapes: the miniapp's badAppleShapes.ts -------------------------------------
 interface Rect { x: number; y: number; w: number; h: number }
 interface TrackedRect extends Rect { id: string }
 
-/** Rect budget: enough for a silhouette, small enough to ack at frame rate (the miniapp's MAX_SHAPE_RECTS). */
 const MAX_SHAPE_RECTS = 80;
 
-/**
- * Cover the frame's set pixels with rects on a `cell`×`cell` grid (a cell is
- * set when at least half its pixels are), greedily: each unvisited set cell
- * starts a rect that grows right as far as the row allows, then down while
- * every row below is set across the same span.
- */
 function coverFrame(bit: BitAt, width: number, height: number, cell: number): Rect[] {
   const cols = Math.floor(width / cell);
   const rows = Math.floor(height / cell);
@@ -191,7 +144,6 @@ function coverFrame(bit: BitAt, width: number, height: number, cell: number): Re
   return rects;
 }
 
-/** The finest cover that fits `maxRects`, trying each cell size in turn (the last is used regardless). */
 function coverFrameWithin(bit: BitAt, width: number, height: number, maxRects: number, cells = [2, 3, 4, 5, 8]): Rect[] {
   let rects: Rect[] = [];
   for (const cell of cells) {
@@ -201,7 +153,6 @@ function coverFrameWithin(bit: BitAt, width: number, height: number, maxRects: n
   return rects.slice(0, maxRects);
 }
 
-/** Scale rects from clip pixels to the canvas (edges rounded, so neighbours stay flush). */
 function scaleRects(rects: Rect[], srcW: number, srcH: number, dstW: number, dstH: number): Rect[] {
   const sx = dstW / srcW;
   const sy = dstH / srcH;
@@ -212,12 +163,6 @@ function scaleRects(rects: Rect[], srcW: number, srcH: number, dstW: number, dst
   });
 }
 
-/**
- * Carries ids from one frame's rects to the next: a rect continues the
- * nearest unmatched previous rect by centre when it is not wildly different in
- * size, everything else gets a fresh id, and a vanished id rests a frame before
- * it is handed out again so a new rect never tweens from a stale slot.
- */
 class RectTracker {
   private previous: TrackedRect[] = [];
   private cooling: string[] = [];
@@ -264,9 +209,7 @@ class RectTracker {
   }
 }
 
-// ---- wire: object-cache frames for filled rects -------------------------------------
 const FRAME_PERIOD_MS = 33;
-/** Every tweenable rect parameter (x y w h r) plus color and width, as the suite sends. */
 const RECT_TWEEN_MASK = 0x1f | 0x100 | 0x200;
 
 const clampCoord = (v: number) => Math.max(-32768, Math.min(32767, Math.trunc(v)));
@@ -274,11 +217,6 @@ const rectParams = (r: Rect) => [clampCoord(r.x + ORIGIN.x), clampCoord(r.y + OR
 const rectRecord = (r: Rect) => geometricRecord(SHAPES.RECT_FILL, 15, 0, ...rectParams(r));
 const rectVersion = (r: Rect) => hash31(rectParams(r).join(","));
 
-/**
- * A hidden two-frame tween before the first frame: the firmware creates its
- * animation timer on the first tween, so the first visible transition of a
- * lease should not also be its first animation.
- */
 const WARM_UP_ID = hash31("warm-up");
 const WARM_UP = show({
   puts: [putObject(WARM_UP_ID, 1, geometricRecord(SHAPES.CIRCLE_FILL, 0, 0, 0, 0, 1))],
@@ -286,14 +224,6 @@ const WARM_UP = show({
   ops: [ops.tween(WARM_UP_ID, 0x01, 2, EASE.linear, [1])],
 });
 
-/**
- * The retained scene for the shapes test: one object per tracked rect id, on
- * the active list for as long as the id lives. A continuing rect that moved
- * becomes a TWEEN over the frame period, a new one an embedded PUT, a
- * vanished one leaves the list (it stays cached until the LRU needs the room;
- * an id the tracker hands out again is redefined, never tweened from a stale
- * position).
- */
 class RectScene {
   private known = new Map<string, { version: number; state: Rect }>();
   private active = new Set<string>();
@@ -318,7 +248,7 @@ class RectScene {
         continue;
       }
       const version = rectVersion(r);
-      if (k && k.version === version) { k.state = geometry; refs.push({ id, version }); continue; }   /* a cache hit */
+      if (k && k.version === version) { k.state = geometry; refs.push({ id, version }); continue; }
       this.known.set(r.id, { version, state: geometry });
       puts.push(putObject(id, version, rectRecord(r)));
       sets++;
@@ -330,7 +260,6 @@ class RectScene {
   }
 }
 
-// ---- wire: the raster path (video-bench's mode 6 keyframes + mode 3 deltas) ----------------
 function pack4bpp(gray: Uint8Array): Uint8Array {
   const stride = (PANEL_W + 1) >> 1;
   const out = new Uint8Array(stride * PANEL_H);
@@ -344,7 +273,6 @@ function pack4bpp(gray: Uint8Array): Uint8Array {
   return out;
 }
 
-/** RLE over the pixel nibbles: [cnt4|color4], or [0|color4][cnt8], or [0|color4][0][cntLo][cntHi]. */
 function rleEncode(pix: Uint8Array): Uint8Array {
   const n = pix.length * 2;
   const out = new Uint8Array(n);
@@ -368,13 +296,11 @@ function rleEncode(pix: Uint8Array): Uint8Array {
   return out.subarray(0, o);
 }
 
-/** mode 6: the whole 640×480 panel as headerless 4bpp, RLE'd then deflated. */
 function keyframe(gray: Uint8Array): Uint8Array {
   const z = deflateSync(rleEncode(pack4bpp(gray)));
   return Uint8Array.from([6, ...z]);
 }
 
-/** mode 3: the bounding box of pixels whose 4bpp value changed, quantized to ×4 wide and ×2 tall. */
 function delta(cur: Uint8Array, prev: Uint8Array, fid: number): { payload: Uint8Array; area: number } {
   let minx = PANEL_W, miny = PANEL_H, maxx = -1, maxy = -1;
   for (let y = 0; y < PANEL_H; y++) {
@@ -407,17 +333,10 @@ function delta(cur: Uint8Array, prev: Uint8Array, fid: number): { payload: Uint8
   return { payload: Uint8Array.from([3, left >> 2, top >> 1, w >> 2, h >> 1, fid & 0xff, (fid >> 8) & 0xff, ...z]), area: w * h };
 }
 
-/** Fill a panel-space rect with white, in the 576×288 window. */
 function fillBlock(gray: Uint8Array, x0: number, y0: number, x1: number, y1: number): void {
   for (let y = y0; y < y1; y++) gray.fill(255, (ORIGIN.y + y) * PANEL_W + ORIGIN.x + x0, (ORIGIN.y + y) * PANEL_W + ORIGIN.x + x1);
 }
 
-/**
- * The text test's frame: every second clip pixel becomes a half-block cell of
- * a 78-column, 20-row mono text wall, which the phone would rasterize on the
- * canvas grid. Each ▀ ▄ █ half is a solid block, so the raster is the block
- * grid itself. Also returns the string, which is what crosses the bridge.
- */
 function textFrame(bit: BitAt): { gray: Uint8Array; text: string } {
   const cols = CLIP_W / 2, rows = CLIP_H / 2;
   const gray = new Uint8Array(PANEL_W * PANEL_H);
@@ -437,7 +356,6 @@ function textFrame(bit: BitAt): { gray: Uint8Array; text: string } {
   return { gray, text: lines.join("\n") };
 }
 
-/** The bitmap test's frame: the 156×80 image element scaled to the canvas, nearest neighbour. */
 function bitmapFrame(bit: BitAt): Uint8Array {
   const gray = new Uint8Array(PANEL_W * PANEL_H);
   for (let y = 0; y < CLIP_H; y++) {
@@ -454,23 +372,20 @@ function bitmapFrame(bit: BitAt): Uint8Array {
   return gray;
 }
 
-/** The miniapp's per-frame 4bpp BMP: what the bitmap test puts across the phone bridge each frame. */
 function bmpBytes(): number {
   const rowBytes = Math.ceil(CLIP_W / 2);
   const paddedRow = (rowBytes + 3) & ~3;
   const headerSize = 14 + 40 + 16 * 4;
   const fileSize = headerSize + paddedRow * CLIP_H;
-  return Math.ceil(fileSize / 3) * 4; // base64
+  return Math.ceil(fileSize / 3) * 4;
 }
 
-// ---- link ----------------------------------------------------------------------------
 const ACK_MS = 8_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let magic = 100;
 const nextMagic = () => (magic = magic >= 255 ? 100 : magic + 1);
 const varint = (v: number) => { const out: number[] = []; do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; out.push(b); } while (v); return out; };
 
-/** Framebuffer lease over sid 0x09 field 101: ['F','C',1,op,nonceLo,nonceHi]. */
 function leasePb(op: number): { pb: Uint8Array; magic: number } {
   const m = nextMagic();
   const ctl = [0x46, 0x43, 1, op, 1, 0];
@@ -503,10 +418,9 @@ async function openLink(): Promise<Link> {
     const { pb, magic: m } = leasePb(op);
     await session.sendPb(0x09, pb, m, { ackTimeoutMs: ACK_MS });
   };
-  await lease(5); // FB_ACQUIRE (90 s, fail-open)
+  await lease(5);
   const renew = setInterval(() => void lease(5).catch((e) => console.error(`lease renewal failed: ${e}`)), 30_000);
 
-  // GLASSLYCFW/38: every payload rides the SID-0xf0 transport; cache messages share one session epoch.
   const transport = new CfwTransport(session, ACK_MS);
   const cache = new CacheLink(transport);
   await cache.reset();
@@ -517,21 +431,15 @@ async function openLink(): Promise<Link> {
       clearInterval(renew);
       try { await send(hide()); } catch {}
       transport.close();
-      await lease(6).catch(() => {});                  // FB_RELEASE
+      await lease(6).catch(() => {});
       hb.stop();
       await session.close();
     },
   };
 }
 
-// ---- the tests -----------------------------------------------------------------------------
 interface Stats { mode: Mode; sent: number; skipped: number; wireBytes: number; bridgeBytes: number; seconds: number; worstAckMs: number; note: string }
 
-/**
- * Play by the clock: the frame due now goes out, one message at a time, and
- * frames the ack cadence cannot keep up with are skipped rather than queued.
- * `render(frame)` returns the payload for the clip frame, or null to skip it.
- */
 async function play(mode: Mode, clip: Clip, link: Link | null, render: (frame: number, sentBefore: number) => { payload: Uint8Array; bridge: number; detail?: string } | null): Promise<Omit<Stats, "note">> {
   const total = clip.count * LOOPS;
   const t0 = performance.now();
@@ -557,7 +465,6 @@ async function play(mode: Mode, clip: Clip, link: Link | null, render: (frame: n
   return { mode, sent, skipped, wireBytes, bridgeBytes, seconds: link ? (performance.now() - t0) / 1000 : total / FPS, worstAckMs };
 }
 
-/** mode 6 keyframe, then mode 3 deltas; a keyframe again every `keyEvery` frames as the phone's insurance does. */
 function rasterRenderer(frameGray: (frame: number) => Uint8Array, bridgeBytes: (frame: number) => number, keyEvery = 60) {
   let prev: Uint8Array | null = null;
   let fid = 0;
@@ -599,13 +506,11 @@ async function runShapes(clip: Clip, link: Link | null): Promise<Stats> {
     const bit = frameBits(clip, f);
     const rects = tracker.track(scaleRects(coverFrameWithin(bit, CLIP_W, CLIP_H, MAX_SHAPE_RECTS), CLIP_W, CLIP_H, CANVAS_W, CANVAS_H));
     const encoded = scene.encode(rects, transitionMs);
-    // ~20 B per rect element across the bridge: id, box, style, transition.
     return { payload: encoded.payload, bridge: rects.length * 20, detail: `${rects.length} rects: ${encoded.sets} set, ${encoded.tweens} tween, ${encoded.deletes} delete` };
   });
   return { ...stats, note: `≤${MAX_SHAPE_RECTS} filled rects with stable ids and a ${transitionMs} ms linear transition: one SHOW per frame, moving parts as TWEENs, new parts as embedded PUTs` };
 }
 
-// ---- main ------------------------------------------------------------------------------------
 console.log(`[clip] decoding ${GIF}`);
 const clip = await loadClip(GIF, FPS, MAX_FRAMES);
 console.log(`[clip] ${clip.source} → ${clip.count} frames of ${CLIP_W}×${CLIP_H} at ${FPS} fps${LOOPS > 1 ? `, ×${LOOPS}` : ""}`);
@@ -619,7 +524,6 @@ try {
     const stats = mode === "text" ? await runText(clip, link) : mode === "bitmap" ? await runBitmap(clip, link) : await runShapes(clip, link);
     results.push(stats);
     if (link) {
-      // Blank between tests, and hand the panel back from the scene to the shadow.
       if (mode === "shapes") await link.send(hide());
       else await link.send(keyframe(new Uint8Array(PANEL_W * PANEL_H)));
       await sleep(800);

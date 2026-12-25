@@ -58,8 +58,6 @@ called via absolute-constant function pointers instead).
 """
 import sys, os, struct, subprocess, json
 
-# Build intermediates (.o, .text.bin) go in g2flash/obj (a sibling of this patches/
-# dir), created on demand, rather than cluttering the source tree next to the .c files.
 OBJ_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "obj")
 
 def obj_path(src, suffix):
@@ -68,10 +66,10 @@ def obj_path(src, suffix):
     stem = os.path.basename(src).rsplit(".", 1)[0]
     return os.path.join(OBJ_DIR, stem + suffix)
 
-R_ARM_THM_CALL         = 10   # BL / BLX  (Thumb-2, 32-bit)
-R_ARM_THM_JUMP24       = 30   # B.W       (Thumb-2, 32-bit)
-R_ARM_THM_MOVW_PREL_NC = 49   # movw rX, #:lower16:(sym - .)   (PC-relative, -fropi)
-R_ARM_THM_MOVT_PREL    = 50   # movt rX, #:upper16:(sym - .)   (PC-relative, -fropi)
+R_ARM_THM_CALL         = 10
+R_ARM_THM_JUMP24       = 30
+R_ARM_THM_MOVW_PREL_NC = 49
+R_ARM_THM_MOVT_PREL    = 50
 
 def resolve_thumb_branch(tbytes, off, target):
     """Rewrite the Thumb-2 BL/B.W at tbytes[off:off+4] to branch to .text offset
@@ -89,7 +87,7 @@ def resolve_thumb_branch(tbytes, off, target):
     j1 = (~(i1 ^ S)) & 1
     j2 = (~(i2 ^ S)) & 1
     hw1 = 0xF000 | (S << 10) | imm10
-    hw2 = (hw2_old & 0xD000) | (j1 << 13) | (j2 << 11) | imm11   # keep bits 15/14(type)/12
+    hw2 = (hw2_old & 0xD000) | (j1 << 13) | (j2 << 11) | imm11
     tbytes[off:off + 4] = bytes([hw1 & 0xFF, hw1 >> 8, hw2 & 0xFF, hw2 >> 8])
 
 def _thumb_movwt_get_imm(hw1, hw2):
@@ -135,11 +133,10 @@ CFLAGS = [
     "-O2", "-ffreestanding", "-fno-jump-tables", "-fomit-frame-pointer",
     "-fno-builtin", "-mno-unaligned-access",
     "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
-    "-fropi",   # PC-relative rodata refs so string literals resolve in-blob (see module docstring)
+    "-fropi",
     "-Wall", "-Wextra",
 ]
 
-# ---- minimal ELF32 LE parser (section headers + symtab) ----
 def parse_elf(path):
     d = open(path, "rb").read()
     assert d[:4] == b"\x7fELF" and d[4] == 1 and d[5] == 1, "not ELF32-LE"
@@ -199,11 +196,6 @@ def compile_text(src, extra=()):
     text = section(secs, ".text")
     text_idx = secs.index(text)
 
-    # Lay out the blob: .text first, then every referenced-able read-only data
-    # section, each aligned to its own sh_addralign. `base[shndx]` maps a section
-    # index to where it starts in the blob, so a symbol's blob address is
-    # base[sym.shndx] + sym.value and a relocation site's blob offset is
-    # base[target_section] + r_offset -- all blob-relative, hence load-independent.
     blob = bytearray(d[text["offset"]:text["offset"] + text["size"]])
     text_len = len(blob)
     base = {text_idx: 0}
@@ -217,7 +209,6 @@ def compile_text(src, extra=()):
         blob += d[s["offset"]:s["offset"] + s["size"]]
     rodata_len = len(blob) - text_len
 
-    # collect all symbols (name, value, size, type, section index)
     symtab = section(secs, ".symtab")
     strtab = secs[symtab["link"]]
     syms = []
@@ -230,27 +221,19 @@ def compile_text(src, extra=()):
         syms.append(dict(name=nm, value=st_value, size=st_size,
                          typ=st_info & 0xf, shndx=st_shndx))
 
-    # Resolve relocations against any section we laid into the blob. clang emits
-    # ELF REL for ARM (`.rel.<sec>`, 8-byte entries, addend in-place); `.rela.*`
-    # (12-byte) is tolerated for iteration. Two families are resolvable, both fully
-    # PC-relative so the fixup is a blob-internal constant:
-    #   * intra-.text BL/B.W  (R_ARM_THM_CALL / JUMP24 to a .text symbol)
-    #   * PC-relative rodata refs (R_ARM_THM_MOVW_PREL_NC / MOVT_PREL, -fropi)
-    # Anything else -- absolute rodata refs, data-to-data pointer relocs, external
-    # branch targets -- is a hard error (no linker to bake in an absolute address).
     bad = []
     for rs in secs:
         if rs["type"] != SHT_REL and not rs["sname"].startswith(".rela"):
             continue
-        target = rs["info"]                 # sh_info = section these relocs apply to
-        if target not in base:              # e.g. .rel.ARM.exidx, .rel.debug_* -> ignore
+        target = rs["info"]
+        if target not in base:
             continue
         ent = 12 if rs["sname"].startswith(".rela") else 8
         for i in range(rs["size"] // ent):
             r_offset, r_info = struct.unpack_from("<II", d, rs["offset"] + i * ent)
             r_type = r_info & 0xff
             sym = syms[r_info >> 8]
-            wpos = base[target] + r_offset  # blob offset of the site being patched
+            wpos = base[target] + r_offset
             if (r_type in (R_ARM_THM_CALL, R_ARM_THM_JUMP24)
                     and target == text_idx and sym["shndx"] == text_idx):
                 resolve_thumb_branch(blob, wpos, sym["value"] & ~1)
@@ -268,10 +251,8 @@ def compile_text(src, extra=()):
                          f"read-only data free of pointers into other data:\n"
                          + "\n".join(bad))
 
-    # collect STT_FUNC symbols for the report / patch_compress
     raw_funcs = [(s["name"], s["value"] & ~1, s["size"])
                  for s in syms if s["typ"] == 2 and s["shndx"] == text_idx]
-    # resolve sizes: st_size, else gap to next function, else end of .text
     raw_funcs.sort(key=lambda x: x[1])
     funcs = []
     for i, (nm, val, sz) in enumerate(raw_funcs):
@@ -298,7 +279,7 @@ def main():
     args = sys.argv[1:]
     as_json = "--json" in args
     args = [a for a in args if a != "--json"]
-    extra = [a for a in args if a.startswith("-")]   # e.g. -DFOO=0x1234
+    extra = [a for a in args if a.startswith("-")]
     src = next(a for a in args if not a.startswith("-"))
 
     try:

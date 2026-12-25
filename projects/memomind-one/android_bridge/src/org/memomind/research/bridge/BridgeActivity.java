@@ -21,7 +21,6 @@ import java.util.Set;
 import java.util.concurrent.*;
 import org.json.JSONObject;
 
-/** Task-local loopback bridge. Connecting never sends an application command. */
 public final class BridgeActivity extends Activity {
     private TextView status;
     private Server server;

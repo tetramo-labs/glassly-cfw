@@ -1,13 +1,3 @@
-/* One read-only query using the pinned vendor updater's packet format.
- * No erase/write-memory/reset commands, command-line addresses or retries.
- * Compile: clang -Wall -Wextra -Werror tools/read_boot_version.c
- *          -framework IOKit -framework CoreFoundation -o build/read_boot_version
- * Usage: build/read_boot_version USB_LOCATION_ID version|identity|app-header|rom-header|boot-entry|radio-id|radio-clock|address-space-check
- *        build/read_boot_version USB_LOCATION_ID app-image OUTPUT_FILE
- *        build/read_boot_version USB_LOCATION_ID arm-rom-api OUTPUT_FILE
- *        build/read_boot_version USB_LOCATION_ID arm-rom-prefix OUTPUT_FILE
- * The required location must come from the observed controller's USB registry.
- */
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/hid/IOHIDManager.h>
 #include <errno.h>
@@ -22,7 +12,7 @@ static unsigned expected_bytes;
 static uint32_t expected_address;
 static FILE *image;
 static uint16_t crc16(const uint8_t *data, unsigned size) {
-    uint16_t crc = 0xffff; /* vendor 0x10009b70, polynomial table at 0x101aee94 */
+    uint16_t crc = 0xffff;
     for (unsigned i=0; i<size; ++i) {
         crc ^= data[i];
         for (unsigned bit=0; bit<8; ++bit) crc = (crc >> 1) ^ ((crc & 1) ? 0xa001 : 0);
@@ -40,26 +30,18 @@ static const uint8_t descriptor[] = {
     0x75,0x08,0x95,0x40,0x81,0x02,0x09,0x04,0x15,0x00,0x26,0x00,0xff,
     0x75,0x08,0x95,0x40,0x91,0x02,0xc0
 };
-/* Captured by inspect_updater.py executing constructor 0x100091c0, PID 9018.
- * Command 5, read four bytes at 0x08014034. Empty payload CRC is 0xffff.
- * Windows adds a report-ID zero byte; IOHIDDeviceSetReport takes ID separately.
- */
 static const uint8_t version_query[64] = {
     0x05,0x05,0,0,0,0x04,0,0xff,0xff,0x04,0,0,0,0x34,0x40,0x01,0x08
 };
 static const uint8_t identity_query[64] = {
     0x05,0x08,0,0,0,0x02,0,0xff,0xff,0x02
 };
-/* Address is the pinned Zero 2 Yichip section's entry, not a guessed location. */
 static const uint8_t app_header_query[64] = {
     0x05,0x05,0,0,0,0x20,0,0xff,0xff,0x20,0,0,0,0,0x80,0x01,0x01
 };
-/* Pinned YC3121 SDK: BT_REV at 0xc8000, BT_STEP at 0xc8001.
- * Read only these two identification bytes, not adjacent control registers. */
 static const uint8_t radio_id_query[64] = {
     0x05,0x05,0,0,0,0x02,0,0xff,0xff,0x02,0,0,0,0,0x80,0x0c,0
 };
-/* SYSCTRL_CLK_CLS from pinned SDK/datasheet; bit 13 gates the BT clock. */
 static const uint8_t radio_clock_query[64] = {
     0x05,0x05,0,0,0,0x04,0,0xff,0xff,0x04,0,0,0,0x6c,0x85,0x0f,0
 };
@@ -79,8 +61,7 @@ static void input(void *context, IOReturn result, void *sender,
            (unsigned)result, (int)type, report_id, (long)length);
     if (result != kIOReturnSuccess || length < 0 || length > 64) return;
     dump("response", report, length);
-    /* ReadHid strips Windows' report-ID byte. The observed protocol reply
-     * itself starts with 00 05; keep the vendor's data offset 18 unchanged. */
+    // external(macOS): reports arrive with the report ID byte that Windows' ReadHid strips, so the vendor's data offset 18 holds.
     if (type == kIOHIDReportTypeInput && report_id == 0 && length >= 18 &&
         report[0] == 0 && report[1] == 5 &&
         report[4] == expected_command && report[5] == 0) {
@@ -131,10 +112,6 @@ int main(int argc, char **argv) {
     int radio_clock = !strcmp(argv[2], "radio-clock");
     expected_bytes = expected_command == 8 || radio_id ? 2 :
         radio_clock || !strcmp(argv[2], "version") ? 4 : 32;
-    /* INIT_OTP from pinned SDK/stock; flash boot entry from independently
-     * captured ARM ROM BL instructions at 0x78c4 and 0x7904. */
-    /* 0x20000 is documented RAM, but could be interpreted by the bootloader
-     * as a flash offset alias of the already-captured 0x01020000 bytes. */
     expected_address = !strcmp(argv[2], "address-space-check") ? 0x20000 :
         radio_clock ? 0xf856c : radio_id ? 0xc8000 : !strcmp(argv[2], "boot-entry") ? 0x01000200 :
         !strcmp(argv[2], "rom-header") ? 0x442c :
@@ -184,11 +161,6 @@ int main(int argc, char **argv) {
         if (!image) { perror("Create new readback file"); status = kIOReturnError; }
     }
     unsigned completed = 0;
-    /* Application extent from stock header; API window covers SDK entries.
-     * ARM ROM [0,0x8000) is documented in YC3121 (BT) V1.7, page 12.
-     * A live read succeeded through 0x7f9f, then lost the boot connection.
-     * Limit verification to that observed prefix; cause of exit is unknown.
-     * None of these ranges includes peripheral space or the radio ROM. */
     uint32_t base = rom_prefix ? 0 : rom_bulk ? 0x4000 : 0x01018000;
     unsigned total = bulk ? (rom_prefix ? 0x7fa0 : rom_bulk ? 0x2000 : 0x11e00) : expected_bytes;
     while (status == kIOReturnSuccess && completed < total) {

@@ -330,7 +330,6 @@ class IineLayoutTests(unittest.TestCase):
     def setUpClass(cls):
         cls.image = TESTER.read_bytes()
         cls.oem = official_application()
-        # The real dump keeps its Sep-format settings; the plan mechanics run on a copy with erased settings.
         blank = bytearray(cls.image)
         blank[0x7d000:0x7f000] = b'\xff' * 0x2000
         cls.blank = bytes(blank)

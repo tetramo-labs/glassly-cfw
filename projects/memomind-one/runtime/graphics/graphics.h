@@ -17,7 +17,6 @@
 #else
 #define MM_GRAPHICS_MAX_MESSAGE MM_GEOMETRY_MAX_MESSAGE
 #endif
-/* Native scheduler ticks: exact profile configures1000Hz (one millisecond). */
 #ifdef MM_FLASH_SCENE
 #define MM_GRAPHICS_LEASE_TICKS 30000u
 void glassly_graphics_detach(void *);
@@ -40,11 +39,6 @@ typedef struct {
     const uint8_t *data;
 } mm_native_image;
 
-/* The display worker serializes all object/timer operations. Request extraction
- * borrows until release(); post() synchronously copies its input. send() borrows
- * its TLV list and copies before returning. No function owns passed heap memory
- * unless stated below. Host tests substitute this table, not firmware addresses.
- */
 typedef struct {
     int (*request_bytes)(void *, const uint8_t **, size_t *);
     void (*release)(void **);
@@ -60,7 +54,7 @@ typedef struct {
     void *(*image_create)(void *parent);
     int (*on_delete)(void *image, mm_callback callback, void *owner);
     void (*image_source)(void *image, const mm_native_image *source);
-    void (*image_delete)(void *image); /* invokes attached DELETE callback */
+    void (*image_delete)(void *image);
     void (*cache_invalidate)(const mm_native_image *);
     void *(*event_userdata)(void *);
     void *(*timer_create)(mm_callback, uint32_t period, void *owner);
@@ -70,11 +64,6 @@ typedef struct {
     uint32_t (*free_bytes)(void);
     uint32_t (*low_water_bytes)(void);
 #ifdef MM_RAW_PRESENT
-    /* Stock framebuffer slices (two 175-row halves of the 600x350 GRAY4 panel,
-     * 320-byte stride, even x in the high nibble). lock takes inclusive rows and
-     * writes the slice mask; submit with a NULL rect releases without presenting,
-     * otherwise it hands the rect {x1,y1,x2,y2} (inclusive) and the slices to the
-     * transfer pipeline, which releases them. Only valid on the display worker. */
     uint32_t (*slice_lock)(uint32_t y1,uint32_t y2,uint32_t auxiliary,uint8_t *mask);
     uint8_t *(*slice_pixels)(int32_t x,int32_t y,uint32_t auxiliary);
     uint32_t (*slice_submit)(uint32_t mask,const uint16_t *rect,uint32_t present);

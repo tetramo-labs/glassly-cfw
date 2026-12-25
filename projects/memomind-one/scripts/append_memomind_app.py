@@ -74,7 +74,6 @@ def append_app(source, payload, *, expected_source_sha256, alignment=4,
         packed_streams[0] = pack_stream(bytes(new_meta))
         packed_streams[APP_INDEX] = pack_stream(bytes(new_app))
         header = bytearray(source[:STREAM_START])
-        # Metadata raw size stays 344; its packed size can change.
         struct.pack_into("<I", header, 0x26, len(packed_streams[0]))
         app_row = TABLE_START + (APP_INDEX - 1) * 16
         struct.pack_into("<II", header, app_row, len(new_app), len(packed_streams[APP_INDEX]))
@@ -116,7 +115,6 @@ def append_app(source, payload, *, expected_source_sha256, alignment=4,
                           "packed_byte_identical": True,
                           "raw_sha256": sha(old["raw"]),
                           "packed_sha256": sha(old["packed"])})
-    # The only changed envelope/table fields may be lengths and their checksums.
     allowed_header = (set(range(6, 10)) | set(range(14, 18)) | set(range(0x26, 0x2a)) |
                       set(range(0x52, 0x5a)) | set(range(HEADER_CRC, HEADER_CRC+4)))
     header_changes = [i for i in range(STREAM_START) if source[i] != output[i]]

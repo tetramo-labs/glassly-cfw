@@ -27,7 +27,6 @@ def main():
         if [v['expression'] for v in old]!=[v['expression'] for v in new]:raise RuntimeError('Original assert expressions changed')
         scenarios=['subset_records','outside_records','compressed_records','skipped_reset_is_not_borrowed','handler_failure']
         for name in scenarios:
-            # All five original scenario bodies remain exactly unchanged.
             pat=r'static void '+name+r'\([^)]*\) \{[\s\S]*?\n\}'
             if re.search(pat,original)[0]!=re.search(pat,port)[0]:raise RuntimeError('Scenario changed '+name)
         if original[original.index('static const uint8_t LEFT_MSG'):original.index('/* A both-lens')] != port[port.index('static const uint8_t LEFT_MSG'):port.index('/* A both-lens')]:raise RuntimeError('Fixtures changed')

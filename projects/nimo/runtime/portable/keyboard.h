@@ -1,4 +1,3 @@
-/* MIT. G2 keyboard state machine port; see KEYBOARD.md. */
 #ifndef MM_PORTABLE_KEYBOARD_H
 #define MM_PORTABLE_KEYBOARD_H
 #include <stdint.h>
@@ -15,9 +14,6 @@ enum { KB_OK, KB_BAD_REQUEST, KB_OFF, KB_BUSY, KB_STALE, KB_NO_SPACE,
        KB_NOT_CONNECTED, KB_NOT_ENCRYPTED, KB_TIMEOUT, KB_NO_MEMORY };
 
 
-/* Compatibility event codes retain G2 wire meaning, not native struct ABI.
- * data: ATT bytes, advertisement bytes, or auth prompt (2 bytes) / normalized
- * comparison value (4-byte little endian, already modulo 1,000,000). */
 typedef struct {
     uint16_t param; uint8_t event,status;
     const uint8_t *data;
@@ -48,7 +44,7 @@ typedef struct {
     uint8_t len, data[KB_HEADER + KB_CHUNK];
 } mm_keyboard_record;
 typedef struct {
-    uint32_t head, tail;                 /* release/acquire publication */
+    uint32_t head, tail;
     uint32_t sequence, drops, reported_drops, deadline, heartbeat, scan_deadline;
     uintptr_t timer;
     uint32_t poll_pending, timer_armed, active;
@@ -62,15 +58,11 @@ typedef struct {
 } mm_keyboard;
 
 
-/* Caller owns context and timer. Init fresh storage; no allocation by core.
- * Exactly one serialized producer calls control/event/poll/lost; one timer
- * consumer calls tick. Callbacks must obey documented non-reentrancy rules. */
 int mm_keyboard_init(mm_keyboard *,const mm_keyboard_platform *,uintptr_t timer);
 int mm_keyboard_validate_control(const uint8_t *,size_t);
 void mm_keyboard_control(mm_keyboard *,const uint8_t *,size_t);
 int mm_keyboard_handle_event(mm_keyboard *,const mm_keyboard_event *);
 void mm_keyboard_poll(mm_keyboard *);
 void mm_keyboard_tick(void *);
-/* Owner calls when an upstream owned event is lost before the relay queue. */
 void mm_keyboard_lost(mm_keyboard *);
 #endif

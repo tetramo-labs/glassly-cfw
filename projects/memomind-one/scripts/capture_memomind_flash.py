@@ -38,7 +38,6 @@ def acquire(client, regions, output, save, *, expected_app_prefix=None):
         raise ValueError('Known app-header prefix must contain 32..256 bytes')
     if any(name != 'app-header' for name in regions) and expected_app_prefix is None:
         raise ValueError('Acquire and independently verify the app header before other regions')
-    # Avoid beginning any read if an output would be overwritten.
     names = list(regions)
     if regions and 'app-header' not in names:
         names.insert(0, 'app-header')

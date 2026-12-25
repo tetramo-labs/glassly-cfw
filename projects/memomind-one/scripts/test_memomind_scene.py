@@ -12,7 +12,6 @@ from probe_memomind_scene import smoke
 CAPS={'glassly':'graphics-runtime','abi':1,'profile':'H001Y-1.0.3.127',
       'width':600,'height':350,'modes':[11,19,20,36,37,38,39,40,41],
       'maxMessageBytes':8192,'storeKiB':64,'builtinText':False,'emptyGeometry':'lease-only'}
-# A lean revision 23+ build: no profile, modes or emptyGeometry; 8192-byte requests, 65535 assembled.
 LEAN_CAPS={'glassly':'graphics-runtime','abi':1,'width':600,'height':350,'version':'GLASSLYCFW/27',
            'displayOwner':'minimal','maxMessageBytes':65535,'maxWireMessageBytes':8192,
            'largeMessage':{'mode':127,'chunkBytes':1024,'crc':'crc32-ieee'},'storeKiB':256,

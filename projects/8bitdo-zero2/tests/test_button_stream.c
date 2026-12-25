@@ -84,7 +84,6 @@ static void overflow_and_wrap(void) {
         assert(mask(&out) == i && out.last[2] == (uint8_t)(i + 2));
         assert(out.last[3] == 0);
     }
-    /* Overflow while the initial baseline is still waiting. */
     z2_stream_init(&s); out.blocked = 1;
     for (uint32_t i = 0; i <= 16; i++)
         z2_stream_poll(&s, 1, 0, 1, 1, i, send_packet, &out);
@@ -96,8 +95,6 @@ static void overflow_and_wrap(void) {
 static void stress(void) {
     struct z2_stream s; struct sink out = {0}; z2_stream_init(&s);
     uint32_t rng = 1;
-    /* Compare every accepted packet to a separate FIFO model across random
-     * input changes, backpressure, wrapping, overflow and session resets. */
     uint32_t q[16], observed = 0, epoch = 0; unsigned count = 0, seq = 0, flags = 0;
     int ready = 0;
     for (unsigned i = 0; i < 100000; i++) {

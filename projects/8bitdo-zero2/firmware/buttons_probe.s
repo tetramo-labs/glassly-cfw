@@ -2,7 +2,6 @@
 .cpu cortex-m0
 .thumb
 .text
-// Sparse anchors: builders copy only audited hooks, pool count and tail.
 .org 0x1918
     bl .Lcontrol
 .org 0x1ae0
@@ -20,7 +19,7 @@
 .org 0x6e50
 .Lincrement_idle:
 .org 0x7080
-.Lpairing_mode:            // Bit 6 of 0x201dc, set by pairing entry 0x0101b5d8.
+.Lpairing_mode:
 .org 0x764c
 .Lgpio:
 .org 0x82c8
@@ -30,15 +29,15 @@
 .org 0xbad0
 .Lcancel_watchdog:
 .org 0xbbba
-    movs r2, #2            // Keep third 600-byte block out of OEM free list.
+    movs r2, #2
 .org 0xc304
-    bl .Lled_pairing       // LED pattern selector's pairing-flag test.
+    bl .Lled_pairing
 .org 0xc354
-    bl .Lled_link          // LED pattern selector's HID-state read.
+    bl .Lled_link
 .org 0xc5ee
-    bl .Lled_snapshot      // LED tick snapshot compare.
+    bl .Lled_snapshot
 .org 0xc62e
-    bl .Lled_snapshot      // LED tick snapshot store.
+    bl .Lled_snapshot
 
 .org 0x11c04
 .Lreset:
@@ -56,7 +55,6 @@
     bl .Lstock_connect
     pop {r4,pc}
 .Lcontrol:
-    // Matched FF13 write. A1 starts a new session, A0 stops. Other values ignored.
     push {r4,lr}
     bl .Lclear_idle
     cmp r6, #3
@@ -88,7 +86,6 @@
     pop {r4,pc}
 
 .Lpoll:
-    // Timer owner, ahead of OEM input congestion gates. 48-byte local frame.
     push {r4,r5,r6,r7,lr}
     sub sp, #28
     str r0, [sp, #24]
@@ -104,7 +101,6 @@
     cmp r0, #0
     beq .Ldone
     bl .Lgpio
-    // Whole-mask, two-consecutive-sample qualification; no millisecond claim.
     ldrh r1, [r4]
     strh r0, [r4]
     cmp r0, r1
@@ -147,7 +143,7 @@
     ldr r0, [r0]
     movs r1, #64
     tst r0, r1
-    beq .Ldone             // Retain queue until command-09 zero-status ACK.
+    beq .Ldone
     movs r0, #0
     strb r0, [r4, #9]
     ldrb r0, [r4, #6]
@@ -164,7 +160,7 @@
     cmp r0, #0
     bne .Lrestore
     bl .Lcapacity
-    cmp r0, #13            // IPC header 3 + handle 2 + packet 8; reserve one.
+    cmp r0, #13
     bls .Lrestore
     ldr r0, .Ldescriptor
     str r0, [sp]
@@ -174,19 +170,19 @@
     ldrh r0, [r0]
     ldr r1, .Ltag
     orrs r0, r1
-    str r0, [sp, #8]       // handle LE16, 47 04
-    ldrh r0, [r4, #6]      // sequence, flags
+    str r0, [sp, #8]
+    ldrh r0, [r4, #6]
     ldrb r1, [r4, #4]
     lsls r1, r1, #1
     adds r1, #12
     ldrh r1, [r4, r1]
     lsls r1, r1, #16
     orrs r0, r1
-    str r0, [sp, #12]      // sequence, flags, mask LE16
+    str r0, [sp, #12]
     ldr r0, [sp, #12]
-    str r0, [r4, #44]     // Retain in-flight sequence/flags/mask until ACK/reset.
+    str r0, [r4, #44]
     movs r0, #0
-    str r0, [sp, #16]      // remaining two mask bytes are zero
+    str r0, [sp, #16]
     ldr r5, .Lack
     ldr r0, [r5]
     movs r1, #64
@@ -210,15 +206,13 @@
     msr primask, r7
 .Ldone:
     ldr r0, [sp, #24]
-    bl .Lstock_input       // Preserve OEM reports and its return/idle policy.
+    bl .Lstock_input
     add sp, #28
     pop {r4,r5,r6,r7,pc}
 .Lled_pairing:
-    // Stock HID connect clears the pairing flag; hide it while BLE is connected.
     movs r0, #0
     b .Lled_flag
 .Lled_snapshot:
-    // Snapshot value 2 while BLE is connected, so link changes reselect.
     movs r0, #2
 .Lled_flag:
     ldr r1, .Lble
@@ -231,7 +225,6 @@
 .Lled_flag_done:
     bx lr
 .Lled_link:
-    // A BLE connection selects the stock HID-connected LED branch. r0 only.
     ldr r0, .Lble
     ldrb r0, [r0]
     cmp r0, #2

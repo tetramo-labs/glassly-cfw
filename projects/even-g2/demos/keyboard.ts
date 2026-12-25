@@ -39,8 +39,6 @@ try {
   let lastDebugStatus = "";
   client = new KeyboardClient({ async send(pb, magic) {
     await session.sendPb(9, pb, magic, { arm: "R", ackTimeoutMs: 4000 });
-    // The stock settings ACK only acknowledges parsing. Private field 131
-    // carries the actual asynchronous command result.
   } }, {
     keys(events) { for (const e of events) console.log(`${e.down ? "down" : "up  "} ${keyName(e.page, e.usage)}`); },
     gap() { console.log("keyboard stream reset/gap: cleared held keys"); },
@@ -108,5 +106,4 @@ try {
 } finally {
   off?.(); client?.close(); await session.close();
 }
-// Noble's native Bluetooth event loop can keep Bun alive after disconnect.
 process.exit(0);

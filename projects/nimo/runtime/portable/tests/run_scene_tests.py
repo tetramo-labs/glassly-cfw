@@ -35,7 +35,7 @@ def main():
         return result
     try:
         for name,digest in pin['files'].items():
-            if name=='LICENSE':continue  # not a test input
+            if name=='LICENSE':continue
             if hashlib.sha256((reference/name).read_bytes()).hexdigest()!=digest:raise RuntimeError('Source mismatch '+name)
         os.environ['GLASSLY_G2_REFERENCE']=str(reference)
         run('generated-source-check',[sys.executable,'-I',ROOT/'tests/prepare_scene_port.py','--check'])

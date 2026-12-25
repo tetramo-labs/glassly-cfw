@@ -1,11 +1,9 @@
 import Foundation
 
-/// Cooked events; correlate with physical presses before assigning actions.
 public struct ButtonRecord: Equatable, Encodable, Sendable {
     public let tick: UInt32
     public let sequence: UInt32
     public let identifier: UInt16
-    /// Cooked class: 2 buttons/navigation, 3 IMU gestures, 8 wear state, 9 wake word.
     public let classID: UInt8
     public enum PrimaryAction: UInt16, Sendable {
         case single = 0x1F7B, double, long, veryLong, release
@@ -15,8 +13,6 @@ public struct ButtonRecord: Equatable, Encodable, Sendable {
         classID == 2 ? PrimaryAction(rawValue: identifier) : nil
     }
 
-    /// Stock IMU gesture identifiers (`app_gmimu`): the head raise/lower pair is the
-    /// dashboard's head-up gesture; timeouts fire when the pose outlasts settings 5005/5006.
     public enum IMUGesture: UInt16, Sendable {
         case nod = 1, headRaise, headLower, shake, raiseTimeout, lowerTimeout, left, right
     }
@@ -25,19 +21,15 @@ public struct ButtonRecord: Equatable, Encodable, Sendable {
         classID == 3 ? IMUGesture(rawValue: identifier) : nil
     }
 
-    /// The wear sensor's reading (GLASSLYCFW/29): true worn, false not worn.
     public var worn: Bool? {
         classID == 8 ? identifier == 1 : nil
     }
 
-    /// The glasses' own detector heard "Hey Memo" (GLASSLYCFW/31).
     public var isWakeWord: Bool {
         classID == 9
     }
 }
 
-/// What a subscription records. From GLASSLYCFW/31 `nodShake` and `leftRight` also run the
-/// detector for that pair; the glasses run one pair at a time and `nodShake` wins.
 public struct ObserverMask: OptionSet, Equatable, Sendable {
     public let rawValue: UInt8
     public init(rawValue: UInt8) {
@@ -48,7 +40,6 @@ public struct ObserverMask: OptionSet, Equatable, Sendable {
     public static let nodShake = Self(rawValue: 8), leftRight = Self(rawValue: 16), wakeWord = Self(rawValue: 32)
     public static let maximum: UInt8 = 63
 
-    /// A hit stays readable after an in-place mask change drops `wakeWord`.
     func records(classID: Int64, identifier: UInt32) -> Bool {
         switch (classID, identifier) {
         case (2, 0x1F7B ... 0x1F7F), (2, 0x1FB0 ... 0x1FB9): contains(.buttons)
@@ -69,7 +60,6 @@ public struct ButtonSnapshot: Equatable, Encodable, Sendable {
     public let acknowledged: UInt32
     public let drops: UInt32
     public let exhausted: Bool
-    /// Subscribed classes as `ObserverMask` bits; 0 while inactive.
     public let mask: UInt8
     public let records: [ButtonRecord]
 
@@ -120,7 +110,6 @@ public struct ButtonSnapshot: Equatable, Encodable, Sendable {
     }
 }
 
-/// Serialize with GMSession. Save polls before acknowledging; errors stop the client.
 public final class ButtonObserverClient {
     private let session: GMSession
     private var event: UInt8
@@ -162,7 +151,6 @@ public final class ButtonObserverClient {
         }
     }
 
-    /// `mask` selects the cooked classes as `ObserverMask` bits.
     public func subscribe(nonce newNonce: UInt32, mask newMask: UInt8 = 1) throws -> ButtonSnapshot {
         try requireProtocol(nonce == 0 && newNonce != 0 && (1 ... ObserverMask.maximum).contains(newMask), "Subscribe requires a fresh nonzero nonce and a class mask")
         mask = newMask

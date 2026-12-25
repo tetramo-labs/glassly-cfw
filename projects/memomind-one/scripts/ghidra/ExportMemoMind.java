@@ -9,7 +9,6 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.regex.Pattern;
 
-// Export focused static observations from an owned raw-image analysis project.
 public class ExportMemoMind extends GhidraScript {
     @Override public void run() throws Exception {
         Path out = Paths.get(getScriptArgs()[0]);

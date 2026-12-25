@@ -1,19 +1,4 @@
 #!/usr/bin/env bun
-// Switch the BLE link between the stock connection profile and the 7.5 ms fast
-// profile, or query it. The firmware default is stock.
-//
-//     bun ble-mode.ts            # query
-//     bun ble-mode.ts fast       # 7.5 ms interval, latency 0, slow mode suppressed
-//     bun ble-mode.ts stock      # back to the stock 15-30 ms / slow-mode behaviour
-//
-// Each lens has its own link, so the control (sid 0x09 field 127, ['B','L',1,op])
-// goes to both arms. It is paired with a basic-settings read so the reply
-// arrives; the reply's field 128 carries the state:
-//   ['B','L',1, fast, side, wantedMode, appliedMode, min16, max16, latency16,
-//    liveInterval16, liveLatency16]
-// Interval units are 1.25 ms. Modes: 0xa3 fast, 0xa4 slow, 0 = update pending.
-// The first triple is the profile the last request asked for; the live pair is
-// what the central actually granted (older builds omit it).
 
 import { G2Session } from "g2-kit/ble";
 import { describeCfw, findLenDelimField, queryGlasslyCfw, REQUIRED_REVISION } from "./glassly-cfw";
@@ -30,7 +15,6 @@ let magic = 40;
 const nextMagic = () => (magic = (magic % 200) + 1);
 const varint = (v: number) => (v < 128 ? [v] : [(v & 127) | 128, v >>> 7]);
 
-// commandId=2, magicRandom, field 4 = basic-settings read, field 127 = control.
 function controlPb(m: number): Uint8Array {
   const ctl = [0x42, 0x4c, 1, op];
   return Uint8Array.from([8, 2, 16, ...varint(m), 0x22, 2, 8, 1, 0xfa, 0x07, ctl.length, ...ctl]);

@@ -26,7 +26,7 @@ class Machine:
   o=0x04399fc8-BASE;m.mem_write(0x0200f8b8,body[o:o+0x1e78])
   m.mem_write(BSS,b'\xa5'*(END-BSS));m.mem_write(BSS-16,b'\x69'*16);m.mem_write(END,b'\x7e'*32)
   m.mem_map(0x03000000,0x20000);m.mem_map(RET,4096,u.UC_PROT_READ|u.UC_PROT_EXEC)
-  m.mem_write(RET,bytes.fromhex('67800000')) # decoded stop sentinel, never executed
+  m.mem_write(RET,bytes.fromhex('67800000'))
   self.stage='clear';self.stop=0x041fb252;self.done=False;self.depth=0;self.count=0;self.min_sp=SP
   self.calls=[];self.takes=0;self.gives=0;self.writes=0
   self.reg=lambda i:getattr(r,'UC_RISCV_REG_X'+str(i))
@@ -79,7 +79,6 @@ class Machine:
   bss_before=self.bytes(BSS,OLD-BSS)
   assert self.call(0x0433c5a8)==0
   assert [self.word(TABLE+i) for i in (0,4,8,12)]==[2,self.start,END,self.start]
-  # Outside the existing first pool-registration slot, original globals unchanged.
   bss_after=self.bytes(BSS,OLD-BSS)
   assert all(a==b or TABLE<=BSS+i<TABLE+16 for i,(a,b) in enumerate(zip(bss_before,bss_after)))
   assert self.bytes(TABLE+16,64)==bytes(64),'additional pool registered'

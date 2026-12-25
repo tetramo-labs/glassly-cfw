@@ -7,7 +7,6 @@ from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_AR
 
 from check_arm_link import CURRENT, HEAP, STOP, Link, apply_patches, build
 
-# The stock normal-priority queue and 16-bit sequence counter in rnlink's enqueue routine.
 QUEUE = 0x1975D974
 SEQUENCE = 0x1975D97C + 0x16
 
@@ -26,7 +25,7 @@ class Uplink(Link):
 
     def service(self, u, address, size, name):
         if name == "rnlink_if_send_payload":
-            return  # Run the stock function, including its return value.
+            return
         a, b, c = (u.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
         if name in ("connected", "ble"):
             result = 1

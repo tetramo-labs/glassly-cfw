@@ -35,7 +35,6 @@ def validate_topology(result):
     if ((not result['xip1ProbeValid'] and result['xip1LegacyId']) or
             (result['xip1ProbeValid'] and result['xip1Driver'] != 1)):
         raise FlashReadProtocolError('Legacy ID lacks a valid device-specific probe')
-    # consistent=0 is recorded evidence, never silently promoted to a preflight pass.
 
 def validate_badmap(result):
     _identity(result)

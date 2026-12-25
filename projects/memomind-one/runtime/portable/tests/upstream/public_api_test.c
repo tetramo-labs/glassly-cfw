@@ -1,4 +1,3 @@
-/* MIT. Portable boundaries independent of the G2 native test shim. */
 #include "upstream.h"
 #include <assert.h>
 #include <stdio.h>
@@ -47,7 +46,6 @@ int main(void){
     a.fail=0;a.sends=0;assert(mm_upstream_settings_send(1,9,buf,4,256,&ext,1,1,battery,send,&a)==0 && a.sends==2);
     a.sends=0;ext.data=buf;assert(mm_upstream_settings_send(1,9,buf,4,256,&ext,1,1,battery,send,&a)==-1 && !a.sends);
     for(unsigned m=0;m<256;m++){uint8_t mode=(uint8_t)m;unsigned v=m&127;int expected=v==3||v==6||v==8||v==9||v==11||v==15||v==19||v==20||v==36||(v>=37&&v<=41);assert(mm_upstream_shadow(&mode,1)==expected);}
-    /* Source precedence, fallback metadata, stale capture and bounded packet. */
     x.compass_forward=1;mm_upstream_capture capture={.grv=1,.gmrv=1,.gmrv_heading=1,.mag_seen=1,.cached_accuracy=2,.cached_anomalies=1};
     mm_upstream_capture_sample(&x,19,0x12345678,&capture);assert(x.compass_samples[19].source==2 && x.compass_samples[19].flags==0x83 && x.compass_samples[19].accuracy==2);
     assert(!y.compass_samples[19].flags);mm_upstream_record records[20]={0};records[19].timestamp=0x12345678;records[19].heading_valid=1;

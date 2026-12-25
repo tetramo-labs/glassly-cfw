@@ -43,8 +43,6 @@ def build():
     _, base, _ = build_ble()
     if base[TAIL:] != bytes(len(base)-TAIL):
         raise ValueError('Expected stock-cleared tail; preserve unknown live baselines')
-    # The zero initializer's source is the tail, but it only uses destination
-    # and length. Pin its implementation, independently exercised in the audit.
     if base[0xb342:0xb350].hex() != '002001e001c1121f002afbd17047':
         raise ValueError('Zero initializer changed; reaudit placement')
     out = ROOT / 'build/notify-probe'

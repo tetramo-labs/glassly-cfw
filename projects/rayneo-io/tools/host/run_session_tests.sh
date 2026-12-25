@@ -1,5 +1,4 @@
 #!/bin/bash
-# Host check of the phone session: link loss, the wake takeover, PAGE_OPEN renewal and the uplink ring (page.c, link.c).
 set -e
 cd "$(dirname "$0")/../.."
 OUT=${OUT:-/tmp/rayneo-session-tests}

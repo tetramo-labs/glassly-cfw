@@ -1,4 +1,3 @@
-/* Actual broker/COW/native binding with pthread queue/task and flash mocks. */
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>

@@ -1,4 +1,3 @@
-/* Exact-version development payload. Packaging applies all required hooks. */
 ENTRY(gb_task_entry)
 gb_stock_ccc = 0x01e041b6;
 gb_stock_att = 0x01e034b4;

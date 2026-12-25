@@ -37,7 +37,7 @@ def build(package, profile, key):
     files = [row for row in manifest['files'] if row['file'] == 'app_update.bin']
     if len(files) != 1 or files[0]['load_address'] != 0xC200 or files[0]['image_index'] != '0':
         raise FirmwareError('Unexpected application manifest')
-    manifest['files'] = files  # App only: never update the network core for this MVP.
+    manifest['files'] = files
     manifest['files'][0]['size'] = len(patched)
     output = io.BytesIO()
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_STORED) as archive:
@@ -60,8 +60,6 @@ def main():
     from cfw.plan import plan_image
     reports = {}
     for path, profile in zip(paths, profiles):
-        # Each base has its own cache. Never apply a 1.6.3 profile to the old
-        # marker cache, or quietly reuse one archive for a mixed-base build.
         cache = ROOT / profile.get('stock_cache', 'build/g1-mvp/stock-firmware.zip')
         replay_cache = args.out / path.stem / 'stock-firmware.zip'
         if args.stock:
@@ -76,7 +74,6 @@ def main():
         else:
             raise FirmwareError(f"Supply --stock with the pinned {profile.get('base_version', '')} ZIP "
                                 f"(SHA-256 {profile['package_sha256']}); no verified download URL is recorded")
-        # The marker profile keeps its historical output directory.
         out = args.out / ('g1-mvp' if path.stem.endswith('marker') else path.stem)
         image, archive = build(package, profile, PUBLIC_KEY.read_bytes())
         with zipfile.ZipFile(io.BytesIO(package)) as source:

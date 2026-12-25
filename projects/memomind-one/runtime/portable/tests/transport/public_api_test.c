@@ -1,4 +1,3 @@
-/* MIT. Portable API failure, boundary and teardown tests. */
 #include "transport.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -57,17 +56,17 @@ static void framing(void) {
     for(unsigned cut=1;cut<n;cut++) {
         setup(&c,&h,64,0);
         assert(packet(&c,1,255,0x81,p,(uint16_t)cut)==0);
-        assert(packet(&c,1,0,0x41,p+cut,(uint16_t)(n-cut))==0); /* sequence wrap */
+        assert(packet(&c,1,0,0x41,p+cut,(uint16_t)(n-cut))==0);
         assert(h.calls==1 && h.sends==1 && h.reply_kind[0]==1 && !memcmp(h.last,msg,4));
         finish(&c,&h);
     }
     setup(&c,&h,64,0);
     assert(packet(&c,1,5,0x81,p,6)==0 && h.live==1);
     assert(packet(&c,1,7,1,p,1)==10 && h.calls==0 && h.sends==1 && h.live==0);
-    assert(packet(&c,1,8,1,p,n)==10 && h.sends==1); /* abort reported once */
+    assert(packet(&c,1,8,1,p,n)==10 && h.sends==1);
     assert(packet(&c,1,9,0xc1,p,n)==0 && h.calls==1);
     assert(packet(&c,1,10,0x81,p,1)==0);
-    assert(packet(&c,1,11,0xc1,p,n)==0 && h.calls==2 && h.sends==4); /* partial reset NACK+ACK */
+    assert(packet(&c,1,11,0xc1,p,n)==0 && h.calls==2 && h.sends==4);
     assert(packet(&c,1,12,0x81,p,1)==0);
     assert(mm_transport_receive(&c,1,13,0x41,NULL,1,40)==10 && h.live==0);
     assert(packet(&c,0,13,0xc1,p,n)==10);
@@ -89,7 +88,7 @@ static void limits_crc_and_recovery(void) {
     p[3]^=1;p[0]=1;
     assert(packet(&c,1,2,0xc1,p,n)==0 && c.nack_reason==MM_NACK_CONTEXT && h.calls==0);
     p[0]=9;
-    assert(packet(&c,1,3,0xc1,p,n)==0 && h.calls==1); /* explicit context reset recovers */
+    assert(packet(&c,1,3,0xc1,p,n)==0 && h.calls==1);
     h.handler_fail=1;
     assert(packet(&c,1,4,0xc1,p,n)==0 && c.nack_reason==MM_NACK_HANDLER);
     finish(&c,&h);
@@ -107,7 +106,7 @@ static void replies_history_and_origins(void) {
     assert(packet(&c,1,8,0xc1,p,n)==6 && h.calls==2);
     p[0]=1;h.send_fail=0;
     assert(packet(&c,1,9,0xc1,p,n)==0 && h.calls==3);
-    assert(h.reply_size[3]==16 && h.reply[3][9]==8); /* history repairs lost ACK without repeat */
+    assert(h.reply_size[3]==16 && h.reply[3][9]==8);
     p[0]=9;h.reply_n=2;h.fail_reply_only=1;
     assert(packet(&c,1,10,0xc1,p,n)==6 && h.calls==4 && h.sends==6);
     h.fail_reply_only=0;h.reply_n=0;h.report_too_large=1;
@@ -149,7 +148,7 @@ static void compression_and_teardown(void) {
         (void)packet(&c,1,1,0xc1,p,n);
         assert(h.calls==0);finish(&c,&h);
     }
-    setup(&c,&h,64,1); /* compressed wire fits; expansion exceeds policy */
+    setup(&c,&h,64,1);
     assert(packet(&c,1,1,0xc1,p,n)==0 && h.calls==0 && c.nack_reason==MM_NACK_INFLATE && h.live==0);
     finish(&c,&h);
     setup(&c,&h,512,0);assert(packet(&c,1,1,0xc1,p,n)==0 && c.nack_reason==MM_NACK_INFLATE);finish(&c,&h);
@@ -159,7 +158,7 @@ static void compression_and_teardown(void) {
     assert(packet(&c,1,1,0xc1,p,n)==0 && c.nack_reason==MM_NACK_INFLATE && h.calls==0);finish(&c,&h);
     n=compressed_record(p,msg,sizeof msg,0);setup(&c,&h,512,1);
     assert(packet(&c,1,1,0xc1,p,n)==0 && h.live>0);
-    assert(packet(&c,1,2,0x81,p,6)==0 && h.live>0);finish(&c,&h); /* retained decoder + partial input */
+    assert(packet(&c,1,2,0x81,p,6)==0 && h.live>0);finish(&c,&h);
 }
 static void maximum_record(void) {
     mm_transport c;harness h;uint8_t *p=malloc(65540),*msg=malloc(65535);assert(p && msg);

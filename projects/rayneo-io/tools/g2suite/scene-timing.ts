@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-// First render and subsequent screen-update latency. Start rayneo-io bridge,
-// then run `bun scene-timing.ts`; --dry-run only checks/prints the payloads.
 import { CacheLink, CfwTransport, RayNeoBridge, record as wireRecord } from "./rayneo-transport";
 import { inlineText, putObject, record, show, T, REPLY } from "./object-cache";
 

@@ -13,7 +13,6 @@ from usb_transport import LinkError
 class JumpResidueLink(RomLink):
     def expected_residue(self, cdb, out, n):
         expected = super().expected_residue(cdb, out, n)
-        # Reproduce the historical zero-residue policy that captured this evidence.
         return 0 if cdb[:2] == b'\xfb\x08' else expected
     def transfer(self, ep, value):
         data = super().transfer(ep, value)
@@ -25,7 +24,7 @@ class JumpResidueLink(RomLink):
 class ReadLoadedTests(unittest.TestCase):
     def test_prepared_evidence_requires_all_commands_and_hashes(self):
         link = JumpResidueLink()
-        link.tag = 1  # Recorded INQUIRY was command 1.
+        link.tag = 1
         meta = dict(operation='backup', complete=False, flash_modified=False,
                     usb_location='0x2100000', inquiry=IDENTITY.hex())
         with self.assertRaises(LinkError):

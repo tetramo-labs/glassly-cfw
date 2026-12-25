@@ -1,4 +1,4 @@
-/* Pre-stock call wrapper; native caller may be only eight-byte aligned. */
+/* external(MemoMind firmware): callers may supply only 8-byte stack alignment. */
 .option norelax
 .section .text.glassly_notification_entry,"ax",@progbits
 .align 1

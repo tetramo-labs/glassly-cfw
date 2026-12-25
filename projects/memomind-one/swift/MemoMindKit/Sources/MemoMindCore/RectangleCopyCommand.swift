@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Wire contract: G2 commit1a6db4fd75de202a96599cc8f9f12fa721e7c3ce,
-// patches/zlib_glue.c mode9 image_dispatch branch. MIT: LICENSE.
 import Foundation
 
-/// Integer pixel coordinates; validation happens when constructing a command.
-/// Unlike mode3, mode9 permits odd coordinates and dimensions.
 public struct RasterRectangle: Equatable, Codable {
     public let x: Int
     public let y: Int
@@ -34,14 +30,6 @@ public enum RectangleCopyCommandError: Error, Equatable, LocalizedError {
 }
 
 public extension RasterCommands {
-    /// Mode9: [09][source x,y,width,height LE16][destination x,y,width,height LE16].
-    /// Always17 bytes, with no RLE/zlib or transport envelope. Both rectangles must
-    /// fit600x350; overlap and self-copy are allowed, with native memmove semantics.
-    /// This is the ordinary shared-pair encoding for MemoMind's single display.
-    /// Upstream89 instead contains first/left and second/right pairs; the MemoMind
-    /// receiver selects first/left, but this API does not manufacture a second lens.
-    /// Requires native mode9 capability; the function does not send/present pixels,
-    /// acquire a display lease, establish the existing raster, or enforce sequencing.
     static func rectangleCopy(source: RasterRectangle, destination: RasterRectangle) throws -> Data {
         guard source.fitsDisplay else { throw RectangleCopyCommandError.invalidSource }
         guard destination.fitsDisplay else { throw RectangleCopyCommandError.invalidDestination }

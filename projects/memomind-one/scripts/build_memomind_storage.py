@@ -13,7 +13,6 @@ from build_memomind_graphics import construct_graphics, BODY_BASE, _guard_final_
 from memomind_ota import repack, require, sha, unpack_ota
 
 FORMAT = 'memomind-external-store-runtime-v1'
-# Reviewed H001Y 1.0.3.127 instruction witnesses. No caller-supplied edits.
 PATCHES = (
     (0x042a44d8, '37063000', '37062000', 'primary mount capacity'),
     (0x042a4516, '37063000', '37062000', 'repair mount capacity'),

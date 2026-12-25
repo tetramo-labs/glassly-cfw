@@ -24,7 +24,6 @@ int main(void) {
     }
     uint32_t aligned[CFW_W / 4]; uint8_t *l8 = (uint8_t *)aligned;
     uint16_t packed[CFW_W / 2 + 2]; uint8_t *g4 = (uint8_t *)packed;
-    // Test the LCDC's alternating 4-/2-byte row alignment and every L8 level.
     for (unsigned shift = 0; shift <= 2; shift += 2) for (unsigned seed = 0; seed < 256; seed++) {
         memset(g4, 0xaa, sizeof packed);
         for (unsigned x = 0; x < CFW_W; x++) l8[x] = (uint8_t)(seed + x * 37u);

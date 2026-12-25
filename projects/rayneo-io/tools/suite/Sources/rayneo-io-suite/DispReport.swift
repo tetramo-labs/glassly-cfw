@@ -1,10 +1,3 @@
-//
-//  DispReport.swift
-//
-//  Decodes the revision 5 display-probe report (patches/disp.c, kind 0x19):
-//  the stock LVGL fbdev driver's geometry plus the LCDC parallax state.
-//
-
 import Foundation
 
 struct DispReport {

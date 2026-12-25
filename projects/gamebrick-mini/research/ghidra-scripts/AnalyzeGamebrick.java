@@ -1,4 +1,3 @@
-// Import and annotate the exact stock Gamebrick Q32S app. Generated C is advisory.
 // @category Gamebrick
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
@@ -20,10 +19,8 @@ public class AnalyzeGamebrick extends GhidraScript {
   Memory mem=currentProgram.getMemory();
   MemoryBlock ram=mem.createInitializedBlock("RAM",toAddr(0),0xc000,(byte)0,monitor,false);
   ram.setWrite(true); ram.setExecute(true);
-  // Startup copies, recovered from 0x01e0016c and 0x01e00192.
   mem.setBytes(toAddr(0x840),bytes,0x2dea8,0xc60);
   mem.setBytes(toAddr(0x40c0),bytes,0x2eb08,0x1d88);
-  // Only seed call candidates whose destination begins with a recognized prologue.
   for(String line:Files.readAllLines(Path.of(args[1]))) {
    if(line.isBlank()) continue;
    String[] parts=line.split(" ",2); Address a=toAddr(Long.parseLong(parts[0],16));
@@ -31,7 +28,6 @@ public class AnalyzeGamebrick extends GhidraScript {
    if(f==null) f=createFunction(a,parts.length>1?parts[1]:null);
    else if(parts.length>1) f.setName(parts[1],SourceType.USER_DEFINED);
   }
-  // ROM stubs are named from the pinned SDK, without inventing ROM contents.
   mem.createUninitializedBlock("MASKROM",toAddr(0x100000),0x10000,false);
   for(String line:Files.readAllLines(Path.of(args[3]))) {
    java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\s*(\\w+) = ABSOLUTE\\(0x([0-9a-fA-F]+)\\);").matcher(line);

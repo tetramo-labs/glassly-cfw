@@ -87,8 +87,6 @@ class Tests(unittest.TestCase):
  def test_identity_and_maximum_carrier(self):
   m=FlashMachine();cap,_=m.service(0x7e)
   self.assertEqual((cap['version'],cap['storeKiB'],cap['maxMessageBytes'],cap['leaseTicks']),('GLASSLYCFW/1',256,65535,30000))
-  # Original zero-count bundle intentionally ignores trailing bytes. Exercise
-  # every byte through outer ingress without inventing a second scene parser.
   command=bytes([8,0])+bytes((i*37)&255 for i in range(65533))
   _,values=m.carrier(command);self.assertEqual(values[0]['result'],'ok')
   _,values=m.send_scene(struct.pack('<BBII',127,2,7,zlib.crc32(command)),patch_epoch=False)

@@ -2,17 +2,8 @@
 #include <stdint.h>
 #include "debug.h"
 
-/* Capacity of the asset store (scene.c). Kept under its historical name: the
- * 256 KiB block on the EvenHub heap is the same allocation, but revision 38
- * owns it through the asset allocator instead of exposing raw offsets. */
 #define CFW_TEXTURE_CACHE_SIZE (256u * 1024u)
 
-/* Cached image format:  [width:u8][height:u8][4bpp RLE tokens...]
- * Font asset format:    [96 x u32 glyph offsets, relative to the asset][glyph images]
- *
- * Every helper takes an explicit (base, size) region: an asset resolved by the
- * object cache, never the whole store. Offsets are uint32 and checked as
- * `offset <= size && length <= size - offset` before any access. */
 typedef struct {
     const uint8_t *rle;
     uint32_t rle_len;

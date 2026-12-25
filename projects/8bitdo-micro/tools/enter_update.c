@@ -1,6 +1,3 @@
-/* Enter Micro update mode using the vendor's two runtime reports.
- * No erase/write-flash operation. Exact VID/PID/location/descriptor admission.
- */
 #include <IOKit/hid/IOHIDManager.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <stdio.h>

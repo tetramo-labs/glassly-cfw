@@ -48,13 +48,10 @@ static void metadata_equal(const cfw_cache *a,const cfw_cache *b){
 static void full_capacity_and_faults(void){
  owner *a=create(0),*b=create(1);reset(a);reset(b);
  uint8_t *font=calloc(1,262144),*msg=malloc(65535),*logical=malloc(262144);assert(font&&msg&&logical);
- /* A complete96-entry font may have absent glyphs and arbitrary trailing data. */
  for(unsigned i=384;i<262144;i++)font[i]=(uint8_t)(i*17u);
  unsigned request=2;
  for(unsigned off=0;off<262144;){unsigned n=262144-off;if(n>65510)n=65510;size_t size=asset_message(msg,(uint16_t)request++,5,1,1,262144,off,font+off,n);pair(a,b,msg,size);assert(b->ctx.cache_reply[3]==0);off+=n;}
  assert(!mm_flash_store_read(&b->flash,0,logical,262144));assert(!memcmp(logical,font,262144));assert(b->ctx.scene->assets[0].length==262144);
- /* First replacement chunk evicts the unreferenced full asset and overwrites
-  * its logical sector range. Every callback is failed after prior mutations. */
  size_t n=asset_message(msg,20,6,1,1,262144,0,font,65510);
  mm_scene_prepare(&b->ctx,37,msg+1,n-1);cfw_cache *cache=b->ctx.scene;cfw_cache *saved=malloc(sizeof(*saved));assert(saved);*saved=*cache;
  mm_flash_store before=b->flash;uint8_t *physical=malloc(1048576);assert(physical);memcpy(physical,b->physical,1048576);
@@ -65,10 +62,8 @@ static void full_capacity_and_faults(void){
   metadata_equal(saved,cache);b->fail_at=0;assert(!mm_flash_store_read(&b->flash,0,logical,262144));assert(!memcmp(logical,font,262144));
  }
  memcpy(b->physical,physical,1048576);b->flash=before;*cache=*saved;b->fail_at=0;
- /* No metadata snapshot: refuse before writes, never use RAM's degraded path. */
  cfw_undo *undo=cache->undo;cache->undo=0;b->fail_alloc=1;size_t calls=b->ops;
  assert(!send(b,msg,n));assert(b->ctx.cache_reply[3]==CFW_CACHE_REPLY_CAPACITY&&b->ops==calls);cache->undo=undo;b->fail_alloc=0;metadata_equal(saved,cache);
- /* Complete the multi-message replacement without reducing its capacity. */
  pair(a,b,msg,n);assert(b->ctx.cache_reply[3]==0);
  unsigned off=65510;
  while(off<262144){unsigned chunk=262144-off;if(chunk>65510)chunk=65510;n=asset_message(msg,(uint16_t)++request,6,1,1,262144,off,font+off,chunk);pair(a,b,msg,n);off+=chunk;}
@@ -80,12 +75,10 @@ static void full_capacity_and_faults(void){
 static int refused_transaction(void *u){(void)u;return -1;}
 static void cached_assets_and_io(void){
  owner *a=create(0),*b=create(1);reset(a);reset(b);uint8_t msg[65535];unsigned request=2;
- /* Place a valid glyph across a sector; image contains all RLE token forms. */
  uint8_t font[8200]={0};w32(font+('A'-32)*4,4094);font[4094]=20;font[4095]=20;font[4096]=0x1f;font[4097]=0x0f;font[4098]=99;font[4099]=0x0f;font[4100]=0;font[4101]=44;font[4102]=1;
  size_t n=asset_message(msg,request++,10,1,1,sizeof font,0,font,sizeof font);pair(a,b,msg,n);assert(b->ctx.cache_reply[3]==0);
  uint8_t string[]={1,'A',31,'A'};n=asset_message(msg,request++,11,1,2,sizeof string,0,string,sizeof string);pair(a,b,msg,n);assert(b->ctx.cache_reply[3]==0);
  uint8_t image[]={20,20,0x1f,0x0f,99,0x0f,0,44,1};n=asset_message(msg,request++,12,1,0,sizeof image,0,image,sizeof image);pair(a,b,msg,n);
- /* Retained cached-font object + image + native text and inline text. */
  uint8_t records[4][32]={{16,1,15,0},{14,1,0x2f,0},{15,1,15,0},{17,1,15,0}};
  w16(records[0]+4,10);w16(records[0]+6,10);w32(records[0]+8,11);w32(records[0]+12,10);
  w16(records[1]+4,70);w16(records[1]+6,10);w32(records[1]+8,12);
@@ -94,33 +87,27 @@ static void cached_assets_and_io(void){
  unsigned lengths[]={16,12,12,16};
  for(unsigned i=0;i<4;i++){msg[0]=37;w16(msg+1,1);w16(msg+3,request++);msg[5]=1;w32(msg+6,i+1);w32(msg+10,1);memcpy(msg+14,records[i],lengths[i]);pair(a,b,msg,14+lengths[i]);assert(b->ctx.cache_reply[3]==0);}
  uint8_t show[42]={38,1,0,100,0,1,0,0,4,0};for(unsigned i=0;i<4;i++){w32(show+10+8*i,i+1);w32(show+14+8*i,1);}pair(a,b,show,sizeof show);assert(b->ctx.cache_reply[3]==0);
- /* Immediate image, cached text and mode36 asset records share readers. */
  uint8_t im[20]={19};w32(im+1,12);w16(im+5,200);w16(im+7,100);im[9]=31;pair(a,b,im,10);
  im[0]=20;w32(im+1,10);w16(im+5,240);w16(im+7,100);im[9]=47;im[10]=4;memcpy(im+11,string,4);pair(a,b,im,15);
  uint8_t shapes[18]={36,1};memcpy(shapes+2,records[0],16);pair(a,b,shapes,18);
- /* Callback begin/commit failures retain previous logical bytes/metadata. */
  n=asset_message(msg,request++,13,1,0,sizeof image,0,image,sizeof image);mm_scene_prepare(&b->ctx,37,msg+1,n-1);
  cfw_cache begin_before=*b->ctx.scene;int (*begin_cb)(void *)=b->ctx.external_store.begin;
  b->ctx.external_store.begin=refused_transaction;size_t io=b->ops;
  assert(send(b,msg,n)==MM_SCENE_STORAGE_IO&&b->ops==io);metadata_equal(&begin_before,b->ctx.scene);assert(!b->flash.transaction);b->ctx.external_store.begin=begin_cb;
  int (*commit_cb)(void *)=b->ctx.external_store.commit;b->ctx.external_store.commit=refused_transaction;
  assert(send(b,msg,n)==MM_SCENE_STORAGE_IO);metadata_equal(&begin_before,b->ctx.scene);assert(!b->flash.transaction);b->ctx.external_store.commit=commit_cb;
- /* Completed-content read failure must restore asset bytes/descriptors. */
  cfw_cache before=*b->ctx.scene;mm_flash_store flash=b->flash;uint8_t *physical=malloc(1048576),*logical=malloc(262144),*saved=malloc(262144);assert(physical&&logical&&saved);memcpy(physical,b->physical,1048576);assert(!mm_flash_store_read(&b->flash,0,saved,262144));b->ops=0;assert(!send(b,msg,n));size_t boundaries=b->ops;
  for(size_t at=1;at<=boundaries;at++){*b->ctx.scene=before;b->flash=flash;memcpy(b->physical,physical,1048576);b->ops=0;b->fail_at=at;assert(send(b,msg,n)==MM_SCENE_STORAGE_IO);metadata_equal(&before,b->ctx.scene);b->fail_at=0;assert(!mm_flash_store_read(&b->flash,0,logical,262144));assert(!memcmp(logical,saved,262144));}
  *b->ctx.scene=before;b->flash=flash;memcpy(b->physical,physical,1048576);
- /* Malformed final content refuses without changing prior metadata/bytes. */
  uint8_t invalid[]={2,2,0};n=asset_message(msg,request++,13,1,0,sizeof invalid,0,invalid,sizeof invalid);
  pair(a,b,msg,n);assert(b->ctx.cache_reply[3]==CFW_CACHE_REPLY_REFUSED);metadata_equal(&before,b->ctx.scene);
  assert(!mm_flash_store_read(&b->flash,0,logical,262144));assert(!memcmp(logical,saved,262144));
- /* Every render read fails in turn, including the second drawing pass. A new
-  * background redraws the whole scene; an unchanged list would draw nothing. */
  show[3]=101;show[6]=1;b->ops=0;assert(!send(b,show,sizeof show));size_t render_reads=b->ops;unsigned presents=b->presents;assert(render_reads);
  for(size_t at=1;at<=render_reads;at++){
   *b->ctx.scene=before;b->flash=flash;b->ctx.shadow_invalid=0;b->ops=0;b->fail_at=at;
   assert(send(b,show,sizeof show)==MM_SCENE_STORAGE_IO);assert(b->ops==at);assert(b->ctx.shadow_invalid&&b->presents==presents&&!b->ctx.scene->anim_active);b->fail_at=0;
  }
- assert(!send(b,show,sizeof show));assert(!b->ctx.shadow_invalid); /* same request heals, no reapply */
+ assert(!send(b,show,sizeof show));assert(!b->ctx.shadow_invalid);
  printf("cached-font-cross-sector=yes mixed-rle=yes immediate-retained=yes asset_faults=%zu render_faults=%zu render_failure=explicit\n",boundaries,render_reads);
  free(physical);free(logical);free(saved);destroy(a);destroy(b);
 }
@@ -161,8 +148,6 @@ static void reader_owner_aliases(void){
  free(saved);destroy(o);free(work);free(pixels);free(saved_work);free(saved_pixels);
  puts("reader-owner-aliases=8 initializer-backend-aliases=2 unchanged-on-rejection=yes");
 }
-/* The external image renderer as it was through revision 26: every pixel's
- * position divided out of its index, every token read. */
 static int old_external_render(mm_scene_context *ctx,const cfw_raster *r,const mm_scene_bytes *b,const mm_external_image *img,int32_t x0,int32_t y0,const uint8_t *lut,int transparent){
  mm_scene_cursor c;if(mm_scene_cursor_init(&c,b))return -1;uint32_t pos=0,pixel=0,total=img->width*img->height;
  while(pixel<total){
@@ -176,9 +161,6 @@ static int old_external_render(mm_scene_context *ctx,const cfw_raster *r,const m
  }
  return 0;
 }
-/* Random stored images, every token form, views narrower than their stride and
- * positions on and off each edge: the same pixels as the old renderer, with
- * fewer reads once the view ends above the image's last row. */
 static void external_render_matches_old_loop(void){
  owner *o=create(1);static uint8_t want[320*100],got[320*100],img[8192];uint32_t seed=0x2468ace1u;size_t fewer=0;
 #define RND() (seed=seed*1664525u+1013904223u,seed>>8)

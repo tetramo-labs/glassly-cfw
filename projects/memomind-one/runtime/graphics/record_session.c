@@ -1,4 +1,3 @@
-/* MIT. Record parser is upstream-derived; inflater retains its zlib license. */
 #include "record_session.h"
 #include "transport.h"
 #include "inflater.h"

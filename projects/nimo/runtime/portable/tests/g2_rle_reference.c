@@ -1,4 +1,3 @@
-/* Host-only unchanged pinned G2 decoder and cached-image fixture. MIT. */
 #define main unused_original_shape_suite_main
 #include G2_REFERENCE_SOURCE
 #undef main

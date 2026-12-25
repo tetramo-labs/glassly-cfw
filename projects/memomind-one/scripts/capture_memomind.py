@@ -63,9 +63,6 @@ def main():
         return result
 
     def root(command, check=True):
-        # adb shell v2 (-T) carries binary stdout, separate stderr and exit status.
-        # adb forwards this command argument; adding shell quotes here makes su
-        # try to execute the entire command string as a single executable name.
         return run(["shell", "-T", "su", "-c", command], check)
 
     def save(name, result):
@@ -80,8 +77,6 @@ def main():
 
     def snapshot():
         nonlocal valid_hci_seen
-        # Copy only relevant app storage, never shared_prefs or other apps' data.
-        # Tar streams are inspected without extracting device-controlled paths.
         command = "tar -cf - " + " ".join(shlex.quote(p) for p in ROOTS)
         result = root(command, check=False)
         if result.stderr:

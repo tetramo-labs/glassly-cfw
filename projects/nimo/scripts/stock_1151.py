@@ -3,10 +3,6 @@ VERSION = "1.1.5.1"
 SHA256 = "baa41550d8af80b48a623c0b8bf006664804e83acee6520305bd9f4f341636bf"
 GP = 0x02011B20
 VERSION_OLD = "v1.1.5.1-20261027111705-8e6f7a-Debug"
-# Code hooks replace exactly the witnessed 8 bytes. A jump hook is
-# `auipc t1; jalr x0, t1` (the gate leaves on its own); a call hook is
-# `auipc ra; jalr ra, ra` (the gate returns to address+8). `function` is the
-# containing stock function, scanned so no branch lands inside the hook.
 HOOKS = [
     {"name": "router-unrouted", "kind": "jump", "address": 0x0426E02E, "witness": "378637044a87d287",
      "target": "glassly_router_gate", "function": [0x0426DFA8, 384],
@@ -31,10 +27,6 @@ HOOKS = [
     {"name": "imu-batch", "kind": "call", "address": 0x0422C5E0, "witness": "eff05fdc835544dd",
      "target": "glassly_imu_gate", "function": [0x0422C52C, 974], "replay": ["lhu\ta1,-556(s0)"]},
 ]
-# The lease borrows one of the two stock framebuffers (runtime/nimo/stock.h).
-# Every stock function that forms an address inside them, and what it does
-# there; the build fails if the set changes. Only the commit (reached through
-# the gated kick) writes the buffer the index bytes do not name.
 FRAMEBUFFERS = (0x0202F064, 0x02053F04)
 FB_INDEX = {"back": 0x020120FB, "front": 0x0201198A}
 FB_USERS = [
@@ -49,12 +41,8 @@ FB_USERS = [
     (0x041FE6F2, 40, "returns the front buffer (screenshot, read only)"),
     (0x041FEBB2, 60, "clear: zeroes the back buffer"),
 ]
-FB_INDEX_WRITERS = [(0x041FDB08, 1826)]   # the commit
-FB_INDEX_READ_ONLY_TAKES = [0x041FD330]  # address of the front index in a register, loads only
-# Byte replacements with witness bytes. The heap carve gives the runtime
-# RAM_BLOCK and CRUMBS: the only heap region starts 4.25 KiB later and the boot
-# .bss clear runs 4 KiB further, so the block is zeroed every boot, the
-# breadcrumbs survive a reset, and no stock code allocates either.
+FB_INDEX_WRITERS = [(0x041FDB08, 1826)]
+FB_INDEX_READ_ONLY_TAKES = [0x041FD330]
 STOCK_HEAP_START, HEAP_END = 0x0209BE74, 0x020FEFC0
 RAM_BLOCK = (0x0209BE74, 0x0209CE74)
 CRUMBS = (0x0209CE74, 0x0209CF74)
@@ -64,4 +52,4 @@ DATA_PATCHES = [
     {"name": "bss-clear-end", "address": 0x041C3B96, "witness": "b7c70902", "patched": "b7d70902"},
 ]
 BSS_CLEAR_ADDI = 0x041C3B9A
-RAM_CODE = (0x041B4084, 0x02000000, 0xFA3C)   # XIP source, RAM address, bytes (startup copy)
+RAM_CODE = (0x041B4084, 0x02000000, 0xFA3C)

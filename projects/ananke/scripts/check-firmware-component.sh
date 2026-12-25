@@ -1,5 +1,4 @@
 #!/bin/sh
-# Offline component checks only. This does not link a device image or open USB.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p research/pi32v2-analysis

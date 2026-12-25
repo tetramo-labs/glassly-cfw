@@ -10,26 +10,16 @@ SRC=ROOT.parents[1]/'tests/g2_compat/upstream/patches'
 NOTICE='/* Derived from pinned G2 commitf12072270a866746266d5399ea03c966011cad61.\n * Explicit MemoMind platform adaptation; MIT, see PROVENANCE.md. */\n'
 
 def native_opt_ins(path,text):
-    # Native scratch policy is a separate opt-in adaptation. Keep the external
-    # backend overlay and every upstream assertion untouched. These run before
-    # the overlay, which update_overlay.py records against the same text.
     if path.name == 'scene_cache.inc':
         anchor = 'static int cfw_txn_snapshot(cfw_txn *t) {\n    cfw_undo *undo = t->sc->undo;\n'
         if text.count(anchor) != 1:
             raise RuntimeError('RESET undo policy anchor drift')
         text = text.replace(anchor, anchor + "#ifdef MM_SCENE_RESET_UNDO_TRIM\n    /* Native opt-in: RESET releases scratch, so reacquisition can fail. Refuse\n     * before pinning/evicting/staging instead of entering revision50's no-undo\n     * fallback. The default portable G2 policy remains unchanged. */\n    if (!undo) return cfw_txn_fail(t, CFW_CACHE_REPLY_CAPACITY, 0);\n#endif\n", 1)
-    # Per-eye rendering is a separate native opt-in: an object id with bit 31
-    # belongs to one eye (bit 30: 0 left, 1 right) and a render with ctx->eye
-    # set skips the other eye's objects. Ids without bit 31 draw in both.
     if path.name == 'scene_cache.inc':
         anchor = '        if (o->id == 0 || !(o->flags & CFW_SHAPE_FLAG_VISIBLE)) continue;\n        cfw_box box;\n'
         if text.count(anchor) != 1:
             raise RuntimeError('Stereo eye filter anchor drift')
         text = text.replace(anchor, '        if (o->id == 0 || !(o->flags & CFW_SHAPE_FLAG_VISIBLE)) continue;\n#ifdef MM_SCENE_STEREO_EYES\n        if ((o->id >> 31) && ctx->eye && ((o->id >> 30) & 1u) + 1u != ctx->eye) continue;\n#endif\n        cfw_box box;\n', 1)
-    # A presented frame of a scene with eye-tagged objects paints as its left
-    # pass and scene.c adds the right one. Per-eye panels keep presenting a SHOW
-    # that changed nothing: a panel that missed a one-eye frame still catches up,
-    # and the panel adapter treats the empty list as nothing new.
     if path.name == 'scene_cache.inc':
         for anchor, replacement in (
             ('    if (fb == 0) return -1;\n    cfw_scene_render(ctx, sc, fb, rl);\n',
@@ -44,8 +34,6 @@ def native_opt_ins(path,text):
 
 def emit(path,text):
     text=native_opt_ins(path,text)
-    # Explicit optional-backend overlay: original upstream generation remains
-    # pinned and reproducible; no original test predicate is rewritten.
     overlay=ROOT/'tests/scene_store/generated-overlay.json'
     if overlay.exists() and path.name in ('scene_internal.h','scene_shapes.inc','scene_cache.inc'):
         entry=json.loads(overlay.read_text())[path.name]
@@ -65,14 +53,12 @@ def emit(path,text):
 
 
 def main():
-    # Internal data layouts retain original fields; owner carries explicit context.
     head=(SRC/'scene.h').read_text();head=head[head.index('/* ---- Retained'):]
     head=head.replace('    uint32_t magic;\n    uint8_t *fb;', '    uint32_t magic;\n    mm_scene_context *owner;\n    uint8_t *fb;')
     head=head.replace('void scene_tick(void *arg);','static void scene_tick(void *arg);')
     sh=(SRC/'shapes.h').read_text();sh=sh[sh.index('/* ---- Shape records'):]
     sh=sh[:sh.index('static uint32_t cfw_shape_record_len')]
     vh=(SRC/'vector.h').read_text();vh=vh[vh.index('/* Revision'):vh.index('/* Heap workspace')]
-    # The compiled path layout is exactly the portable vector ABI.
     vh=vh.replace('typedef struct { int32_t x0, y0, x1, y1; } cfw_edge;','typedef mm_vector_edge cfw_edge;')
     a=vh.index('typedef struct {\n    uint16_t count;');b=vh.index('typedef struct {\n    int32_t angle',a)
     vh=vh[:a]+'typedef mm_vector_path cfw_path;\n'+vh[b:]
@@ -109,7 +95,6 @@ def main():
     core=core.replace('static void cfw_object_freeze(cfw_object *o) {\n    uint32_t now = FW_MS_TICK;', 'static void cfw_object_freeze(cfw_object *o, uint32_t now) {')
     core=core.replace('cfw_object_freeze(o);','cfw_object_freeze(o, mm_scene_now(sc->owner));')
     core=core.replace('cfw_object_freeze(&sc->objects[sc->active[i]]);','cfw_object_freeze(&sc->objects[sc->active[i]], mm_scene_now(ctx));')
-    # All clock reads except scene_advance have ctx; advance uses cache owner.
     core=core.replace('uint32_t now = FW_MS_TICK;', 'uint32_t now = mm_scene_now(sc->owner);')
     core=core.replace('FW_MS_TICK','mm_scene_now(ctx)')
     core=core.replace('case CFW_OP_FREEZE:\n        cfw_object_freeze(o, mm_scene_now(sc->owner));','case CFW_OP_FREEZE:\n        cfw_object_freeze(o, clock->now);')
@@ -121,7 +106,6 @@ def main():
     core=core.replace('cv_shape_draw(&r, sc->vector_work, &s, &o->rotation, rl);',
         'mm_scene_shape_draw(ctx, &r, sc->vector_work, &s, &o->rotation, rl);')
     core=core.replace('cfw_shape_draw(&r, &s, rl);','mm_scene_shape_draw(ctx, &r, 0, &s, 0, rl);')
-    # Revision 51 partial render: the panel box and the clipped view come from the owner's raster.
     core=core.replace('int32_t pw = (int32_t)IMAGE_W, ph = (int32_t)IMAGE_H;',
         'int32_t pw = (int32_t)ctx->raster.width, ph = (int32_t)ctx->raster.height;')
     core=core.replace('cfw_raster r = { fb + (uint32_t)dirty.t * IMAGE_STRIDE + ((uint32_t)dirty.l >> 1), IMAGE_STRIDE, dirty.r - dirty.l, dirty.b - dirty.t };',
@@ -136,8 +120,6 @@ def main():
     core=core.replace('path->edges[i] = w->edges[i];','memcpy(&path->edges[i], &w->edges[i], sizeof(cfw_edge));')
     emit(ROOT/'scene_cache.inc',NOTICE+core)
 
-    # Preserve original helper/test bodies; replace only platform setup and bind
-    # the explicit context after original test resets. Assertion text is untouched.
     import sys
     sys.path.insert(0,str(ROOT.parents[1]/'tests/g2_compat'))
     from inventory import function, predicates

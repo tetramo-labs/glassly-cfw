@@ -9,8 +9,6 @@ __pycache__/
 node_modules/
 *.dSYM/
 
-# Raw research workspace and generated artifacts stay local. Selected source
-# helpers, notes and verification summaries are explicitly tracked.
 analysis/
 .DS_Store
 *.o

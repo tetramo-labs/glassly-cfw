@@ -1,5 +1,4 @@
 #!/bin/sh
-# Use the verified task-local runtime and JADX provider, without global setup.
 set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 node_bin="$project_dir/.tools/rea-runtime/node-v24.22.1-darwin-arm64/bin"

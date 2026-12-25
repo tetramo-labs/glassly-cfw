@@ -102,7 +102,7 @@ class GattSimulator:
             result = {'off': len(self.written)}
             if self.drop_at_offset is not None and offset >= self.drop_at_offset:
                 self.drop_at_offset = None
-                return  # Written, but ACK lost.
+                return
         elif (op, group, command) == (2, 1, 0):
             if request['hash'] == self.digest(self.active):
                 assert request['confirm'] is True

@@ -66,7 +66,6 @@ class FirmwareCatalogTests(unittest.TestCase):
 
     def test_rayneo_same_version_stock_restore(self):
         entries = self.catalog["glasses"]["RayNeo iO"]
-        # The second upgrade step uses the same ZIP but is only offered on 1.0.7.
         restores = [
             entry for entry in entries
             if entry["id"] == "stock" and ">=1.0.8 !=2.0.0" in entry["installsOn"]

@@ -10,7 +10,6 @@ public struct OTABlock: Codable, Equatable {
 public struct OTAResult: Codable {
     public let modifiedImage: Bool
     public let device: DeviceIdentity
-    /// Unknown attach fields remain uninterpreted. Field 2 battery semantics are unproven.
     public let attachFields: [String: String]
     public let checkOnly: Bool
     public let state: String
@@ -20,8 +19,6 @@ public struct OTAResult: Codable {
     public let postRebootVersionVerified: Bool
 }
 
-/// Single use, fail closed. Eligibility belongs to EligibleFirmware; the OTA connection
-/// must already be open after GMSession.notifyOTA(). No connection changes or retries.
 public final class OTATransaction {
     private let transport: MemoMindTransport
     private let image: Data
@@ -39,7 +36,6 @@ public final class OTATransaction {
     public private(set) var phase = "validated"
     public private(set) var blocks = [OTABlock]()
     public private(set) var chunks = 0
-    /// Reports acknowledged blocks only; callback must not reenter this transaction.
     public var progress: ((OTABlock) -> Void)?
 
     public convenience init(transport: MemoMindTransport, firmware: EligibleFirmware,
@@ -53,7 +49,6 @@ public final class OTATransaction {
                       allowResume: allowResume, checkControlLink: checkControlLink)
     }
 
-    /// Internal raw entry is for independent recorded/synthetic tests, never the CLI.
     init(transport: MemoMindTransport, image: Data, modified: Bool, identity: DeviceIdentity,
          address: String, pace: TimeInterval = 0.045, timeout: TimeInterval = 15,
          allowResume: Bool = false, checkControlLink: (() throws -> Void)? = nil,
@@ -134,8 +129,6 @@ public final class OTATransaction {
         let entry = try command(0xE3)
         try requireProtocol(entry.count == 8 && entry.first == 0 && entry.last == 1, "Unsupported OTA entry result/CRC mode")
         var offset = Int(readBE(entry[1 ..< 5])), size = Int(readBE(entry[5 ..< 7]))
-        // The device keeps a resume cursor only while the e2 identification (length + CRC32)
-        // matches the staged image, and re-verifies the whole stage before committing.
         try requireProtocol(!modified || offset == 18 || allowResume,
                             "Modified image requires fresh offset 18; refusing stale/partial resume before chunks (pass --resume to continue the same image)")
         var previousEnd: Int?

@@ -29,7 +29,6 @@ MODULE, STACK, HEAP, PAGE, SCRATCH = 0x20000000, 0x30000000, 0x40000000, 0x50000
 HEAP_BYTES = 8 << 20
 PAGE_W, PAGE_H = 688, 660
 RETURN = 0x70000000
-# The posture state byte glassly.c reads; it lies in RAM the image's read-only data is mapped next to.
 HEAD_STATE = 0x1823A1BC
 FRAME, LOCK = "/data2/upload/g.fr", "/data2/pngplayer.lock"
 

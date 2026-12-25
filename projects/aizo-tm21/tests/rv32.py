@@ -24,8 +24,6 @@ for base, size in [(0, 0x1000), (0x10000, 0x10000), (0x80000, 0x10000), (0x10000
 image = (BUILD / 'tm21-dev.bin').read_bytes()
 with (BUILD / 'tm21.elf').open('rb') as f:
     elf = ELFFile(f)
-    # Load the application bytes that went to the packer. The linker gives
-    # the RAM-resident code a flash load address and a distinct runtime address.
     for segment in elf.iter_segments():
         if segment['p_type'] != 'PT_LOAD' or segment['p_paddr'] < 0x10000000:
             continue
@@ -38,12 +36,9 @@ with (BUILD / 'tm21.elf').open('rb') as f:
 for name in ('event', 'read_attr', 'write_attr', 'ring_decode', 'ring_apply', 'reply',
              'ring_pop', 'ring_pads', 'touch_key_range_isr', 'ring_indicator', 'ble_user_service_proc', 'ble_user_service_pending'):
     assert 0x10c00 <= symbols[name] < symbols['__heap_start'], name
-# Use unallocated SRAM and keep the ATT buffer deliberately unaligned.
 BUF = symbols['__bss_end'] | 1
 assert BUF + 96 <= STOP < symbols['__sram_vma'] + symbols['__sram_ram_size']
 
-# AB202x PICCONCLR clears bits in PICCON. Model the global interrupt bit so
-# a masked SDK call or an early return without restoring the mask fails here.
 PICCONCLR, PICCON = 0x530, 0x540
 cpu.mem_write(PICCON, bytes([1, 0, 0, 0]))
 
@@ -89,7 +84,7 @@ def stub(name, argc, function):
         result = function(*args)
         machine.reg_write(A0, result or 0)
     addr = symbols[name]
-    cpu.mem_write(addr, b'\x67\x80\x00\x00')  # ret
+    cpu.mem_write(addr, b'\x67\x80\x00\x00')
     hooks[name] = cpu.hook_add(UC_HOOK_CODE, invoke, begin=addr, end=addr)
 
 
@@ -98,8 +93,6 @@ stub('bsp_get_vbat_level', 1, lambda mode: 3852 if mode else 63)
 stub('ring_charging', 0, lambda: 1)
 power = bytearray(range(9))
 stub('ring_charge_snapshot', 1, lambda dst: cpu.mem_write(dst, bytes(power)))
-# Model the SDK's reset helper, which clears RC2M but leaves interrupt
-# enables behind. Keep unrelated bits set to catch whole-register clears.
 INPCON, TKCON1, RTC0 = 0xb00, 0xb0c, 0xb80
 TOUCH_IRQ, TOUCH_GATES = 0x21e1, 0xc02000
 RC2M = 1 << 19
@@ -134,7 +127,6 @@ def check_touch_config(reg, cfg, first, clock, div):
         return 1
     keys = [int.from_bytes(cpu.mem_read(cfg + 4*i, 4), 'little') for i in range(4)]
     assert keys[2:] == [0, 0] and first == 1 and div == 0
-    # Use the two actual 1.1.4 resting measurements to check the matched periods.
     hw = int.from_bytes(cpu.mem_read(cfg + 20, 4), 'little')
     press, release = hw & 4095, (hw >> 16) & 4095
     assert 46 < release < press <= 255
@@ -246,9 +238,6 @@ for pad in [1, 3, 2, 0, 2, 3, 1, 0]:
     pump(30, pad)
     pump(20, pad)
 assert [b[-1] for b in notifications[3:] if b[:2] == b'\x81\x61'] == [4, 5]
-# Reconstruct both stroke orders and a hold from 1.1.6 signal ranges.
-# Sparse BLE snapshots are not a complete ISR recording. Model intermediate
-# contacts at roughly 120 Hz and require exactly one event per traversal.
 def contact(a, b, duration):
     for _ in range(duration // 8):
         call('touch_key_range_isr', 0, 1200 + a)
@@ -310,8 +299,6 @@ if revision >= (1, 2, 9):
         contact(0, 0, 400)
     del notifications[before:]
     print('Battery bench passed hold, teardown, timeout, connection and single-use checks')
-# Saturating the input queue must refuse the next command. Restarting the
-# session on the same connection must discard both pending commands and TX.
 busy = True
 power = frame(bytes.fromhex('3901'))
 assert write(power) == 0
@@ -339,9 +326,7 @@ def check_stopped(clock):
 
 
 check_stopped(RC2M | 0x1010)
-set32(RTC0, 0x90)  # RC2M initially off, unrelated bit 7 set
-# Exercise normal end, failed init and disconnect, preserving unrelated
-# watchdog bits even if the platform changed them during the session.
+set32(RTC0, 0x90)
 fail_init = True
 call('ring_touch_start')
 check_stopped(0x90)
@@ -362,7 +347,6 @@ def verify_shutdown(reset_value):
     check_stopped(0x90)
     assert raw32(0xb08) == 0 and raw32(RESET_CTRL) == reset_value | 10
     assert call('ble_user_service_pending')
-    # 1.1.6 reported eight extra samples with no active controller.
     for _ in range(8):
         call('touch_key_range_isr', 0, 958)
     assert call('ring_pads') == 0
@@ -374,8 +358,6 @@ def verify_shutdown(reset_value):
     assert not call('ble_user_service_pending')
 
 
-# bsp_periph_init calls bsp_touch_key_init on each SDK sleep exit.
-# Test both an immediate stop and continued scanning after that callback.
 for restart in ((False, True) if revision >= (1, 2, 2) else ()):
     start_stream()
     call('bsp_touch_key_init')

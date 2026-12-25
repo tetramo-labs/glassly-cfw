@@ -1,8 +1,3 @@
-/* Fixed gates for the H001Y 1.0.3.127 graphics construction profile.
- * Ordinary paths preserve the caller's stack, ra, a0..a7 and saved registers.
- * Only t0/t1 are scratch. Optional observer saves volatile state on the stack
- * before its C call, then restores it before forwarding to stock dispatch.
- */
 .option norelax
 .section .text.service_entry,"ax",@progbits
 .align 1
@@ -54,7 +49,6 @@ service_entry:
 .global display_gate
 .type display_gate, @function
 display_gate:
-    /* Exact displaced bytes 032504f9; s0 is still the worker's frame. */
     lw a0, -0x70(s0)
     beqz a0, .Lstock_display
     lbu t0, 1(a0)
@@ -97,8 +91,6 @@ display_gate:
     li t1, 7
     bgtu t0, t1, .Lstock_display
 .Lobserve:
-    /* ilp32f caller-clobbered state: ra, a0..a7, t2..t6, ft/fa, fcsr.
-     * No extra stack remains when the stock dispatcher is reached. */
     addi sp, sp, -144
     sw ra, 0(sp)
     sw a0, 4(sp)
@@ -209,8 +201,6 @@ wake_service_gate:
 #endif
 
 #ifdef MM_BLE_PROBE
-/* Replaces the stock `jal 042d58cc` in the BT init (042db6e8): run the stock
- * app_ble_adv init, then append the Glassly GATT nodes to its service list. */
 .section .text.glassly_ble_boot_entry,"ax",@progbits
 .align 1
 .global glassly_ble_boot_entry

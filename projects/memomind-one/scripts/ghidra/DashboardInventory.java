@@ -4,7 +4,6 @@ import com.google.gson.GsonBuilder;
 import java.nio.file.*;
 import java.util.*;
 
-/** Read-only, bounded function/reference inventory; not a dead-code proof. */
 public class DashboardInventory extends GhidraScript {
     public void run() throws Exception {
         String[] args=getScriptArgs();

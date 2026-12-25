@@ -69,7 +69,6 @@ def main():
         require(args.accept_unrecoverable_risk, 'Experimental firmware has no demonstrated independent recovery; explicit risk acceptance required')
         require(args.ufw is not None, '--ufw IG05_V0900.ufw required')
         stock, custom = applications(args.ufw)
-    # A unique local output directory is retained even on failures.
     folder = ROOT/('flash-attempt-'+time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid()))
     folder.mkdir(mode=0o700)
     meta = dict(operation=args.operation, complete=False, backup_complete=False,
@@ -85,7 +84,6 @@ def main():
         with (folder/'commands.jsonl').open('a') as f:
             f.write(json.dumps(event)+'\n'); f.flush(); os.fsync(f.fileno())
     def expired():
-        # No further USB commands after the watchdog; retained metadata stays incomplete.
         os._exit(124)
     watchdog = threading.Timer(600 + args.wait, expired)
     watchdog.daemon = True
@@ -116,7 +114,6 @@ def main():
         second = read_full(reader, folder/'before-pass2.bin')
         require(before == second, 'Full backup reads disagree; no flash write')
         require(len(set(before)) >= 8, 'Implausible flash contents; retain incomplete capture')
-        # Separate immutable backup metadata stays valid even if a later installation fails.
         backup_meta = dict(complete=True, passes_match=True, flash_modified=False, size=len(before), sha256=digest(before),
                            files=['before-pass1.bin', 'before-pass2.bin'], inquiry=inquiry.hex())
         readonly(folder/'backup.json', (json.dumps(backup_meta, indent=2)+'\n').encode())

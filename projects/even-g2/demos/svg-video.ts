@@ -12,7 +12,6 @@ export interface SvgVideo {
   frames: Array<{paths: Array<{d: string; x: number; y: number; edges: number}>; probes?: [number, number, number][]}>;
 }
 
-/** Normalize the known Potrace SVG output to firmware coordinates. */
 export function potracePath(xml: string): {d: string; commands: number[]} {
   const match = xml.match(/<g\s+transform="translate\(([-\d.]+),([-\d.]+)\)\s+scale\(([-\d.]+),([-\d.]+)\)"/);
   if (!match) throw new Error("Unexpected Potrace transform");
@@ -45,8 +44,6 @@ export function svgVideoSteps(video: SvgVideo, limit = video.frames.length): Vec
   const steps = video.frames.slice(0, limit).map((frame, i): VectorStep => {
     if (frame.paths.length > 128 || frame.paths.some(p => !Number.isInteger(p.edges) || p.edges < 0 || p.edges > 512) ||
         frame.paths.reduce((n, p) => n + p.edges, 0) > 4096) throw new Error(`Frame ${i} exceeds the path budget`);
-    // CLEAR and all new tiles commit in one scene transaction, including blank
-    // frames and frames that now need fewer tiles than their predecessor.
     const payload = scene(frame.paths.map((p, slot) => path(slot, svgPath(p.d), "evenodd", x + p.x, y + p.y)));
     if (payload.length > 65535) throw new Error(`Frame ${i} exceeds the transfer size`);
     return {name: `svg-video-${i}`, payload, waitMs: 1000 / video.fps, probes: frame.probes,
@@ -62,7 +59,7 @@ export async function loadSvgVideo(file: string, limit: number, svgOut?: string)
   const steps = svgVideoSteps(video, limit);
   if (svgOut) {
     await mkdir(svgOut, {recursive: true});
-    for (let i = 0; i < steps.length - 2; i++) {          /* steps[0] is the reset, the last the hide */
+    for (let i = 0; i < steps.length - 2; i++) {
       const paths = video.frames[i].paths.map(p => `<path fill="white" fill-rule="evenodd" transform="translate(${p.x} ${p.y})" d="${p.d}"/>`).join("");
       await Bun.write(`${svgOut}/${String(i).padStart(4, "0")}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${video.width} ${video.height}"><rect width="100%" height="100%" fill="black"/>${paths}</svg>\n`);
     }

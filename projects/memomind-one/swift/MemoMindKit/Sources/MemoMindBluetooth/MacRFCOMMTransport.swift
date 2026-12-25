@@ -41,9 +41,6 @@
         }
     }
 
-    /// Submission is logged BEFORE calling IOBluetooth, not a claim of transmission.
-    /// Completion means handed to Bluetooth hardware, not acknowledged by the glasses.
-    /// RX contains a copy of one callback's bytes; boundaries are not GM frame boundaries.
     public struct RFCOMMTraffic {
         public enum Kind: String, Sendable { case receive, transmitSubmission, transmitCompletion }
         public let kind: Kind
@@ -66,12 +63,6 @@
         public let name: String?
     }
 
-    /// Main-thread synchronous facade over asynchronous IOBluetooth operations.
-    /// Waits pump the default main run loop, including callbacks for other connections.
-    /// Use a fresh instance for every connection attempt, and explicitly close it.
-    /// Traffic callbacks must be bounded and must not reenter this transport. Throwing
-    /// from a callback stops the connection, allowing durable-log failures to fail closed.
-    /// This type is intentionally not Sendable; do not run it on a task pool thread.
     public final class MacRFCOMMTransport: MemoMindTransport {
         public private(set) var serviceDiscoverySource: String?
         public private(set) var resolvedChannelID: UInt8?
@@ -81,7 +72,6 @@
         private var busy = false
         private var attempted = false
 
-        /// Reads the local paired-device cache; does not scan, pair, or connect.
         public static func pairedDevices() throws -> [PairedBluetoothDevice] {
             guard Thread.isMainThread else { throw RFCOMMError.mainThreadRequired }
             return (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).compactMap {
@@ -90,7 +80,6 @@
             }
         }
 
-        /// Reads local controller status without changing power or opening a link.
         public static func hostStatus() throws -> BluetoothHostStatus {
             guard Thread.isMainThread else { throw RFCOMMError.mainThreadRequired }
             guard let host = IOBluetoothHostController.default() else {
@@ -110,8 +99,6 @@
         }
 
         deinit {
-            // Retain the delegate until main-thread cleanup if the caller drops its
-            // last reference elsewhere. No IOBluetooth calls run on that thread.
             let retiring = session
             if Thread.isMainThread {
                 retiring.fail(RFCOMMError.closed)
@@ -141,10 +128,7 @@
             session.device = device
             let deadline = ProcessInfo.processInfo.systemUptime + connectTimeout
             do {
-                // Pairing already discovers SDP records. On the tested macOS
-                // host, an additional query updated the cache but never called
-                // its completion delegate. Resolve an existing record first;
-                // never substitute a hard-coded RFCOMM channel number.
+                // external(macOS): a repeated SDP query can update the cache without ever calling its completion delegate.
                 var serviceRecord = device.getServiceRecord(for: uuid)
                 if serviceRecord != nil {
                     serviceDiscoverySource = "cached-sdp"
@@ -193,7 +177,6 @@
             defer { busy = false }
             try validateTimeout(timeout)
             try requireConnected()
-            // A read timeout alone does not destroy a healthy connection.
             try wait(until: ProcessInfo.processInfo.systemUptime + timeout, operation: "read") {
                 !self.session.received.isEmpty
             }
@@ -221,13 +204,12 @@
                     let chunk = Data(data[start ..< (start + length)])
                     try session.record(.transmitSubmission, data: chunk)
                     try requireConnected()
-                    // Stable allocation retained until write completion or confirmed closure.
                     let buffer = NSMutableData(data: chunk)
                     session.writeBuffer = buffer
                     session.keepAlive = session
                     let status = channel.writeAsync(buffer.mutableBytes, length: UInt16(length), refcon: buffer.mutableBytes)
                     if status != kIOReturnSuccess {
-                        session.writeBuffer = nil // Header contract: no bytes sent on submission failure.
+                        session.writeBuffer = nil
                         session.releaseIfQuiescent()
                         throw RFCOMMError.io("write submission", status)
                     }
@@ -235,13 +217,11 @@
                     offset += length
                 }
             } catch {
-                // No retry: the peer may already have received some bytes.
                 session.fail(error)
                 throw error
             }
         }
 
-        /// Checks a retained failure, including failures on an otherwise idle control channel.
         public func checkHealth() throws {
             guard Thread.isMainThread else { throw RFCOMMError.mainThreadRequired }
             if let error = session.failure {
@@ -249,7 +229,6 @@
             }
         }
 
-        /// Removes currently buffered unsolicited bytes, without waiting or decoding frames.
         public func drainReceived() throws -> [Data] {
             try begin()
             defer { busy = false }
@@ -268,7 +247,6 @@
             session.lastCloseStatus
         }
 
-        /// Closes only this RFCOMM channel, preserving another normal/OTA channel's ACL.
         public func close() {
             precondition(Thread.isMainThread, "IOBluetooth close requires the main thread")
             session.fail(RFCOMMError.closed)
@@ -278,8 +256,6 @@
             guard Thread.isMainThread else { throw RFCOMMError.mainThreadRequired }
             guard !busy else { throw RFCOMMError.reentrantOperation }
             busy = true
-            // Service other live channels even when this operation completes without
-            // entering a wait (e.g. buffered reads or immediately completed writes).
             _ = RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
         }
 
@@ -317,9 +293,7 @@
         var received: [Data] = []
         var receivedBytes = 0
         var writeBuffer: NSMutableData?
-        // IOBluetooth delegate lifetime must cover late asynchronous completions.
-        // If the OS never supplies a completion/close callback after timeout, this
-        // one-shot session intentionally remains pinned rather than risking a UAF.
+        // external(macOS): IOBluetooth may never deliver a completion after a timeout, so the session stays pinned.
         var keepAlive: RFCOMMSession?
         let receiveLimit: Int
         let traffic: ((RFCOMMTraffic) throws -> Void)?
@@ -348,7 +322,6 @@
             if let channel {
                 lastCloseStatus = channel.close()
             }
-            // No baseband close: another session may own the other service.
             releaseIfQuiescent()
         }
 

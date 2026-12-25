@@ -16,9 +16,6 @@ from memomind_ota import repack, require, sha, unpack_ota
 FORMAT = 'memomind-exclusive-store-owner-gates-v1'
 READER_FORMAT = 'memomind-exclusive-store-reader-v2'
 READER_PROFILE = 'H001Y-1.0.3.127-full-store-read-v1'
-# Complete original instructions at the six reviewed entry points. Replacements
-# are C.LI a0,error; C.JR ra; optionally C.NOP to cover the whole original span.
-# No stack adjustment, pointer dereference, lock, allocation or I/O precedes RET.
 GATES = (
     (0x042a43c8, '1971a2dc', '6d558280', -5, 'CUS8 mount/repair/format unavailable'),
     (0x042a3e20, 'b7073000', '7d558280', -1, 'CUS8 read callback unavailable'),

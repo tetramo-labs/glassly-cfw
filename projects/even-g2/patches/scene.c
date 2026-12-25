@@ -7,138 +7,6 @@
 #include "scene.h"
 #include "vector.c"
 
-/* ---- Retained object cache -----------------------------------------------------
- *
- * Every cache message starts [mode][epoch:u16][request:u16]. The epoch names
- * the cache incarnation the phone believes it is talking to; it changes when
- * the cache is reset, lost with the framebuffer lease, or released, so a
- * rebooted or flushed cache can never be mistaken for the old one. A message
- * with a stale epoch changes nothing and is answered STALE with the current
- * epoch. Every reply carries the current epoch and mutation revision.
- *
- * Mode 37 PUT:   [37][epoch][request][entry]...
- *   [0][asset id:u32][version:u32][kind:u8][total:u32][offset:u32][len:u16][data]
- *       PUT_ASSET. kind 0 image ([w][h][RLE]), 1 font (96 relative uint32 glyph
- *       offsets + glyph images), 2 string (1..128 bytes of UTF-8). Chunks of one
- *       asset arrive in order (offset = bytes already stored); an asset is not
- *       resident until its last chunk has been validated. A new version of an
- *       id replaces the old one in place for every object that references it
- *       once its last chunk has been validated; until then the objects keep
- *       rendering the old version (revision 42).
- *   [1][object id:u32][version:u32][shape record]
- *       PUT_OBJECT. Record layouts are in shapes.h; IMAGE/TEXT/TEXT_CACHED
- *       reference assets by id (they must already be resident, or be uploaded
- *       earlier in the same message). Inline text and path commands become
- *       private assets owned by the object. A new version replaces the
- *       object, resets its animation and keeps its place on the active list.
- *       Same id + same version re-asserts the record (revision 48): the
- *       object's color, width, geometry and visibility return to what the
- *       record says and any running animation stops, so a phone that has lost
- *       track of what it tweened can redefine without a new version. Before
- *       revision 48 that PUT was ignored and the object kept its tweened
- *       state.
- *   Ids and versions are nonzero. The whole message is one transaction: any
- *   failure leaves the cache exactly as it was (staged descriptors and store
- *   bytes are reclaimed).
- *
- * Mode 38 SHOW:  [38][epoch][request][flags:u8][bg:u8][puts:u8][put entry x puts]
- *                [count:u16][(id:u32, version:u32) x count][op]...
- *   Validates every reference against the resident (id, version) and, on
- *   success, replaces the active list with the references in paint order,
- *   freezes the objects that left it, applies the ops, renders and presents.
- *   flags bit 0 PRESENT  render and present (inside a mode-8 bundle: render into
- *                        the shadow the bundle presents)
- *         bit 1 KEEP     count must be 0; the active list is unchanged (ops only)
- *         bit 2 TAG      report settings field 129 = [request] once every
- *                        animation this SHOW started has ended
- *         bit 3 FREEZE   stop every running animation at its current value first
- *   ops address objects by id (0xffffffff = every active object for 2/3/4/6/7):
- *     [2][id][visible:u8]                                   VISIBLE
- *     [3][id][dx:i16][dy:i16]                               MOVE
- *     [4][id][dx:i16][dy:i16][frames:u8][curve x4]          GLIDE
- *     [5][id][mask:u16][frames:u8][curve x4][value:i16 per set bit]  TWEEN
- *       (`frames` x the frame period is the duration; since revision 41 the
- *       progress is elapsed time, like ROTATE, not a count of rendered ticks.
- *       Bit 0x400 sets the object's lens shift (revision 73, shapes.h). The
- *       right lens adds the shift to the x values listed, so a tween that
- *       changes the shift lists every x.)
- *     [6][id]  FREEZE      [7][id]  FINISH
- *     [9][id][angleQ8:i32][pivotX:i16][pivotY:i16][durationMs:u16][curve x4]  ROTATE
- *       (the right lens adds the object's shift to pivotX)
- *   A reference whose object is absent or at another version makes the SHOW
- *   fail as a whole: reply MISSING lists (some of) the ids and the displayed
- *   scene is unchanged. A SHOW or HIDE repeating the last applied request id
- *   is acknowledged APPLIED without applying anything again, so a retried
- *   SHOW never runs its motion twice.
- *
- * Mode 39 HIDE:  [39][epoch][request][flags:u8][bg:u8]
- *   Freezes and empties the active list; the objects stay cached and become
- *   evictable. flags bit 0 PRESENT blanks the panel to bg; bit 2 TAG reports
- *   settled immediately.
- *
- * Mode 40 STATE: [40][epoch][revision:u32][page:u16]
- *   epoch 0 asks for the current epoch. Replies UNCHANGED when the phone is at
- *   the current revision, DELTA with the journal entries after its revision
- *   when they fit one reply, otherwise SNAPSHOT page `page` of every resident
- *   object and asset. Queries do not touch recency. STATE needs no lease, but
- *   a lease whose deadline has passed loses the cache first (revision 55): the
- *   old epoch is then answered STALE, and epoch 0 RESET.
- *
- * Mode 41 CONTROL: [41][epoch][request][sub]
- *   sub 0 [cap:u8]?  RESET: drop everything and adopt `epoch` as the new epoch
- *                    (0 = let the firmware pick one). Accepted at any epoch, so
- *                    a phone can give both lenses one session epoch at once.
- *                    The optional byte tells the transport how many bytes one
- *                    notification may carry on this link (a reply capacity the
- *                    firmware otherwise only learns from request packet sizes).
- *   sub 1 [n][ids]   DROP inactive objects (an active id refuses the message)
- *   sub 2 [ms]       animation frame period 10..250 ms (default 33)
- *
- * Replies ride the SID-0xf0 transport as reply kind 5, before the ACK:
- *   [5][stream][ordinal:u16][lens][mode][request:u16][status][epoch:u16][revision:u32][extra]
- *   status 0 APPLIED   extra [evicted:u8]  objects and (since revision 54) assets
- *                                          evicted to make room
- *          1 STALE     epoch mismatch, nothing applied
- *          2 MISSING   extra [n][more][id x n]
- *          3 CAPACITY  extra [evicted:u8]  could not fit even after eviction
- *          4 REFUSED   extra [reason:u8]   CFW_CACHE_REFUSE_*
- *          5 UNCHANGED
- *          6 DELTA     extra [n][(kind, id, version) x n]   version 0 = gone
- *          7 SNAPSHOT  extra [total:u16][page:u16][n][(kind, id, version, last_use) x n]
- *          8 RESET     no cache exists yet; the header carries the epoch to use
- *   A malformed message is NACKed by the transport and gets no reply.
- *
- * Eviction. The active list and its assets are pinned, as is everything a
- * transaction in progress references. An object descriptor takes the least
- * recently used unpinned object (lowest index on a tie). An asset descriptor
- * or store space takes unreferenced assets first, then only objects that hold
- * an asset, the last reference to one before a shared one (revision 55); the
- * objects' now-unreferenced assets follow. Assets of up to 1 KiB are placed
- * from the top of the store, larger ones from the bottom.
- * Recency advances only on accepted PUTs and SHOWs, in message order, never
- * on animation ticks, queries or a repeated request. The displayed scene is
- * never evicted to make a failed replacement fit: that is CAPACITY.
- *
- * Immediate modes: 19 [asset id:u32][x:i16][y:i16][options] draws an image
- * asset into the shadow; 20 [font id:u32][x][y][options][len][string] draws a
- * string with a font asset; mode-36 IMAGE/TEXT records resolve the same way.
- *
- * Threads: the receiving task owns the display gate while it mutates the cache
- * or renders; before the gate cfw_cache_prepare allocates into the block, and
- * cache_preparing keeps the display task from reaping it meanwhile. Queuing a
- * frame hands the gate to the display task, after which the block may be
- * freed, so a SHOW or HIDE reports settled and builds its reply first
- * (revision 56). Animation frames are paced by a CFW osTimer; the callback
- * tries the same gate without waiting (a busy gate skips the frame), advances
- * every active animation, plans the box that changed, queues only its rows and
- * lets display_copy_hook paint it right before the copy; a frame that changes
- * nothing is not queued.
- * Lease loss only flags the cache as lost and stops the timer (cfw_cache_lose,
- * any thread) and, like the callback before it holds the gate, never touches
- * the block. The memory is released under the gate by the next handler or
- * display refresh (cfw_cache_reap), except that a RESET under a live lease
- * empties it in place for the new epoch (revision 54). */
-
 #define CFW_SHOW_FLAG_PRESENT 0x01u
 #define CFW_SHOW_FLAG_KEEP    0x02u
 #define CFW_SHOW_FLAG_TAG     0x04u
@@ -173,29 +41,26 @@
 #define CFW_CACHE_REPLY_RESET     8u
 #define CFW_CACHE_REPLY_HDR       10u
 
-#define CFW_CACHE_REFUSE_DUPLICATE 1u   /* the same id twice in one message */
-#define CFW_CACHE_REFUSE_ASSET     2u   /* asset bytes failed validation */
-#define CFW_CACHE_REFUSE_TARGET    3u   /* op target not active / wrong type */
-#define CFW_CACHE_REFUSE_MASK      4u   /* tween mask or value outside the type's range */
-#define CFW_CACHE_REFUSE_ACTIVE    5u   /* DROP of an active object */
-#define CFW_CACHE_REFUSE_EDGES     6u   /* active paths exceed the edge budget */
-#define CFW_CACHE_REFUSE_KEEP      7u   /* KEEP with references */
-#define CFW_CACHE_REFUSE_UPLOAD    8u   /* chunk out of order or past the end */
-#define CFW_CACHE_REFUSE_KIND      9u   /* asset kind not allowed for the reference */
-#define CFW_CACHE_REFUSE_ID        10u  /* id or version 0, or a reserved id */
+#define CFW_CACHE_REFUSE_DUPLICATE 1u
+#define CFW_CACHE_REFUSE_ASSET     2u
+#define CFW_CACHE_REFUSE_TARGET    3u
+#define CFW_CACHE_REFUSE_MASK      4u
+#define CFW_CACHE_REFUSE_ACTIVE    5u
+#define CFW_CACHE_REFUSE_EDGES     6u
+#define CFW_CACHE_REFUSE_KEEP      7u
+#define CFW_CACHE_REFUSE_UPLOAD    8u
+#define CFW_CACHE_REFUSE_KIND      9u
+#define CFW_CACHE_REFUSE_ID        10u
 
 #define CFW_JOURNAL_OBJECT 0u
 #define CFW_JOURNAL_ASSET  1u
-#define CFW_CACHE_ST_NEXT  0x20u        /* object: member of the incoming active list */
+#define CFW_CACHE_ST_NEXT  0x20u
 #define CFW_CACHE_MISSING_MAX 16u
-
-/* --- easing (Q15, no division by 64-bit values) ------------------------------ */
 
 static uint32_t cfw_ease_byte_q15(uint8_t b) {
     return ((uint32_t)b * 32768u + 127u) / 255u;
 }
 
-/* One axis of a cubic bezier with P0 = 0 and P3 = 1: 3(1-t)^2 t p1 + 3(1-t) t^2 p2 + t^3. */
 static uint32_t cfw_ease_axis(uint32_t t, uint32_t p1, uint32_t p2) {
     uint32_t mt = 32768u - t;
     uint64_t a = ((uint64_t)3u * mt * mt) >> 15;
@@ -207,8 +72,6 @@ static uint32_t cfw_ease_axis(uint32_t t, uint32_t p1, uint32_t p2) {
     return (uint32_t)((a * p1 + b * p2 + (c << 15)) >> 15);
 }
 
-/* Progress (Q15) at normalized time u (Q15) along the curve: solve x(t) = u by
- * bisection, then evaluate y(t). */
 static uint32_t cfw_ease_progress(uint32_t u, const uint8_t *curve) {
     if (u == 0) return 0;
     if (u >= 32768u) return 32768u;
@@ -236,15 +99,11 @@ static uint8_t cfw_sat8(int32_t v) {
     return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-/* --- storage ------------------------------------------------------------------ */
-
 static cfw_cache *cfw_cache_peek(customCfwContext *ctx) {
     cfw_cache *sc = ctx ? ctx->scene : 0;
     return (sc && sc->magic == CFW_CACHE_MAGIC) ? sc : 0;
 }
 
-/* The epoch lives in the context, so it survives the cache's memory. It is
- * never 0 (0 in a STATE query means "tell me"). */
 static uint16_t cfw_cache_epoch(customCfwContext *ctx) {
     if (ctx->cache_epoch == 0) {
         uint32_t t = FW_MS_TICK;
@@ -262,7 +121,7 @@ static void cfw_cache_next_epoch(customCfwContext *ctx) {
 static cfw_cache *cfw_cache_get(customCfwContext *ctx) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc) return sc;
-    sc = (cfw_cache *)cfw_malloc(sizeof(cfw_cache));      /* EvenHub heap, next to the store */
+    sc = (cfw_cache *)cfw_malloc(sizeof(cfw_cache));
     if (sc == 0) return 0;
     bzero((uint8_t *)sc, sizeof(cfw_cache));
     sc->magic = CFW_CACHE_MAGIC;
@@ -273,9 +132,6 @@ static cfw_cache *cfw_cache_get(customCfwContext *ctx) {
     return sc;
 }
 
-/* The asset store on the EvenHub heap: 256 KiB when the heap can spare it, else
- * the largest of 192/128/96/64 KiB it can. Only cfw_cache_prepare calls this
- * (before the display gate); handlers see whatever was obtained. */
 static uint8_t *cfw_cache_store(customCfwContext *ctx) {
     static const uint32_t sizes[] = { 256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, CFW_CACHE_STORE_MIN };
     if (ctx->texture_cache == 0) {
@@ -302,15 +158,11 @@ static void cfw_cache_store_release(customCfwContext *ctx) {
     }
 }
 
-/* Revision 34: the scene renders into the owned panel shadow (image_buffers.c)
- * instead of a second 150 KiB frame; `fb` aliases the shadow while the scene
- * owns the panel. */
 static uint8_t *cfw_scene_frame(cfw_cache *sc) {
     sc->fb = cfw_shadow_buffer();
     return sc->fb;
 }
 
-/* Stop pacing frames. Display gate held: it writes the cache block. */
 static void cfw_scene_stop(customCfwContext *ctx) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc) sc->anim_active = 0;
@@ -323,34 +175,25 @@ static void cfw_scene_settled(customCfwContext *ctx, cfw_cache *sc) {
     cfw_scene_notify_settled(ctx, sc->tag);
 }
 
-/* Free the descriptors and the store. Only from contexts that own the display
- * gate (mode 11 cleanup, reap), so no queued frame can still point at them. */
 static void cfw_cache_free_storage(customCfwContext *ctx) {
     cfw_scene_stop(ctx);
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc == 0) { if (ctx) ctx->scene = 0; cfw_cache_store_release(ctx); return; }
     ctx->scene = 0;
     sc->magic = 0;
-    sc->fb = 0;                                  /* aliases the shadow; not ours to free */
+    sc->fb = 0;
     if (sc->vector_work) cfw_heap13_free(sc->vector_work);
     if (sc->undo) FW_FREE(sc->undo);
     FW_FREE(sc);
     cfw_cache_store_release(ctx);
 }
 
-/* Free everything and start a new epoch (mode 11 cleanup). */
 static void cfw_scene_release(customCfwContext *ctx) {
     if (ctx == 0) return;
     cfw_cache_next_epoch(ctx);
     cfw_cache_free_storage(ctx);
 }
 
-/* Lease expiry or release, from any thread (the settings worker threads, the
- * timer task, a handler): stop the frame timer and mark the cache lost. Only
- * the context is written. A reap on the display task or a mode-11 cleanup may
- * be freeing the cache block meanwhile; cfw_cache_reap reclaims it under the
- * display gate. The epoch moves before the flag is set, so a RESET that
- * clears the flag can tell a loss landed meanwhile (cfw_cache_control). */
 static void cfw_cache_lose(customCfwContext *ctx) {
     if (ctx == 0) return;
     if (ctx->scene_timer) FW_TIMER_STOP(ctx->scene_timer);
@@ -361,21 +204,14 @@ static void cfw_cache_lose(customCfwContext *ctx) {
     }
 }
 
-/* cache_lost clears only once the block is gone: until then a prepare on
- * another task must keep away from it. */
 static void cfw_cache_reap(customCfwContext *ctx) {
     if (ctx == 0 || !ctx->cache_lost) return;
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc) cfw_scene_settled(ctx, sc);
-    cfw_cache_free_storage(ctx);      /* cfw_cache_lose already moved the epoch */
+    cfw_cache_free_storage(ctx);
     ctx->cache_lost = 0;
 }
 
-/* Revision 49: staging may evict descriptors and reuse their store space.
- * Keep a metadata snapshot plus a sparse before-image of overwritten granules.
- * Each granule is saved once, even if several entries overlap. The workspace
- * is allocated before the display gate; the snapshot is taken under it so an
- * animation tick cannot race the copy. No large bridge-task stack objects. */
 typedef struct cfw_undo_s {
     cfw_cache before;
     uint32_t saved[CFW_CACHE_GRANULES / 32u];
@@ -384,10 +220,6 @@ typedef struct cfw_undo_s {
 
 static uint32_t cfw_put_entry_len(const uint8_t *p, uint32_t avail);
 
-/* Bound writes from the wire without touching the rendering workspace. Paths
- * can expand to the maximum edge count; all other writes fit in their entry.
- * A smaller allocation is still usable: once it is full the rest of the
- * message applies without rollback, as without a workspace (revision 55). */
 static void cfw_cache_prepare_undo(cfw_cache *sc, uint8_t mode,
                                    const uint8_t *src, uint32_t srclen) {
     uint32_t pos = mode == 37 ? 4u : 7u;
@@ -408,8 +240,6 @@ static void cfw_cache_prepare_undo(cfw_cache *sc, uint8_t mode,
     uint32_t capacity = (need + 63u) & ~63u;
     if (capacity == 0) capacity = 64u;
     if (sc->undo && sc->undo_capacity >= capacity) return;
-    /* No transaction is active before the gate. Release the old workspace
-     * before growing: keeping both alive can exhaust the 450 KiB arena. */
     if (sc->undo) FW_FREE(sc->undo);
     sc->undo = 0;
     sc->undo_capacity = 0;
@@ -425,15 +255,8 @@ static void cfw_cache_prepare_undo(cfw_cache *sc, uint8_t mode,
     }
 }
 
-/* Allocate the descriptor block and the store before a cache message takes
- * the display gate (image_worker, receiving task, image mutex held). Both come
- * from the EvenHub heap, whose allocator has a mutex of its own; taking it
- * while holding the display gate risks a lock-order deadlock with the display
- * task. Nothing is allocated without the lease (the lease loss path frees). */
 static void cfw_cache_prepare(customCfwContext *ctx, uint8_t mode,
                               const uint8_t *src, uint32_t srclen) {
-    /* Bundled messages are dispatched under one gate, so prepare each cache
-     * segment now. Nested bundles are rejected by image_dispatch. */
     if (mode == 8 && srclen >= 1u) {
         uint32_t pos = 1;
         for (uint32_t i = 0; i < src[0]; i++) {
@@ -448,17 +271,12 @@ static void cfw_cache_prepare(customCfwContext *ctx, uint8_t mode,
         return;
     }
     if (ctx == 0 || mode < 37 || mode > 41 || mode == 40) return;
-    /* This writes the block outside the gate, so the display task must not
-     * reap it meanwhile (display_copy_hook checks cache_preparing after
-     * cache_lost; this checks cache_lost after setting it). A lost cache is
-     * freed under the gate by the handler; the next message prepares. */
     ctx->cache_preparing = 1;
     __atomic_signal_fence(__ATOMIC_SEQ_CST);
     cfw_cache *sc = ctx->cache_lost || !cfw_fb_lease_active() ? 0 : cfw_cache_get(ctx);
     if (sc) {
-        (void)cfw_cache_store(ctx);             /* RESET reports the size the heap gave */
+        (void)cfw_cache_store(ctx);
         if (mode == 37 || mode == 38) {
-            /* paths and rotation need the vector workspace (heap 13); take it now too */
             if (!sc->vector_work) sc->vector_work = (cfw_vector_work *)cfw_heap13_malloc(sizeof(cfw_vector_work));
             cfw_cache_prepare_undo(sc, mode, src, srclen);
         }
@@ -467,12 +285,6 @@ static void cfw_cache_prepare(customCfwContext *ctx, uint8_t mode,
     ctx->cache_preparing = 0;
 }
 
-/* --- store allocator (16-byte granules, first fit) -----------------------------
- * Revision 55: an asset of at most CFW_CACHE_SMALL granules (strings, inline
- * text, small paths) takes the first fit from the top, anything larger from
- * the bottom. The store never compacts, and a shown scene pins its strings:
- * placed first fit they split the space between large assets, so a font failed
- * CAPACITY with most of the store evictable. */
 #define CFW_CACHE_SMALL 64u
 
 static uint32_t cfw_store_granules(uint32_t len) {
@@ -521,8 +333,6 @@ static void cfw_store_free(cfw_cache *sc, uint32_t offset, uint32_t len) {
     cfw_store_mark(sc, g0, n, 0);
 }
 
-/* --- journal, lookup, release ----------------------------------------------------- */
-
 static void cfw_journal_note(cfw_cache *sc, uint8_t kind, uint32_t id, uint32_t version) {
     uint32_t slot = (sc->journal_head + sc->journal_count) % CFW_CACHE_JOURNAL;
     if (sc->journal_count == CFW_CACHE_JOURNAL) {
@@ -535,13 +345,10 @@ static void cfw_journal_note(cfw_cache *sc, uint8_t kind, uint32_t id, uint32_t 
     }
     cfw_journal_entry *e = &sc->journal[slot];
     e->id = id;
-    e->version = version | ((uint32_t)kind << 31);   /* bit 31 = asset; versions are < 2^31 */
-    e->revision = sc->revision + 1u;                  /* recorded under the revision being built */
+    e->version = version | ((uint32_t)kind << 31);
+    e->revision = sc->revision + 1u;
 }
 
-/* Find a public asset by id. `version` 0 matches any version; several resident
- * versions of one id can coexist while a replacement is still uploading
- * (revision 42), so an any-version lookup prefers the complete one. */
 static int cfw_asset_find(const cfw_cache *sc, uint32_t id, uint32_t version, int staged) {
     int fallback = -1;
     if (id == 0) return -1;
@@ -582,18 +389,8 @@ static void cfw_asset_unref(cfw_cache *sc, uint16_t ref) {
     if ((a->state & CFW_CACHE_ST_PRIVATE) && a->refs == 0) cfw_asset_free(sc, ref - 1u);
 }
 
-/* --- partial rendering ----------------------------------------------------------
- * Revision 51: a render used to clear and redraw the whole canvas, so one
- * changed glyph or an animation tick cost as much as a cold frame. Each active
- * object now remembers the box its last render may have touched; a render
- * clears and redraws only the union of the boxes of objects that changed,
- * arrived or left, drawing every object that overlaps it clipped to that box.
- * Objects whose pixels cannot be bounded from their record (paths, rotated
- * shapes, built-in font strings without a box) still redraw the whole canvas
- * when they change. */
-typedef struct { int32_t l, t, r, b; } cfw_box;   /* r, b exclusive; empty when r <= l or b <= t */
+typedef struct { int32_t l, t, r, b; } cfw_box;
 
-/* Field by field: the freestanding build has no memcpy for struct copies. */
 static void cfw_box_set(cfw_box *a, int32_t l, int32_t t, int32_t r, int32_t b) { a->l = l; a->t = t; a->r = r; a->b = b; }
 
 static int cfw_box_empty(const cfw_box *a) { return a->r <= a->l || a->b <= a->t; }
@@ -624,7 +421,6 @@ static void cfw_box_store(const cfw_box *a, int16_t out[4]) {
     out[0] = cfw_sat16(a->l); out[1] = cfw_sat16(a->t); out[2] = cfw_sat16(a->r); out[3] = cfw_sat16(a->b);
 }
 
-/* An object leaves the panel without a render seeing it go: keep its box. */
 static void cfw_drawn_release(cfw_cache *sc, cfw_object *o) {
     if (!(o->draw & CFW_DRAW_VALID)) return;
     cfw_box stale, was;
@@ -635,7 +431,6 @@ static void cfw_drawn_release(cfw_cache *sc, cfw_object *o) {
     o->draw = 0;
 }
 
-/* The panel was just cleared to `bg` by hand (HIDE): nothing drawn remains. */
 static void cfw_drawn_reset(cfw_cache *sc, uint8_t *fb, uint8_t bg) {
     for (uint32_t i = 0; i < CFW_CACHE_OBJECTS; i++) sc->objects[i].draw &= (uint8_t)~CFW_DRAW_VALID;
     for (uint32_t k = 0; k < 4; k++) sc->stale[k] = 0;
@@ -662,12 +457,8 @@ static void cfw_object_free(cfw_cache *sc, uint32_t idx) {
     bzero((uint8_t *)o, sizeof(*o));
 }
 
-/* --- eviction ------------------------------------------------------------------- */
-
 static uint32_t cfw_txn_staged_fill(const cfw_txn *t, uint16_t asset);
 
-/* Only from staging: a resident partial upload that took a chunk of the
- * transaction in progress stays, since commit credits that chunk to it. */
 static int cfw_evict_asset(cfw_cache *sc, uint32_t *evicted) {
     int best = -1;
     for (uint32_t i = 0; i < CFW_CACHE_ASSETS; i++) {
@@ -682,12 +473,6 @@ static int cfw_evict_asset(cfw_cache *sc, uint32_t *evicted) {
     return 1;
 }
 
-/* The least recently used unpinned inactive object; 0 when there is none.
- * For an asset descriptor or store space (`for_asset`), an object holding no
- * asset frees neither and stays: the LRU object that holds the last reference
- * to an asset (always so for a private one) goes first, else the LRU one that
- * shares an asset with others. Returns 2 when a private asset's bytes were
- * freed with it, else 1 (revision 55). */
 static int cfw_evict_object(cfw_cache *sc, uint32_t *evicted, int for_asset) {
     int best = -1, rank = 0;
     for (uint32_t i = 0; i < CFW_CACHE_OBJECTS; i++) {
@@ -709,7 +494,6 @@ static int cfw_evict_object(cfw_cache *sc, uint32_t *evicted, int for_asset) {
     return 1 + freed;
 }
 
-/* A free descriptor, evicting objects LRU-first when none is free. */
 static int cfw_object_alloc(cfw_cache *sc, uint32_t *evicted) {
     for (;;) {
         for (uint32_t i = 0; i < CFW_CACHE_OBJECTS; i++)
@@ -726,8 +510,6 @@ static int cfw_asset_alloc(cfw_cache *sc, uint32_t *evicted) {
     }
 }
 
-/* Store space, evicting unreferenced assets then objects that hold assets
- * until it fits. The bitmap is rescanned only after granules were freed. */
 static int cfw_store_reserve(cfw_cache *sc, uint32_t len, uint32_t *offset, uint32_t *evicted) {
     while (!cfw_store_alloc(sc, len, offset)) {
         for (;;) {
@@ -739,8 +521,6 @@ static int cfw_store_reserve(cfw_cache *sc, uint32_t len, uint32_t *offset, uint
     }
     return 1;
 }
-
-/* --- rendering ---------------------------------------------------------------- */
 
 static void cfw_object_shape(const cfw_cache *sc, const uint8_t *store, const cfw_object *o, cfw_shape *s) {
     s->type = o->type;
@@ -765,7 +545,6 @@ static void cfw_object_shape(const cfw_cache *sc, const uint8_t *store, const cf
     }
 }
 
-/* The compiled edges of a PATH object, or 0 when its asset is not one. */
 static const cfw_path *cfw_object_path(const cfw_cache *sc, const uint8_t *store, const cfw_object *o) {
     if (o->type != CFW_SHAPE_PATH || o->asset == 0 || store == 0) return 0;
     const cfw_asset *a = &sc->assets[o->asset - 1u];
@@ -773,14 +552,9 @@ static const cfw_path *cfw_object_path(const cfw_cache *sc, const uint8_t *store
     return (const cfw_path *)(const void *)(store + a->offset);
 }
 
-/* Native-font strings: how far a glyph may reach above and left of its origin
- * (the font's ascent above the line box; negative glyph offsets). */
 #define CFW_TEXT_ABOVE 34
 #define CFW_TEXT_LEFT  16
 
-/* Horizontal span [l, r) and height of a cached-font string laid out as
- * cfw_texture_draw_string_region draws it: glyphs advance by their width,
- * control bytes 1..31 move the pen by (byte - 11). 0 when a glyph is missing. */
 static int cfw_cached_text_extent(const customCfwContext *ctx, const cfw_asset *str, const cfw_asset *font, int32_t ext[3]) {
     const uint8_t *store = ctx->texture_cache;
     if (store == 0 || font->length < CFW_FONT_TABLE_BYTES) return 0;
@@ -800,8 +574,6 @@ static int cfw_cached_text_extent(const customCfwContext *ctx, const cfw_asset *
     return 1;
 }
 
-/* The pixel box of a PATH object's edges as cv_path_draw places them, or 0
- * when the object draws nothing. */
 static int cfw_path_bounds(const cfw_cache *sc, const customCfwContext *ctx, const cfw_object *o, cfw_box *out) {
     const cfw_path *path = cfw_object_path(sc, ctx->texture_cache, o);
     if (path == 0 || path->count == 0) return 0;
@@ -815,7 +587,6 @@ static int cfw_path_bounds(const cfw_cache *sc, const customCfwContext *ctx, con
         if (e->y0 < t) t = e->y0; if (e->y0 > b) b = e->y0;
         if (e->y1 < t) t = e->y1; if (e->y1 > b) b = e->y1;
     }
-    /* the scale is monotonic, so the extreme edges stay extreme */
     int32_t scale = cfw_clamp(o->p[2], 0, 2048);
     int32_t ox = (int32_t)o->p[0] * 16, oy = (int32_t)o->p[1] * 16;
     l = l * scale / 256 + ox; r = r * scale / 256 + ox;
@@ -825,8 +596,6 @@ static int cfw_path_bounds(const cfw_cache *sc, const customCfwContext *ctx, con
     return 1;
 }
 
-/* Widen `box` to every pose a rotation about the object's pivot can reach: the
- * square around the circle through its farthest corner. 0 when too far out. */
 static int cfw_rotation_bounds(const cfw_object *o, cfw_box *box) {
     int32_t px = o->rotation.px, py = o->rotation.py;
     int32_t dl = px - box->l, dr = box->r - px, dt = py - box->t, db = box->b - py;
@@ -839,8 +608,6 @@ static int cfw_rotation_bounds(const cfw_object *o, cfw_box *box) {
 
 static int cfw_object_extent(const cfw_cache *sc, const customCfwContext *ctx, const cfw_object *o, cfw_box *out);
 
-/* 1 and the box every pixel of `o`'s current record lies in; 0 when its extent
- * cannot be bounded without drawing it. */
 static int cfw_object_bounds(const cfw_cache *sc, const customCfwContext *ctx, const cfw_object *o, cfw_box *out) {
     out->l = out->t = out->r = out->b = 0;
     if (!(o->flags & CFW_SHAPE_FLAG_VISIBLE)) return 1;
@@ -851,7 +618,6 @@ static int cfw_object_bounds(const cfw_cache *sc, const customCfwContext *ctx, c
     return cfw_rotation_bounds(o, out);
 }
 
-/* The unrotated box of a visible object. */
 static int cfw_object_extent(const cfw_cache *sc, const customCfwContext *ctx, const cfw_object *o, cfw_box *out) {
     int32_t pw = (int32_t)IMAGE_W, ph = (int32_t)IMAGE_H;
     const int16_t *p = o->p;
@@ -886,9 +652,6 @@ static int cfw_object_extent(const cfw_cache *sc, const customCfwContext *ctx, c
         return 1;
     }
     if (o->type == CFW_SHAPE_NONE || o->type > CFW_SHAPE_PIE) return 0;
-    /* Geometry: the coordinate parameters bound the shape (a bezier stays inside
-     * its control points); circles, arcs and pies reach radius p2 from p0, p1;
-     * rectangles span p2 x p3 from p0, p1. A stroke reaches its width further. */
     uint8_t xm, ym;
     cfw_shape_masks(o->type, &xm, &ym);
     int32_t l = INT32_MAX, t = INT32_MAX, r = INT32_MIN, b = INT32_MIN;
@@ -918,14 +681,11 @@ static void cfw_shape_translate(cfw_shape *s, int32_t dx, int32_t dy) {
     }
 }
 
-/* The drawn boxes now describe the paint of sc->due (reported to rl unless
- * empty), so that paint must follow before the display gate is given back. */
 static void cfw_scene_plan(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb, cfw_rectlist *rl) {
     int32_t pw = (int32_t)IMAGE_W, ph = (int32_t)IMAGE_H;
     cfw_box dirty;
     cfw_box_load(sc->stale, &dirty);
     int whole = sc->full_redraw || fb != sc->drawn_fb || sc->bg != sc->drawn_bg;
-    /* departures: whatever they left behind is redrawn */
     for (uint32_t i = 0; i < CFW_CACHE_OBJECTS; i++) {
         cfw_object *o = &sc->objects[i];
         if (!(o->draw & CFW_DRAW_VALID) || (o->id != 0 && (o->state & CFW_CACHE_ST_ACTIVE))) continue;
@@ -934,7 +694,6 @@ static void cfw_scene_plan(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb, cf
         cfw_box_add(&dirty, &was);
         o->draw = 0;
     }
-    /* arrivals and changes: where they were and where they will be */
     for (uint32_t i = 0; i < sc->active_count; i++) {
         cfw_object *o = &sc->objects[sc->active[i]];
         if (o->id == 0 || ((o->draw & CFW_DRAW_VALID) && !(o->draw & CFW_DRAW_DIRTY))) continue;
@@ -957,7 +716,6 @@ static void cfw_scene_plan(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb, cf
     sc->drawn_fb = fb;
     sc->drawn_bg = sc->bg;
     if (!cfw_box_empty(&dirty)) {
-        /* GRAY4 packs two pixels per byte: the view starts on an even column */
         dirty.l &= ~1;
         dirty.r = (dirty.r + 1) & ~1;
         if (dirty.r > pw) dirty.r = pw;
@@ -972,7 +730,7 @@ static void cfw_scene_paint(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb) {
     cfw_box_load(sc->due, &dirty);
     if (cfw_box_empty(&dirty)) return;
     cfw_raster r = { fb + (uint32_t)dirty.t * IMAGE_STRIDE + ((uint32_t)dirty.l >> 1), IMAGE_STRIDE, dirty.r - dirty.l, dirty.b - dirty.t };
-    cfw_rectlist scratch;                          /* draws report view coordinates; the panel gets the box */
+    cfw_rectlist scratch;
     scratch.n = 0;
     scratch.direct_submitted = 0;
     cfw_raster_clear(&r, sc->bg);
@@ -985,7 +743,7 @@ static void cfw_scene_paint(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb) {
         cfw_shape s;
         cfw_object_shape(sc, store, o, &s);
         cfw_shape_translate(&s, dirty.l, dirty.t);
-        cfw_rotation rot;                          /* the pivot moves with the view */
+        cfw_rotation rot;
         rot.angle = o->rotation.angle; rot.from = o->rotation.from; rot.to = o->rotation.to;
         rot.px = cfw_sat16(o->rotation.px - dirty.l);
         rot.py = cfw_sat16(o->rotation.py - dirty.t);
@@ -1007,8 +765,6 @@ static void cfw_scene_render(customCfwContext *ctx, cfw_cache *sc, uint8_t *fb, 
     cfw_scene_paint(ctx, sc, fb);
 }
 
-/* Called by display_copy_hook (display task) while the gate is held for the
- * frame scene_tick queued: paint the box it planned. */
 static void cfw_scene_render_if_due(customCfwContext *ctx, uint8_t *fb) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc == 0 || !sc->render_due || fb == 0 || fb != sc->fb) return;
@@ -1016,13 +772,10 @@ static void cfw_scene_render_if_due(customCfwContext *ctx, uint8_t *fb) {
     cfw_scene_paint(ctx, sc, fb);
 }
 
-/* 0 always, now that the frame aliases the shadow; kept for the dispatcher. */
 static int cfw_scene_resync_shadow(customCfwContext *ctx, uint8_t *shadow) {
     (void)ctx; (void)shadow;
     return 0;
 }
-
-/* --- animation ----------------------------------------------------------------- */
 
 static void cfw_object_snap_end(cfw_object *o) {
     for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++) o->p[k] = o->to[k];
@@ -1037,9 +790,6 @@ static uint32_t cfw_scene_elapsed(uint32_t now, uint32_t started) {
     return elapsed > 0x7fffffffu ? 0u : elapsed;
 }
 
-/* Revision 41: tween progress is elapsed time, like rotation, so a lens whose
- * tick was skipped (display task busy) catches up on its next render instead
- * of drifting a period behind the other lens. Returns 1 while still moving. */
 static int cfw_object_advance(cfw_object *o, uint32_t now) {
     if (o->frames == 0) return 0;
     uint32_t elapsed = cfw_scene_elapsed(now, o->started);
@@ -1078,7 +828,6 @@ static void cfw_object_finish(cfw_object *o) {
     if (o->rotation.duration) { o->rotation.angle = o->rotation.to; o->rotation.duration = 0; }
 }
 
-/* Stop at the value the clock has reached, not the last rendered frame. */
 static void cfw_object_freeze(cfw_object *o) {
     uint32_t now = FW_MS_TICK;
     if (o->frames || o->rotation.duration) o->draw |= CFW_DRAW_DIRTY;
@@ -1089,7 +838,6 @@ static void cfw_object_freeze(cfw_object *o) {
     o->rotation.duration = 0;
 }
 
-/* Advance every animating active object to now. Returns 1 while any is still moving. */
 static int cfw_scene_advance(cfw_cache *sc) {
     int moving = 0;
     uint32_t now = FW_MS_TICK;
@@ -1105,11 +853,8 @@ static int cfw_scene_advance(cfw_cache *sc) {
     return moving;
 }
 
-/* When an op lands: the tick it starts from and the frame period it is timed with. */
 typedef struct { uint32_t now; uint32_t period; } cfw_op_clock;
 
-/* Begin an eased move from the current values to `to` (geometry), `color_to`
- * and `width_to` over `frames` of the clock's period. */
 static void cfw_object_animate(cfw_object *o, const int16_t *to, uint8_t color_to,
                                uint8_t width_to, uint8_t frames, const uint8_t *curve,
                                const cfw_op_clock *clock) {
@@ -1140,10 +885,8 @@ static void cfw_object_glide(cfw_object *o, int32_t dx, int32_t dy, uint8_t fram
     uint8_t xm, ym;
     cfw_shape_masks(o->type, &xm, &ym);
     int16_t to[CFW_SHAPE_PARAMS];
-    cfw_object_advance(o, clock->now);          /* start from the value the clock has reached */
+    cfw_object_advance(o, clock->now);
     for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++) {
-        /* compose with an in-flight glide: continue from the current value toward
-         * the old target plus the new delta */
         int32_t base = o->frames ? o->to[k] : o->p[k];
         if (xm & (1u << k)) base += dx;
         if (ym & (1u << k)) base += dy;
@@ -1168,10 +911,6 @@ static uint32_t cfw_scene_next_frame(const customCfwContext *ctx) {
     return wait < period / 4u ? wait + period : wait;
 }
 
-/* Make sure the frame timer exists and is armed. Receiving task only (creates
- * the osTimer lazily; it is deleted by mode 11 cleanup). scene_tick's address
- * goes through CFW_FN_ADDR: this clang's Thumb MOVW/MOVT assembler rejects
- * PC-relative addends beyond 64 KB, and the blob is larger than that. */
 static __attribute__((always_inline)) inline void cfw_scene_arm(customCfwContext *ctx, cfw_cache *sc) {
     if (!cfw_scene_any_animating(sc)) { sc->anim_active = 0; return; }
     if (cfw_scene_frame(sc) == 0) {
@@ -1190,21 +929,13 @@ static __attribute__((always_inline)) inline void cfw_scene_arm(customCfwContext
     FW_TIMER_START(ctx->scene_timer, cfw_scene_next_frame(ctx));
 }
 
-/* Queue the rendered shadow; `present` = 0 inside a mode-8 bundle, which
- * presents it at its end. present_buffer hands the display gate to the display
- * task, and once that has copied the frame and given the gate back, a stock
- * refresh may free a lost cache: callers are done with the block before this
- * (revision 56). */
 static void cfw_scene_publish(customCfwContext *ctx, uint8_t *fb, int present, cfw_rectlist *rl) {
     if (!present) { ctx->shadow_stale = 0; return; }
-    if (rl->n == 0) return;                     /* an empty list would refresh the whole panel */
+    if (rl->n == 0) return;
     present_buffer(ctx, fb, rl);
     ctx->shadow_stale = 1;
 }
 
-/* A raster mode is about to own the panel: this is an implicit HIDE without a
- * blank. Everything freezes, leaves the active list (and so becomes
- * evictable) and a pending settle is reported. */
 static void cfw_scene_takeover(customCfwContext *ctx) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc == 0) return;
@@ -1220,10 +951,6 @@ static void cfw_scene_takeover(customCfwContext *ctx) {
     cfw_scene_settled(ctx, sc);
 }
 
-/* --- replies -------------------------------------------------------------------- */
-
-/* Begin a reply in the context buffer; returns the extra area or 0 when the
- * link cannot carry even the header (then no reply is sent). */
 static uint8_t *cfw_reply_begin(customCfwContext *ctx, uint8_t mode, uint16_t request,
                                 uint8_t status, cfw_cache *sc, uint32_t *extra_cap) {
     ctx->cache_reply_len = 0;
@@ -1253,8 +980,6 @@ static void wr32(uint8_t *p, uint32_t v) {
     p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
 
-/* --- transactions ------------------------------------------------------------------- */
-
 static void cfw_txn_init(cfw_txn *t, cfw_cache *sc, uint8_t *store) {
     t->sc = sc;
     t->store = store;
@@ -1274,10 +999,6 @@ static int cfw_txn_fail(cfw_txn *t, uint8_t status, uint8_t reason) {
     return 0;
 }
 
-/* Called before pinning or staging. Without a workspace, or once it is full,
- * the message applies without rollback, as before revision 49: a rejection
- * keeps its evictions and moves the revision (revisions 50 and 55; refusing
- * those PUTs left the panel blank or reset the cache whenever the store filled). */
 static int cfw_txn_snapshot(cfw_txn *t) {
     cfw_undo *undo = t->sc->undo;
     if (!undo) return 1;
@@ -1303,11 +1024,6 @@ static int cfw_txn_save_bytes(cfw_txn *t, uint32_t offset, uint32_t len) {
     return 1;
 }
 
-/* Bytes [offset, offset + len) of asset `idx`. An asset resident at the
- * snapshot holds data only below its committed fill; past it the space is
- * reserved but empty, so a continuation chunk saves nothing. Revision 49 saved
- * every allocated granule, so each 8 KiB chunk needed ~10 KiB of workspace and
- * multi-message uploads (large fonts) failed CAPACITY under heap pressure. */
 static int cfw_txn_save_asset_bytes(cfw_txn *t, uint32_t idx, uint32_t offset, uint32_t len) {
     const cfw_asset *a = &t->sc->assets[idx];
     cfw_undo *undo = t->sc->undo;
@@ -1329,7 +1045,6 @@ static void cfw_txn_missing(cfw_txn *t, uint32_t id) {
     else t->missing_more = 1;
 }
 
-/* Bytes of one asset already stored by this transaction's chunks. */
 static uint32_t cfw_txn_staged_fill(const cfw_txn *t, uint16_t asset) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < t->chunk_count; i++) if (t->chunks[i].asset == asset) n += t->chunks[i].len;
@@ -1342,8 +1057,6 @@ static void cfw_txn_abort(cfw_txn *t) {
         cfw_undo *undo = sc->undo;
         for (uint32_t i = 0; i < t->undo_count; i++)
             memcpy(t->store + undo->granules[i].offset, undo->granules[i].bytes, CFW_CACHE_GRANULE);
-        /* Keep the rejection reply, but restore descriptors, upload progress,
-         * refcounts, allocation bitmap, LRU clock and the complete journal. */
         undo->before.txn.status = t->status;
         undo->before.txn.reason = t->reason;
         undo->before.txn.missing_count = t->missing_count;
@@ -1362,7 +1075,6 @@ static void cfw_txn_abort(cfw_txn *t) {
     t->reassert_count = 0;
 }
 
-/* Validate the completed bytes of an asset by kind. */
 static int cfw_asset_content_valid(const uint8_t *data, uint32_t len, uint8_t kind) {
     if (kind == CFW_ASSET_IMAGE) {
         cfw_cached_image img;
@@ -1373,7 +1085,6 @@ static int cfw_asset_content_valid(const uint8_t *data, uint32_t len, uint8_t ki
     return 0;
 }
 
-/* Allocate a fresh asset descriptor plus store space of `length` bytes. */
 static int cfw_txn_new_asset(cfw_txn *t, uint32_t id, uint32_t version, uint8_t kind,
                              uint32_t length, uint8_t extra_state) {
     cfw_cache *sc = t->sc;
@@ -1395,7 +1106,6 @@ static int cfw_txn_new_asset(cfw_txn *t, uint32_t id, uint32_t version, uint8_t 
     return idx;
 }
 
-/* Stage one PUT_ASSET entry (header already length-checked). */
 static int cfw_txn_put_asset(cfw_txn *t, const uint8_t *p) {
     cfw_cache *sc = t->sc;
     uint32_t id = rd32(p + 1), version = rd32(p + 5);
@@ -1409,18 +1119,15 @@ static int cfw_txn_put_asset(cfw_txn *t, const uint8_t *p) {
     if (total > sc->store_bytes) return cfw_txn_fail(t, CFW_CACHE_REPLY_CAPACITY, 0);
     if (kind == CFW_ASSET_STRING && total > CFW_SHAPE_INLINE_MAX) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_ASSET);
     int staged = cfw_asset_find(sc, id, 0, 1);
-    int resident = cfw_asset_find(sc, id, version, 0);      /* this version, if resident */
+    int resident = cfw_asset_find(sc, id, version, 0);
     int idx;
     if (offset == 0) {
         if (staged >= 0) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_DUPLICATE);
         if (resident >= 0) {
             cfw_asset *r = &sc->assets[resident];
             if (r->kind == kind && r->length == total && (r->state & CFW_CACHE_ST_COMPLETE))
-                return 1;                                   /* already resident: no-op */
+                return 1;
             if (!(r->state & CFW_CACHE_ST_COMPLETE) && r->kind == kind && r->length == total) {
-                /* restarting an interrupted upload: refill in place. Not after a
-                 * chunk of it in this same message: the fill accounting would
-                 * mark bytes that were never written as complete (revision 42). */
                 if (cfw_txn_staged_fill(t, (uint16_t)(resident + 1)) != 0)
                     return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_UPLOAD);
                 r->filled = 0;
@@ -1429,8 +1136,6 @@ static int cfw_txn_put_asset(cfw_txn *t, const uint8_t *p) {
             }
             return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_UPLOAD);
         }
-        /* A new version must keep the kind every referencing object was created
-         * for: commit rebinds them to it (revision 42). */
         int other = cfw_asset_find(sc, id, 0, 0);
         if (other >= 0 && sc->assets[other].kind != kind) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_KIND);
         idx = cfw_txn_new_asset(t, id, version, kind, total, 0);
@@ -1441,15 +1146,13 @@ static int cfw_txn_put_asset(cfw_txn *t, const uint8_t *p) {
         cfw_asset *a = &sc->assets[idx];
         if (a->version != version || a->kind != kind || a->length != total)
             return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_UPLOAD);
-        if (a->state & CFW_CACHE_ST_COMPLETE) return 1;   /* already complete: a re-sent chunk is a no-op */
+        if (a->state & CFW_CACHE_ST_COMPLETE) return 1;
         if (a->filled + cfw_txn_staged_fill(t, (uint16_t)(idx + 1)) != offset)
             return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_UPLOAD);
     }
 copy:
     if (t->chunk_count >= CFW_CACHE_TXN_CHUNKS) return cfw_txn_fail(t, CFW_CACHE_REPLY_REFUSED, CFW_CACHE_REFUSE_UPLOAD);
     if (t->store == 0) return cfw_txn_fail(t, CFW_CACHE_REPLY_CAPACITY, 0);
-    /* Bytes land now (the space is reserved); `filled` only advances at commit,
-     * so an aborted message leaves a resident partial upload where it was. */
     if (!cfw_txn_save_asset_bytes(t, (uint32_t)idx, offset, len)) return 0;
     memcpy(t->store + sc->assets[idx].offset + offset, data, len);
     t->chunks[t->chunk_count].asset = (uint16_t)(idx + 1);
@@ -1462,9 +1165,6 @@ copy:
     return 1;
 }
 
-/* Resolve an asset reference for a new object: the version staged in this
- * message wins, else the resident complete one. Returns index + 1, 0 when
- * missing (recorded), -1 when the kind is wrong. */
 static int cfw_txn_resolve(cfw_txn *t, uint32_t id, uint8_t kind) {
     cfw_cache *sc = t->sc;
     int idx = cfw_asset_find(sc, id, 0, 1);
@@ -1482,12 +1182,10 @@ static int cfw_txn_resolve(cfw_txn *t, uint32_t id, uint8_t kind) {
     return idx + 1;
 }
 
-/* The workspace is allocated by cfw_cache_prepare, never here (display gate). */
 static cfw_vector_work *cfw_cache_vector_work(cfw_cache *sc) {
     return sc->vector_work;
 }
 
-/* Stage one PUT_OBJECT entry (record length already checked). */
 static int cfw_txn_put_object(cfw_txn *t, const uint8_t *p) {
     cfw_cache *sc = t->sc;
     uint32_t id = rd32(p + 1), version = rd32(p + 5);
@@ -1500,15 +1198,12 @@ static int cfw_txn_put_object(cfw_txn *t, const uint8_t *p) {
     int resident = cfw_object_find(sc, id, 0);
     if (resident >= 0) sc->objects[resident].state |= CFW_CACHE_ST_PINNED;
     if (resident >= 0 && sc->objects[resident].version == version && t->reassert_count < CFW_CACHE_TXN_REASSERTS) {
-        /* already resident: re-assert the record at commit (a full replacement
-         * when the list is full, which costs a descriptor but means the same) */
         t->reasserts[t->reassert_count] = (uint16_t)(resident + 1);
         t->reassert_records[t->reassert_count++] = p + CFW_PUT_OBJECT_HDR;
         return 1;
     }
     if (t->staged_object_count >= CFW_CACHE_OBJECTS) return cfw_txn_fail(t, CFW_CACHE_REPLY_CAPACITY, 0);
 
-    /* dependencies first, so a missing asset costs no descriptor */
     int asset = 0, font = 0;
     if (s.type == CFW_SHAPE_IMAGE) asset = cfw_txn_resolve(t, s.asset_id, CFW_ASSET_IMAGE);
     else if (s.type == CFW_SHAPE_TEXT || s.type == CFW_SHAPE_TEXT_CACHED) asset = cfw_txn_resolve(t, s.asset_id, CFW_ASSET_STRING);
@@ -1570,7 +1265,6 @@ static int cfw_txn_put_object(cfw_txn *t, const uint8_t *p) {
     return 1;
 }
 
-/* Byte length of the PUT entry at p, 0 when malformed. Pure syntax. */
 static uint32_t cfw_put_entry_len(const uint8_t *p, uint32_t avail) {
     if (avail < 1u) return 0;
     if (p[0] == CFW_PUT_ASSET) {
@@ -1590,13 +1284,6 @@ static int cfw_txn_put_entry(cfw_txn *t, const uint8_t *p) {
     return p[0] == CFW_PUT_ASSET ? cfw_txn_put_asset(t, p) : cfw_txn_put_object(t, p);
 }
 
-/* A version of a public asset just became complete: every object bound to an
- * older version of the id moves to it and the old versions go. Looked up by id
- * at this moment, never by an index remembered earlier in the message: the old
- * descriptor may have been evicted (refs 0) and its index reused meanwhile.
- * Revision 41 remembered the index and could rebind a PATH object's private
- * edges to an image. Replacement waits for the last chunk, so a multi-message
- * upload keeps the objects on the old version until the new one is whole. */
 static void cfw_asset_supersede(cfw_cache *sc, uint32_t idx) {
     cfw_asset *a = &sc->assets[idx];
     if (a->id == 0 || (a->state & CFW_CACHE_ST_PRIVATE)) return;
@@ -1610,14 +1297,12 @@ static void cfw_asset_supersede(cfw_cache *sc, uint32_t idx) {
         }
         cfw_asset_free(sc, old);
     }
-    /* whatever draws from it changed appearance */
     for (uint32_t k = 0; k < CFW_CACHE_OBJECTS; k++) {
         cfw_object *o = &sc->objects[k];
         if (o->asset == idx + 1u || o->font == idx + 1u) o->draw |= CFW_DRAW_DIRTY;
     }
 }
 
-/* Make every staged descriptor resident. Cannot fail. */
 static void cfw_txn_commit(cfw_txn *t) {
     cfw_cache *sc = t->sc;
     t->undo_active = 0;
@@ -1671,8 +1356,6 @@ static void cfw_txn_commit(cfw_txn *t) {
         cfw_journal_note(sc, CFW_JOURNAL_OBJECT, o->id, o->version);
         mutated = 1;
     }
-    /* same-version PUTs: the definition is unchanged (no journal entry), the
-     * object's live state returns to it and its animation stops */
     for (uint32_t i = 0; i < t->reassert_count; i++) {
         cfw_object *o = &sc->objects[t->reasserts[i] - 1u];
         cfw_shape s;
@@ -1682,7 +1365,6 @@ static void cfw_txn_commit(cfw_txn *t) {
         o->flags = s.flags;
         o->color = s.color;
         o->width = s.width;
-        /* the private asset keeps the length the object was defined with */
         uint32_t len_param = s.type == CFW_SHAPE_TEXT_INLINE ? 4u : s.type == CFW_SHAPE_PATH ? 3u : CFW_SHAPE_PARAMS;
         for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++) if (k != len_param) o->p[k] = s.p[k];
         o->frames = 0;
@@ -1696,7 +1378,6 @@ static void cfw_txn_commit(cfw_txn *t) {
     t->reassert_count = 0;
 }
 
-/* Reply for a transaction that did not commit. */
 static void cfw_txn_reply_failure(customCfwContext *ctx, cfw_txn *t, uint8_t mode, uint16_t request) {
     uint32_t cap;
     if (t->status == CFW_CACHE_REPLY_MISSING) {
@@ -1715,15 +1396,12 @@ static void cfw_txn_reply_failure(customCfwContext *ctx, cfw_txn *t, uint8_t mod
     cfw_reply_simple(ctx, mode, request, t->status, t->sc, t->reason);
 }
 
-/* --- ops on active objects ------------------------------------------------------------ */
-
 static uint32_t cfw_popcount11(uint32_t v) {
     uint32_t n = 0;
     for (uint32_t i = 0; i < 11; i++) n += (v >> i) & 1u;
     return n;
 }
 
-/* Byte length of the op at p, or 0 when malformed. Pure syntax. */
 static uint32_t cfw_op_len(const uint8_t *p, uint32_t avail) {
     if (avail < 5u) return 0;
     uint32_t need;
@@ -1753,7 +1431,6 @@ static uint32_t cfw_op_len(const uint8_t *p, uint32_t avail) {
     return need;
 }
 
-/* Semantic check of one op against the incoming active set (NEXT-marked). */
 static int cfw_op_check(cfw_txn *t, const uint8_t *p) {
     cfw_cache *sc = t->sc;
     uint32_t id = rd32(p + 1);
@@ -1803,7 +1480,7 @@ static void cfw_op_apply_one(cfw_object *o, const uint8_t *p, const cfw_op_clock
         cfw_shape_masks(o->type, &xm, &ym);
         if (mask & CFW_TWEEN_SHIFT_BIT)
             o->flags = (uint8_t)((o->flags & CFW_SHAPE_FLAG_VISIBLE) | (v[2u * cfw_popcount11(mask) - 2u] << 1));
-        cfw_object_advance(o, clock->now);      /* unlisted params hold the value the clock reached */
+        cfw_object_advance(o, clock->now);
         for (uint32_t k = 0; k < CFW_SHAPE_PARAMS; k++) {
             to[k] = o->p[k];
             if (mask & (1u << k)) {
@@ -1848,9 +1525,6 @@ static void cfw_op_apply(cfw_cache *sc, const uint8_t *p, const cfw_op_clock *cl
     if (idx >= 0) cfw_op_apply_one(&sc->objects[idx], p, clock);
 }
 
-/* --- handlers ------------------------------------------------------------------------- */
-
-/* Common prologue: reap a lost cache, check the lease, parse the header. */
 static int cfw_cache_prologue(customCfwContext *ctx, const uint8_t *src, uint32_t srclen,
                               uint16_t *epoch, uint16_t *request) {
     if (srclen < 4u) return -1;
@@ -1871,7 +1545,7 @@ static int cfw_cache_put(customCfwContext *ctx, const uint8_t *src, uint32_t src
         pos += n;
     }
     if (epoch != cfw_cache_epoch(ctx)) { cfw_reply_simple(ctx, 37, request, CFW_CACHE_REPLY_STALE, cfw_cache_peek(ctx), -1); return 0; }
-    cfw_cache *sc = cfw_cache_peek(ctx);          /* allocated by cfw_cache_prepare, before the gate */
+    cfw_cache *sc = cfw_cache_peek(ctx);
     uint8_t *store = ctx->texture_cache;
     if (sc == 0 || store == 0) { cfw_reply_simple(ctx, 37, request, CFW_CACHE_REPLY_CAPACITY, sc, 0); return 0; }
     cfw_txn *t = &sc->txn;
@@ -1888,7 +1562,7 @@ static int cfw_cache_put(customCfwContext *ctx, const uint8_t *src, uint32_t src
     }
     if (t->status != CFW_CACHE_REPLY_APPLIED) {
         cfw_txn_abort(t);
-        if (t->evicted) sc->revision++;          /* kept only without a rollback workspace */
+        if (t->evicted) sc->revision++;
         cfw_txn_reply_failure(ctx, t, 37, request);
         return 0;
     }
@@ -1904,7 +1578,6 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     if (cfw_cache_prologue(ctx, src, srclen, &epoch, &request)) return -1;
     if (srclen < 7u) return -1;
     uint8_t flags = src[4], bg = src[5] & 0x0fu, puts = src[6];
-    /* syntax pass */
     uint32_t pos = 7;
     for (uint32_t i = 0; i < puts; i++) {
         uint32_t n = cfw_put_entry_len(src + pos, srclen - pos);
@@ -1927,7 +1600,6 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     if ((flags & CFW_SHOW_FLAG_KEEP) && count) { cfw_reply_simple(ctx, 38, request, CFW_CACHE_REPLY_REFUSED, sc, CFW_CACHE_REFUSE_KEEP); return 0; }
     if (sc == 0) { cfw_reply_simple(ctx, 38, request, CFW_CACHE_REPLY_CAPACITY, 0, 0); return 0; }
     if (sc->last_show_valid && sc->last_show_request == request) {
-        /* retransmission of an applied request: acknowledge, apply nothing */
         cfw_reply_simple(ctx, 38, request, CFW_CACHE_REPLY_APPLIED, sc, 0);
         return 0;
     }
@@ -1941,7 +1613,6 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     }
     uint16_t *next = sc->next;
 
-    /* pin every referenced resident object before staging can evict it */
     for (uint32_t i = 0; i < count; i++) {
         int idx = cfw_object_find(sc, rd32(src + refs + 8u * i), 0);
         if (idx >= 0) sc->objects[idx].state |= CFW_CACHE_ST_PINNED;
@@ -1954,7 +1625,6 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
         if (!cfw_txn_put_entry(tp, src + pos) && tp->status != CFW_CACHE_REPLY_MISSING) break;
         pos += n;
     }
-    /* resolve the references: staged versions first, then resident */
         uint32_t edges = 0;
     if (tp->status == CFW_CACHE_REPLY_APPLIED || tp->status == CFW_CACHE_REPLY_MISSING) {
         for (uint32_t i = 0; i < count; i++) {
@@ -1979,15 +1649,14 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
             if (!cfw_op_check(tp, src + pos)) break;
     if (tp->status != CFW_CACHE_REPLY_APPLIED) {
         cfw_txn_abort(tp);
-        if (tp->evicted) sc->revision++;          /* kept only without a rollback workspace */
+        if (tp->evicted) sc->revision++;
         cfw_txn_reply_failure(ctx, tp, 38, request);
         return 0;
     }
     cfw_txn_commit(tp);
 
-    /* the active list: departing objects freeze, arrivals become pinned */
     if (!(flags & CFW_SHOW_FLAG_KEEP)) {
-        uint32_t behind = 0;                   /* paint order: an object now listed after one it used to precede is redrawn */
+        uint32_t behind = 0;
         for (uint32_t i = 0; i < count; i++) {
             uint32_t id = rd32(src + refs + 8u * i);
             int idx = cfw_object_find(sc, id, 0);
@@ -2006,7 +1675,6 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
         }
         for (uint32_t i = 0; i < count; i++) sc->active[i] = next[i];
         sc->active_count = (uint16_t)count;
-        /* recency: every reference of a shown scene, in paint order */
         for (uint32_t i = 0; i < count; i++) {
             cfw_object *o = &sc->objects[next[i]];
             o->last_use = ++sc->use_clock;
@@ -2018,7 +1686,7 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
         sc->objects[i].state &= (uint8_t)~(CFW_CACHE_ST_PINNED | CFW_CACHE_ST_NEXT);
     if (flags & CFW_SHOW_FLAG_FREEZE)
         for (uint32_t i = 0; i < sc->active_count; i++) cfw_object_freeze(&sc->objects[sc->active[i]]);
-    cfw_op_clock clock = { FW_MS_TICK, ctx->scene_period };   /* every op of a SHOW starts on the same tick */
+    cfw_op_clock clock = { FW_MS_TICK, ctx->scene_period };
     if (ctx->op_start && clock.now - ctx->op_start <= CFW_SCENE_START_MAX_MS) clock.now = ctx->op_start;
     ctx->scene_phase = clock.now;
     for (pos = ops; pos < srclen; pos += cfw_op_len(src + pos, srclen - pos)) cfw_op_apply(sc, src + pos, &clock);
@@ -2026,7 +1694,7 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     sc->last_show_request = request;
     sc->last_show_valid = 1;
     if (flags & CFW_SHOW_FLAG_TAG) {
-        cfw_scene_settled(ctx, sc);      /* a superseded tag reports now */
+        cfw_scene_settled(ctx, sc);
         sc->tag = request;
         sc->settle_pending = 1;
     }
@@ -2084,7 +1752,7 @@ static int cfw_cache_hide(customCfwContext *ctx, const uint8_t *src, uint32_t sr
 
 static int cfw_cache_state(customCfwContext *ctx, const uint8_t *src, uint32_t srclen) {
     if (srclen < 8u) return -1;
-    (void)cfw_fb_lease_active();                  /* a lapsed lease loses the cache before it is described */
+    (void)cfw_fb_lease_active();
     cfw_cache_reap(ctx);
     uint16_t epoch = (uint16_t)rd16(src);
     uint32_t revision = rd32(src + 2);
@@ -2117,9 +1785,8 @@ static int cfw_cache_state(customCfwContext *ctx, const uint8_t *src, uint32_t s
             ctx->cache_reply_len = 0;
         }
     }
-    /* snapshot page: objects by index, then public complete assets */
     uint8_t *x = cfw_reply_begin(ctx, 40, page, CFW_CACHE_REPLY_SNAPSHOT, sc, &cap);
-    if (x == 0 || cap < 5u + 13u) { ctx->cache_reply_len = 0; return 0; }   /* a link too small for one entry gets no page */
+    if (x == 0 || cap < 5u + 13u) { ctx->cache_reply_len = 0; return 0; }
     uint32_t per = (cap - 5u) / 13u;
     if (per > 255u) per = 255u;
     uint32_t total = 0, skip = (uint32_t)page * per, n = 0;
@@ -2169,11 +1836,6 @@ static void cfw_cache_reset(customCfwContext *ctx, cfw_cache *sc, uint16_t epoch
     else cfw_cache_next_epoch(ctx);
 }
 
-/* A RESET under a live lease empties a lost cache in place rather than freeing
- * it: nothing may be allocated under the gate, and the prepare before the gate
- * leaves a lost cache alone. A loss on another task between the lease check
- * and the clear has moved the epoch (cfw_cache_lose), so the flag is set again
- * and the prologue frees the cache (revision 56). */
 static int cfw_cache_control(customCfwContext *ctx, const uint8_t *src, uint32_t srclen) {
     uint16_t epoch, request;
     if (srclen >= 5u && src[4] == 0) {
@@ -2195,7 +1857,6 @@ static int cfw_cache_control(customCfwContext *ctx, const uint8_t *src, uint32_t
         }
         if (sc == 0) { cfw_reply_simple(ctx, 41, request, CFW_CACHE_REPLY_CAPACITY, 0, 0); return 0; }
         cfw_cache_reset(ctx, sc, epoch);
-        /* APPLIED extra: [evicted][store KiB:u16] so the phone can size its mirror */
         uint32_t cap;
         uint8_t *x = cfw_reply_begin(ctx, 41, request, CFW_CACHE_REPLY_APPLIED, sc, &cap);
         if (x && cap >= 3u) {
@@ -2256,9 +1917,6 @@ static int cfw_scene_dispatch(customCfwContext *ctx, uint8_t mode,
     }
 }
 
-/* --- immediate draws (modes 19/20/36) ------------------------------------------------- */
-
-/* Resolve a public, complete asset of `kind` to its store region. */
 static const uint8_t *cfw_cache_asset_region(customCfwContext *ctx, uint32_t id, uint8_t kind, uint32_t *len) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc == 0 || ctx->texture_cache == 0) return 0;
@@ -2312,17 +1970,7 @@ static int cfw_cache_immediate(customCfwContext *ctx, uint8_t mode, uint8_t *sha
     return -1;
 }
 
-/* --- frame timer ------------------------------------------------------------------ */
-
-/* osTimer callback on the RTOS timer task, which every other osTimer shares,
- * so it never waits: a display gate held by a handler, or by a frame the
- * display task has not copied yet, or not created yet by the stock firmware
- * (revision 56), skips this frame and re-arms. Before the gate only the
- * context is read, since a lease loss on another task may be freeing the cache
- * block. Under the gate it advances every active animation,
- * queues one refresh and leaves the gate held until the display task consumes
- * the job. Non-static so -O2 keeps it: osTimerNew only ever sees it as a
- * function-pointer value. */
+// external(Even G2 firmware): every osTimer shares this task, so the callback must never wait.
 void scene_tick(void *arg) {
     customCfwContext *ctx = (customCfwContext *)arg;
     if (ctx == 0 || ctx->magic != CFW_CTX_MAGIC || ctx->scene_timer == 0) return;
@@ -2350,14 +1998,13 @@ void scene_tick(void *arg) {
         sc->anim_active = 0;
         cfw_scene_settled(ctx, sc);
     }
-    /* A submitted frame hands the gate to the display task: sc is not ours after it. */
     if (rl.n) {
-        sc->render_due = 1;                        /* display_copy_hook paints the planned box */
+        sc->render_due = 1;
         present_buffer(ctx, sc->fb, &rl);
         ctx->shadow_stale = 1;
         if (rl.direct_submitted) return;
         sc->render_due = 0;
-        sc->full_redraw = 1;                       /* the planned boxes never reached the panel */
+        sc->full_redraw = 1;
     }
     FW_DISPLAY_SIGNAL();
 }

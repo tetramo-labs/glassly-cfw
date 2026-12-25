@@ -45,7 +45,6 @@ def inspect(path):
             if captured > size - stream.tell():
                 issues.append({"offset": offset, "error": "incomplete record payload",
                                "declared": captured, "available": size - stream.tell()})
-                # Hash the entire file even when its final record is incomplete.
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
                 break
@@ -74,7 +73,6 @@ def inspect(path):
             if packet_type == 2 and len(prefix) >= 5:
                 handle_flags, length = struct.unpack("<HH", prefix[1:5])
                 handles[f"0x{handle_flags & 0x0fff:03x}"] += 1
-                # original length includes the type byte plus four-byte ACL header.
                 if original != length + 5:
                     issues.append({"offset": offset, "error": "ACL length disagrees with record"})
         if stream.tell() != size or path.stat().st_size != size:

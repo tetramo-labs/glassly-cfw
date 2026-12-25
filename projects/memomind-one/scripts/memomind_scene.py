@@ -18,7 +18,6 @@ SERVICE = 15
 COMMAND = 0x7d
 STATUS_NAMES = ('applied','stale','missing','capacity','refused','unchanged','delta','snapshot','reset')
 SCENE_MODES = {11,36,37,38,39,40,41}
-# GLASSLYCFW/23 and later leave out the profile, modes and emptyGeometry keys.
 LEAN_REVISION = 23
 
 
@@ -208,7 +207,6 @@ class SceneClient:
         modes=value.get('modes')
         if not (lean and modes is None) and (not isinstance(modes,list) or not all(type(m) is int for m in modes) or not SCENE_MODES.issubset(modes)):
             raise SceneProtocolError('Runtime does not advertise scene modes')
-        # One request carries at most the wire limit; maxMessageBytes counts mode-127 assembly.
         maximum=value.get('maxWireMessageBytes',value.get('maxMessageBytes'))
         if type(maximum) is not int or not 9<=maximum<=65535:
             raise SceneProtocolError('Missing bounded message size capability')

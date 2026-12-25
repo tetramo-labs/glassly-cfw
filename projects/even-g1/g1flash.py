@@ -31,7 +31,6 @@ def emit(value):
 class Journal:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Never overwrite evidence from a prior attempt.
         self.file = path.open('x')
 
     def event(self, name, details):
@@ -50,7 +49,6 @@ def is_g1(name, side=None):
 
 
 def diagnostic(reply):
-    # A complete diagnostic line is required, not an arbitrary marker substring.
     match = re.search(rb'(?:^|[\r\n\x00])(?P<marker>G1CFW/\d+ net ?bt:|net build time:) '
                       rb'[^\x00\r\n]+, app build time (?P<build>[^\x00\r\n]+), '
                       rb'ver (?P<version>\d+\.\d+\.\d+), JBD DeviceID [0-9a-fA-F]+\r?\n', reply)
@@ -136,11 +134,9 @@ CFW_OBJ_PUT, CFW_OBJ_SHOW, CFW_OBJ_HIDE, CFW_OBJ_STATE, CFW_OBJ_CONTROL, CFW_OBJ
 CFW_INPUT_CONTROL, CFW_INPUT_STATE, CFW_INPUT_EVENT = 0x30, 0x31, 0x32
 CFW_VIEW, CFW_IMU_CONTROL, CFW_IMU_SAMPLE = 0x14, 0x33, 0x34
 CFW_MIC_CONTROL = 0x40
-UNSOLICITED = {0x32, 0x34}   # INPUT_EVENT, IMU_SAMPLE: never a reply to a request
+UNSOLICITED = {0x32, 0x34}
 STOCK_AUDIO_SID = 0xF1
-DEPTH_SHIFT = {1: 22, 2: 8, 3: 0, 4: -4, 5: -8, 6: -10, 7: -12, 8: -14, 9: -16}  # stock cal_panel_canvas_coord, non-master sign
-# Raw diagnostic reads must follow the base reported by PING. GlassesState is
-# allocated by stock firmware: resolve its pointer instead of assuming a heap address.
+DEPTH_SHIFT = {1: 22, 2: 8, 3: 0, 4: -4, 5: -8, 6: -10, 7: -12, 8: -14, 9: -16}
 STOCK_LAYOUTS = {
     (1, 5, 60): {'state_ptr': 0x20006b9c, 'wear_offset': 0x109d,
                  'wear_word': 0x20006b88, 'imu': 0x20007c40},
@@ -177,8 +173,8 @@ class CfwLink:
         self.client = client
         self.rx = client.services.get_characteristic(NUS_RX)
         self.replies = asyncio.Queue()
-        self.audio = asyncio.Queue()   # stock [F1][seq][LC3 chunk] notifications
-        self.events = asyncio.Queue()  # unsolicited F0 packets (INPUT_EVENT, IMU_SAMPLE)
+        self.audio = asyncio.Queue()
+        self.events = asyncio.Queue()
 
     def on_notify(self, _sender, data):
         data = bytes(data)
@@ -295,13 +291,13 @@ class StreamSender:
         self.link = link
         self.seq = 0
         self.packets = 0
-        self.deferred = False  # a flush met the panel off: pixels wait in the frame buffer
+        self.deferred = False
 
     async def send(self, message, timeout=10):
         if len(message) > CFW_MSG_MAX:
             raise FirmwareError(f'message of {len(message)} bytes exceeds {CFW_MSG_MAX}')
         header = struct.pack('<HH', len(message), crc16(message))
-        budget = MAX_PACKET - 4  # F0 10 seq flags
+        budget = MAX_PACKET - 4
         chunks, pos, first = [], 0, True
         while first or pos < len(message):
             room = budget - (4 if first else 0)
@@ -311,7 +307,6 @@ class StreamSender:
             first = False
         first_seq = self.seq
         for i, (is_first, data) in enumerate(chunks):
-            # Bit 2 (G1CFW/41): a repeat of the message that ran last is acknowledged, not re-run.
             flags = (0x01 if is_first else 0) | (0x06 if i == len(chunks) - 1 else 0)
             packet = bytes([CFW_SID, CFW_STREAM, self.seq, flags]) + data
             await self.link.client.write_gatt_char(self.link.rx, packet, response=False)
@@ -326,14 +321,12 @@ class StreamSender:
             reply = await asyncio.wait_for(self.link.replies.get(), remaining)
             if len(reply) >= 5 and reply[1] == CFW_STREAM:
                 status, seq, done = reply[2], reply[3], reply[4]
-                # Only the final packet can acknowledge execution; errors may
-                # refer to any packet in this message, including across wrap.
                 if ((seq - first_seq) & 0xFF) >= len(chunks):
                     continue
                 if status in (0, CFW_STATUS_PANEL_OFF) and seq != last_seq:
                     continue
                 if status == 4:
-                    self.deferred = True   # G1CFW/32+: every record ran, the panel is off
+                    self.deferred = True
                 elif status != 0:
                     raise FirmwareError(f'stream message failed: {CFW_STATUS.get(status, status)} at seq {seq}, {done} records done')
                 return done
@@ -459,16 +452,16 @@ async def run_cfw_command(client, args, checkpoint):
                 result = {'id': args.id, 'font': args.font, 'box': args.box}
         elif args.command == 'shapes':
             if args.demo:
-                recs = [shape_record(2, 15, 2, 4, 4, 632, 192, 12),          # rounded frame
-                        shape_record(5, 15, 0, 120, 100, 60),               # disc
-                        shape_record(4, 8, 4, 120, 100, 80),                # ring
-                        shape_record(1, 15, 3, 240, 20, 620, 180),          # 3 px line
-                        shape_record(1, 15, 1, 240, 180, 620, 20),          # hairline
-                        shape_record(7, 10, 0, 430, 30, 520, 30, 475, 110), # filled triangle
+                recs = [shape_record(2, 15, 2, 4, 4, 632, 192, 12),
+                        shape_record(5, 15, 0, 120, 100, 60),
+                        shape_record(4, 8, 4, 120, 100, 80),
+                        shape_record(1, 15, 3, 240, 20, 620, 180),
+                        shape_record(1, 15, 1, 240, 180, 620, 20),
+                        shape_record(7, 10, 0, 430, 30, 520, 30, 475, 110),
                         shape_record(6, 15, 2, 300, 150, 420, 150, 360, 60),
-                        shape_record(3, 12, 0, 240, 70, 100, 40, 14),       # rounded fill
-                        shape_record(12, 15, 4, 560, 100, 40, 135, 405),    # gauge arc
-                        shape_record(13, 9, 0, 560, 100, 25, -90, 135),     # sector
+                        shape_record(3, 12, 0, 240, 70, 100, 40, 14),
+                        shape_record(12, 15, 4, 560, 100, 40, 135, 405),
+                        shape_record(13, 9, 0, 560, 100, 25, -90, 135),
                         shape_record(11, 15, 2, 250, 140, 320, 90, 400, 190, 470, 140)]
             else:
                 recs = []
@@ -571,7 +564,6 @@ async def run_cfw_command(client, args, checkpoint):
                         'suspends_skipped': body[16] if len(body) > 16 else None}
             if args.action == 'state':
                 result = input_state(await link.check(CFW_INPUT_STATE))
-                # The wear word and its setting live in stock RAM; read them alongside.
                 result.update(await link.wear_state())
             elif args.action == 'control':
                 flags = ((0x01 if args.notify else 0) | (0x02 if args.swallow else 0)
@@ -628,12 +620,9 @@ async def run_cfw_command(client, args, checkpoint):
                     canvas_h = struct.unpack_from('<H', info, 12)[0] if len(info) >= 14 else FRAME_H
                     dy = canvas_row_origin(args.height, canvas_h) - current['stock_row']
                 if args.depth is not None:
-                    # The master (right) temple shifts the opposite way, as the stock UI does.
                     dx = DEPTH_SHIFT[args.depth] * (-1 if args.side == 'R' else 1)
                 blanked = False
                 if not args.no_flush and (dx, dy) != (current['dx'], current['dy']):
-                    # The panel keeps what was pushed; blank the frame at the old position first,
-                    # then move and push. The caller redraws its scene afterwards.
                     await link.check(CFW_FILL, bytes([0x02]) + rect_bytes(0, 0, FRAME_W, FRAME_H) + b'\x00')
                     blanked = True
                 op = 0 | (0 if args.no_flush else 2)
@@ -702,8 +691,6 @@ async def run_cfw_command(client, args, checkpoint):
             result = {'period_ms': period, 'requested': args.samples, 'received': len(samples), 'seconds': round(span, 2),
                       'rate_hz': round((len(samples) - 1) / span, 1) if span else None, 'samples': samples}
         elif args.command == 'imu':
-            # Attitude words kept by the IMU fusion thread on the master (right) temple,
-            # in hundredths of a degree; the third is the pitch the head-up detector uses.
             imu_addr = (await link.stock_layout())['imu']
             samples = []
             for i in range(args.samples):
@@ -821,8 +808,7 @@ async def run(args, scanner_cls=None, client_cls=None, checkpoint=lambda *_: Non
     session = {}
 
     def on_disconnect(_client):
-        # Stock firmware drops an unbonded central about 30 s after connecting.
-        # Fail the pending SMP request now instead of waiting out its timeout.
+        # external(Even G1 firmware): an unbonded central is dropped about 30 s after connecting.
         checkpoint('disconnected', {'address': device.address})
         if 'smp' in session:
             session['smp'].responses.put_nowait(FirmwareError('Device disconnected'))
@@ -835,7 +821,6 @@ async def run(args, scanner_cls=None, client_cls=None, checkpoint=lambda *_: Non
         if args.command == 'ping':
             result = await query_ping(client)
             if args.hold:
-                # Prove the link survives longer than the stock 30 s unbonded drop.
                 await asyncio.sleep(args.hold)
                 result = {'first': result, 'held_seconds': args.hold, 'after_hold': await query_ping(client)}
             checkpoint('ping', result)
@@ -851,7 +836,6 @@ async def run(args, scanner_cls=None, client_cls=None, checkpoint=lambda *_: Non
                 verify_reply(reply, args.expect)
                 checkpoint('diagnostic-verified', {'expected': args.expect})
             if args.command == 'enter-dfu':
-                # Only the base we have inspected or this exact CFW may be rebooted here.
                 verify_reply(reply, 'cfw' if result['cfw_marker'] else 'stock')
                 characteristic = client.services.get_characteristic(NUS_RX)
                 checkpoint('dfu-entry-requested', {'command': '4a01', 'scope': 'local-temple'})
@@ -1043,11 +1027,8 @@ def main(argv=None):
     try:
         prepare(args)
         if args.command != 'plan' and not args._worker:
-            # A native CoreBluetooth permission prompt can block the Python event
-            # loop. Enforce the deadline in a parent process, not just asyncio.
             limit = 1800 if args.command == 'stage' else 90
             if args.command == 'peek' and args.samples > 1:
-                # Each sample is a round trip per address range on top of the pause.
                 limit = max(limit, 60 + args.samples * (args.interval + 0.5 * len(args.addr)))
             result = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--_worker', *argv],
                                     timeout=limit, check=False)

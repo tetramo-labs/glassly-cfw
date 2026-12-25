@@ -1,4 +1,3 @@
-/* Host stand-ins for the stock entry points (see host_stock.h). Test-only. MIT. */
 #include "host_stock.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -51,7 +50,6 @@ void host_reboot(int left)
     nimo_host_blank_ticks = 7;
     nimo_host_panel_brightness = 20;
     nimo_host_light_powered = nimo_host_light_wanted = nimo_host_light_factory = 0;
-    /* The stock frames after a flip: front 0 holds the last frame, back 1 the next. */
     memset(nimo_host_fb[0], 0x3C, sizeof nimo_host_fb[0]);
     memset(nimo_host_fb[1], 0x5A, sizeof nimo_host_fb[1]);
     nimo_host_fb_front = 0;
@@ -124,8 +122,6 @@ int nimo_peer_ui(uint32_t id, const void *data, uint32_t len)
 int nimo_is_master(void) { return host.master; }
 void nimo_still_reset(void) { host.still_resets++; }
 
-/* The stock driver: a read answers only while the sensor is powered, and the
- * arm without the sensor accepts a power request and does nothing. */
 int nimo_light_read(uint16_t *lux)
 {
     no_critical();
@@ -211,7 +207,7 @@ int nimo_panel_flush(const uint8_t *fb, uint32_t x, uint32_t row0, uint32_t w, u
 {
     no_critical();
     if (host.drop_panel_in_flush) nimo_host_panel_up = 0;
-    if (!nimo_host_panel_up) return 0; /* stock 1.1.6.4 silently skips the write */
+    if (!nimo_host_panel_up) return 0;
     if (host.reset_in_flush) longjmp(*host.reset_in_flush, 1);
     assert(host.lock_depth == 1 && x == 0 && w == NIMO_PANEL_W);
     assert(nrows != 0 && row0 + nrows <= NIMO_PANEL_H && host.flush_count < 512);
@@ -276,9 +272,6 @@ void nimo_lv_timer_delete(void *timer)
     host.timers_deleted++;
 }
 
-/* Stand-in for the stock face: line 18, baseline 3 like Montserrat 16, made-up
- * 4 bpp glyphs for U+0020..U+007E and U+00B0 (gid = code - 0x1f, 96 for the
- * degree sign), packed the way lv_font_fmt_txt stores them. */
 static uint8_t host_font_bitmap[8192];
 static nimo_glyph_record host_font_glyphs[97];
 static const nimo_font_dsc host_font_dsc = { host_font_bitmap, host_font_glyphs };

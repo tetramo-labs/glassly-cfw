@@ -1,12 +1,3 @@
-/* Host check of scene.c's cached-image path: a 3x2 image `[w][h][RLE]` (an
- * odd width, so no row padding may be assumed) drawn through the real
- * decoder, LUT and blit must land pixel for pixel on the canvas, left to
- * right, and the texture options must apply. Cached-font glyphs decode one
- * image each from a table of back-to-back glyphs; nothing is decoded through
- * the store; blits clip to the canvas and to a text box.
- *
- *   clang -std=c11 -Ipatches -Ipatches/generated -o image_test tools/host/image_test.c
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +47,6 @@ int main(void) {
     static uint8_t store[CFW_STORE_MAX_BYTES];
     ctx.store = store; ctx.store_bytes = CFW_STORE_MAX_BYTES; ctx.store_granules = STORE_GRANULES_MAX; ctx.lens[0].canvas = canvas;
     store_clear(&ctx);
-    /* 3x2 image, pixels row 0: 1 2 3, row 1: 4 5 6 as six single-pixel RLE tokens [1<<4|c] */
     uint8_t img[] = { 3, 2, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16 };
     cfw_object o = {0};
     o.type = SH_IMAGE; o.p[0] = 10; o.p[1] = 20;
@@ -68,7 +58,7 @@ int main(void) {
     expect(&ctx, 10, 20, 1); expect(&ctx, 11, 20, 2); expect(&ctx, 12, 20, 3);
     expect(&ctx, 10, 21, 4); expect(&ctx, 11, 21, 5); expect(&ctx, 12, 21, 6);
     puts("inverse, ink 15, transparent: source 0 skipped, 15-g otherwise");
-    uint8_t img2[] = { 2, 1, 0x10, 0x1f };            /* pixels 0, 15 */
+    uint8_t img2[] = { 2, 1, 0x10, 0x1f };
     memset(canvas, 7 * 17, sizeof canvas);
     make_lut(TEX_OPT_INVERSE | TEX_OPT_TRANSPARENT | 15, lut);
     blit_image(&ctx, img2, sizeof img2, 0, 0, lut, 1, CFW_W, CFW_H);
@@ -89,12 +79,11 @@ int main(void) {
     uint8_t longer[sizeof img + 1];
     memcpy(longer, img, sizeof img); longer[sizeof img] = 0x11;
     check("trailing token", !blit_image(&ctx, longer, sizeof longer, 10, 20, lut, 0, CFW_W, CFW_H));
-    uint8_t over[] = { 2, 1, 0x3f };                  /* a 3-pixel run in a 2-pixel image */
+    uint8_t over[] = { 2, 1, 0x3f };
     check("run past the last pixel", !blit_image(&ctx, over, sizeof over, 10, 20, lut, 0, CFW_W, CFW_H));
 
     puts("clipping: canvas edges and right/bottom limits, runs crossing rows");
     {
-        /* 4x3, rows 1 2 3 4 / 5 6 7 8 / 9 10 11 12 as single-pixel tokens */
         uint8_t im[2 + 12] = { 4, 3 };
         for (int i = 0; i < 12; i++) im[2 + i] = (uint8_t)(0x10 | (i + 1));
         memset(canvas, 0, sizeof canvas);
@@ -106,7 +95,6 @@ int main(void) {
         memset(canvas, 0, sizeof canvas);
         blit_image(&ctx, im, sizeof im, 100, 100, lut, 0, 102, 102);
         expect(&ctx, 101, 101, 6); expect(&ctx, 102, 100, 0); expect(&ctx, 100, 102, 0);
-        /* a single run spanning all three rows */
         uint8_t span[] = { 4, 3, 0x07, 0x0c };
         memset(canvas, 0, sizeof canvas);
         check("one run over three rows", blit_image(&ctx, span, sizeof span, 50, 50, lut, 0, 52, CFW_H) == 4);
@@ -124,7 +112,6 @@ int main(void) {
 
     puts("cached font: glyphs back to back, each decoded on its own");
     {
-        /* [96 x u32 offsets]['A' 2x2 of 15]['B' 3x1 of 5] */
         uint8_t font[384 + 6];
         memset(font, 0, sizeof font);
         cfw_put32(font + ('A' - 32) * 4, 384); font[384] = 2; font[385] = 2; font[386] = 0x4f;

@@ -1,4 +1,3 @@
-/* Resource-backed native glyphs; do not use the incompatible G2 bitmap ABI. */
 #include "native_text.h"
 _Static_assert(sizeof(mm_native_text_glyph)==16,"Native glyph descriptor layout");
 _Static_assert(offsetof(mm_native_text_glyph,bpp_flags)==14,"Native glyph bpp offset");
@@ -48,7 +47,6 @@ static int glyph(const mm_native_text_api *api,uint32_t cp,uint32_t next,
     if(!bpp || !api->font_info(api->context,g->font,&height,baseline,&flags) ||
        height<=0 || height>128 || *baseline< -128 || *baseline>128 || (flags&3) ||
        (g->bpp_flags&16) || g->box_w>255 || g->box_h>255)return 0;
-    /* Native zero-area spacing glyphs may advertise1bpp on the default font. */
     if(!g->box_w || !g->box_h)return 1;
     if((g->bpp_flags&15)!=bpp ||
        ((uint32_t)g->box_w*g->box_h*bpp+7u)/8u>1000u)return 0;
@@ -66,7 +64,6 @@ static void dirty_rect(mm_scene_dirty *dirty,int32_t l,int32_t t,int32_t r,int32
     if(dirty->n<MM_SCENE_RECT_MAX){
         dirty->r[dirty->n++]=(mm_scene_rect){(uint16_t)l,(uint16_t)t,(uint16_t)(r-l),(uint16_t)(b-t)};
     } else {
-        /* Keep all earlier coverage and include this glyph when capacity fills. */
         mm_scene_rect *p=&dirty->r[MM_SCENE_RECT_MAX-1];
         int32_t old_r=(int32_t)p->l+p->w,old_b=(int32_t)p->t+p->h;
         if(p->l<l)l=p->l;
@@ -89,8 +86,6 @@ int mm_native_builtin_text(void *user,const mm_raster *target,const uint8_t *src
 #endif
        (dirty && dirty->n>MM_SCENE_RECT_MAX) || !font_bpp(api->root_font) ||
        !api->ready || !api->font_info || !api->metrics || !api->bitmap)return -1;
-    /* Scratch uses at most one entry per byte. Restrict alias checks to storage
-     * this call may access; do not multiply untrusted cap. */
     size_t token_bytes=(cap<src[5]?cap:(size_t)src[5])*sizeof(*tokens);
     if(overlap(target->pixels,target->bytes,src,len) ||
        overlap(target->pixels,target->bytes,target,sizeof(*target)) ||
@@ -118,19 +113,16 @@ int mm_native_builtin_text(void *user,const mm_raster *target,const uint8_t *src
     for(size_t i=0;i<count;i++)if(!(tokens[i]&CONTROL))
         if(!glyph(api,tokens[i],next_cp(tokens,count,i),&g,&bits,&baseline))return -1;
     unsigned num=api->scale_num?api->scale_num:1u,den=api->scale_den?api->scale_den:1u;
-    /* The cursor keeps 1/den px so scaled advances do not drift along a line. */
     int32_t xf=s16(src)*(int32_t)den,y=s16(src+2);unsigned options=src[4],top=options&15u;
     uint8_t level[16];
     for(unsigned v=0;v<16;v++)level[v]=(uint8_t)(v*top/15u);
     for(size_t i=0;i<count;i++){
         if(tokens[i]&CONTROL){xf+=((int32_t)(tokens[i]&31u)-11)*(int32_t)den;continue;}
-        /* Stable synchronous resource callbacks make this identical to preflight. */
         if(!glyph(api,tokens[i],next_cp(tokens,count,i),&g,&bits,&baseline))return -1;
         if(bits){
             uint32_t w=scaled_u(g.box_w,num,den),h=scaled_u(g.box_h,num,den);
             if(!w)w=1u;
             if(!h)h=1u;
-            /* Every glyph's bottom rounds from the same baseline row, so a line stays level. */
             int32_t gx=floor_div(xf,den)+scaled_s(g.ofs_x,num,den);
             int32_t gy=y+scaled_s(height-baseline-g.ofs_y,num,den)-(int32_t)h;
             int32_t l=gx<0?0:gx,t=gy<0?0:gy,r=gx+(int32_t)w,b=gy+(int32_t)h;
@@ -138,8 +130,6 @@ int mm_native_builtin_text(void *user,const mm_raster *target,const uint8_t *src
             if(b>(int32_t)target->height)b=(int32_t)target->height;
             unsigned bpp=g.bpp_flags&15u,mask=(1u<<bpp)-1u,weight=bpp==1?15u:5u;
             if(l<r && t<b){
-                /* The 2x2 sample of output pixel o stays ((4o+1)*box)/(4*size) and
-                 * ((4o+3)*box)/(4*size) on each axis; columns are stepped, not divided. */
                 uint32_t xd=4u*w,yd=4u*h,xq=g.box_w/w,xr=4u*(g.box_w%w),n0=(4u*(uint32_t)(l-gx)+1u)*g.box_w,n1=n0+2u*g.box_w;
                 uint32_t q0s=n0/xd,r0s=n0%xd,q1s=n1/xd,r1s=n1%xd;
                 for(int32_t py=t;py<b;py++){

@@ -1,9 +1,3 @@
-/* Halliday G2 build 2279 loadable module: shows what the phone drops at /data2/upload/g.fr on the
- * framebuffer the way pngplayer does. A file is a whole frame or a rectangle of one (frame_decode.h),
- * or messages for the retained scene (scene_file.h, scene_port.h). Every address is a 2279 PLT stub or function; Thumb code,
- * so each is called with bit 0 set. The module is never unloaded.
- * Changing an address here means running fingerprints.py again, or the module refuses to start.
- */
 #include <stdint.h>
 #include <stddef.h>
 #include "frame_decode.h"
@@ -36,30 +30,13 @@
 #define os_json_delete FN(void (*)(void *), 0x1068c604)
 #define os_link_send FN(void (*)(const char *, int, int, void *, int), 0x1066fbb0)
 
-/* The phone hears from the module the way the firmware's status broadcaster (0x1067226c) talks
- * to it: a JSON object sent on the "glasses" link as business 1 command 8, dropped by the
- * firmware when no phone is connected. Values are strings because the firmware's number adder
- * takes a hard-float double and this module is built soft-float.
- */
 #define LINK_NAME ((const char *)0x180677d1u)
-/* posture_evaluate (0x10646a1c) keeps its state here: 0 uncalibrated, 1 neutral, 2 head up,
- * 3 head down. It only moves while the head_up_wake setting is on. */
 #define HEAD_STATE ((const volatile uint8_t *)0x1823a1bcu)
-/* A word of posture_evaluate's literal pool that holds the HEAD_STATE address. */
 #define HEAD_STATE_LITERAL 0x10646c7cu
 
-/* Wake method 2 repeats the call in notification_wake_service (0x106452e4):
- * publish(bus -1, "screen/wake", trigger 4, battery percent, async 0). The "screen/wake"
- * handler (0x1066bda9) takes the trigger as an index into the wake_up_trigger name table
- * (4 = "notification"), the next argument as battery_percent for the JSON it sends the phone,
- * and with async 0 only records a pending wake. The site then calls 0x10683600(1) to turn the
- * display on; this module does not. The name pointer is the firmware's own string.
- */
 #define SCREEN_WAKE_NAME ((const char *)0x18067494u)
 
-/* mm_mallinfo (0x102735bc) fills seven ints and asserts used + free == arena. */
 struct heap_info { int arena, blocks, used_blocks, largest, used, free, small; };
-/* The firmware's timespec: its callers read seconds as two words and nanoseconds at +8 (0x105d01f4). */
 struct clock_time { int64_t seconds; int32_t nanoseconds, pad; };
 _Static_assert(sizeof(struct heap_info) == 28, "heap info layout");
 _Static_assert(sizeof(struct clock_time) == 16, "clock time layout");
@@ -68,20 +45,11 @@ enum { O_RD = 1, O_WR = 2, O_RW = 3, O_CREAT = 4, O_TRUNC = 32 };
 enum { GET_VIDEO = 0x2801, GET_PLANE = 0x2802, PAN = 0x2818 };
 enum { FMT_RGB565 = 11, FMT_RGB24 = 12 };
 enum { CLOCK_MONOTONIC = 1 };
-/* The task wakes every TICK_MS, or every ANIMATION_MS while the scene animates. It looks for a file every
- * TICK_MS while a frame is held, so the next one shows quickly, and every IDLE_POLL_MS otherwise. */
-/* A held frame keeps the panel on by repeating its wake calls every WAKE_MS; the panel sleeps a few seconds after one. */
-/* A hold ends by itself HOLD_MS after the last frame or keep, so glasses whose phone went away do not stay lit. */
-/* The retained scene is given back to the heap SCENE_IDLE_MS after the last file, or sooner when the lock,
- * looked at every LOCK_CHECK_MS, is no longer this module's; the phone then starts it again with a RESET. */
 enum { TICK_MS = 50, ANIMATION_MS = 10, IDLE_POLL_MS = 250, WAKE_MS = 2000, HELLO_MS = 10000, HOLD_MS = 60000,
        LOCK_CHECK_MS = 1000, SCENE_IDLE_MS = 600000, PAN_TRIES = 15 };
-/* ERR_BASE: a GLF_RECT file whose base is not the frame on screen; the phone sends the whole frame instead.
- * ERR_SCENE: the heap cannot hold the scene's canvas; the phone goes back to sending frames. */
 enum { ERR_MEMORY = -107, ERR_SCENE = -106, ERR_BASE = -105, ERR_LOCK = -104, ERR_BLIT = -103, ERR_MMAP = -102,
        ERR_FB = -101, ERR_OPEN = -100 };
 
-/* Layouts read from pngplayer main (0x4640e0): video info at +8, plane info at +0x10 of its state. */
 struct video { uint8_t fmt, pad; uint16_t width, height; uint8_t planes, overlays; };
 struct plane { uint32_t memory, length; uint16_t stride; uint8_t display, bpp;
                uint32_t virtual_width, virtual_height, xoffset, yoffset; };
@@ -90,10 +58,7 @@ _Static_assert(sizeof(struct plane) == 28, "plane info layout");
 
 struct ctx {
     uint32_t last_seq, shown_seq;
-    /* shown: the page still holds frame shown_seq, drawn by this module and held since. */
     int have_last, shown, fb, tries, error, hold, wake_in, quiet, left, poll_in;
-    /* scene is allocated while the page belongs to the retained scene. pan_tries is how long its next pan may
-     * retry: a file's first pan waits for the panel, an animation frame does not. */
     struct scene_port *scene;
     int scene_pan, pan_tries, scene_idle, lock_in, unlocked;
     uint8_t head;
@@ -166,8 +131,6 @@ static int own_lock(const char *t, unsigned n) {
     return 1;
 }
 
-/* Same sequence as pngplayer: unlink, then create with O_TRUNC|O_CREAT|O_WR mode 0644 and
- * write "%ld\n" of the pid. */
 static int take_lock(void) {
     char t[16]; unsigned n = pid_text(t);
     if (own_lock(t, n)) return 0;
@@ -188,7 +151,6 @@ static void release_lock(void) {
     if (holds_lock()) os_unlink(lock_path);
 }
 
-/* The wake byte is a mask so the phone can try the calls separately or together. */
 static int apply_wake(unsigned mask) {
     if (mask & 1) os_lcd_control(1);
     if (mask & 2) os_bus_publish(-1, SCREEN_WAKE_NAME, 4, os_battery(), 0);
@@ -270,8 +232,6 @@ static void add_int(void *o, const char *name, int v) {
     os_json_string(o, name, t);
 }
 
-/* Without a frame this is the hello: it also says that scene files are understood, on which canvas, and how
- * much heap is free for them. */
 static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
     void *o = new_json(c);
     if (!o) return;
@@ -280,7 +240,6 @@ static void tell(struct ctx *c, int frame, uint32_t seq, int pan) {
     send_json(c, o);
 }
 
-/* done counts the messages that ran, rc is a SCENE_* status and reply the last cache reply in hex. */
 static void tell_scene(struct ctx *c, uint32_t seq, int pan, const struct scene_result *r) {
     char hex[2 * SCENE_REPLY_MAX + 1];
     void *o = new_json(c);
@@ -324,11 +283,8 @@ static int start_scene(struct ctx *c) {
     return 0;
 }
 
-/* Status pan= codes: the ioctl result, or ERR_* when the frame never reached it; 0 for release. */
 static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, unsigned n) {
     if (h->flags & GLF_KEEP) { c->left = HOLD_MS; tell(c, 1, h->seq, 0); return; }
-    /* A rectangle is only right on top of the frame it was cut from, still held and still under this module's lock;
-     * refused, it changes nothing, so the frame on screen stays held. */
     if ((h->flags & GLF_RECT)
         && !(c->hold && c->shown && h->base == c->shown_seq && ((h->flags & GLF_NOLOCK) || holds_lock()))) {
         put_status(h->seq, ERR_BASE, 0, 0, 0); tell(c, 1, h->seq, ERR_BASE); return;
@@ -349,8 +305,6 @@ static void show(struct ctx *c, const struct glf_header *h, const uint8_t *rle, 
     tell(c, 1, h->seq, pan);
 }
 
-/* Runs a scene file's messages. The scene keeps the page from its first file until a frame file, a release, a
- * lost lock or SCENE_IDLE_MS without a file ends it. */
 static void show_scene(struct ctx *c, const struct glf_header *h, unsigned count, const uint8_t *messages, unsigned n) {
     struct scene_result r;
     int result = 0, wake = 0;
@@ -410,7 +364,6 @@ static void poll_frame(struct ctx *c) {
     os_free(buf);
 }
 
-/* A frame left from before a restart must not come back on screen by itself. */
 static void skip_stale(struct ctx *c) {
     uint8_t head[GLF_HDR]; struct glf_header h;
     unsigned count;
@@ -454,8 +407,7 @@ static int worker(int argc, char **argv) {
     }
 }
 
-/* Loaded into another build, the addresses above point at unrelated code, so the module starts only
- * when the firmware holds the bytes firmware_marks.h recorded at each of them, and calls nothing otherwise. */
+// external(Halliday firmware): the addresses above belong to one build; in another they point at unrelated code.
 static int firmware_matches(void) {
     for (unsigned i = 0; i < sizeof firmware_marks / sizeof firmware_marks[0]; i++) {
         const volatile uint8_t *p = (const volatile uint8_t *)(uintptr_t)firmware_marks[i].address;

@@ -20,7 +20,6 @@ BLOCK_MAX = 4096
 FRAGMENT = 630
 PACING_FIELD = 2000
 
-# The same MemoMind One electronics in three frames.
 MODELS = ('H001Y', 'H001F', 'H001M')
 
 
@@ -318,9 +317,7 @@ class OtaTransaction:
         entry = self.command(0xe3)
         require(len(entry) == 8 and entry[0] == 0 and entry[-1] == 1, 'Unsupported OTA entry result/CRC mode')
         offset, size = int.from_bytes(entry[1:5], 'big'), int.from_bytes(entry[5:7], 'big')
-        # The glasses keep a cursor only while e2's payload length and CRC32 match the image they were staging, and
-        # verify the whole stage before committing (research analysis/ghidra/findings.md, "Initial OTA offset and
-        # resume"; continued on hardware in captures/v18-flash-20261108-08).
+        # external(MemoMind firmware): the OTA cursor survives only while e2's payload length and CRC32 match the staged image.
         require(FILE_HEADER <= offset < len(self.image),
                 f'The glasses asked to start at byte {offset} of {len(self.image)}; refusing before any firmware byte')
         resumed = offset if offset != FILE_HEADER else None
@@ -356,7 +353,6 @@ class OtaTransaction:
                 require(offset == previous_end and 0 < size <= BLOCK_MAX and offset < len(self.image)
                         and size <= len(self.image) - offset, 'Invalid next OTA block range')
             if pacing:
-                # Stock asks for 2000 while it is busy (research analysis/ota-pacing-20261103/NOTES.md).
                 self.phase = f'device pacing at offset {offset}'
                 self.paced += 1
                 for _ in range(20):

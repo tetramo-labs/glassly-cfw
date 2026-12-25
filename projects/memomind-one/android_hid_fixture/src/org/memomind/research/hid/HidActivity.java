@@ -7,7 +7,6 @@ import android.os.Bundle;
 import android.widget.*;
 import java.util.UUID;
 
-/** Permission/start/stop UI only. Activity visibility never tears down the service. */
 public final class HidActivity extends Activity {
     private TextView status;
     private String token;
@@ -40,5 +39,4 @@ public final class HidActivity extends Activity {
         catch(RuntimeException e){status.append("\nService start rejected: "+e.getClass().getSimpleName());}
     }
     @Override public void onSaveInstanceState(Bundle state){state.putString("token",token);super.onSaveInstanceState(state);}
-    // No onStop/onDestroy stopService: pairing dialogs and app switching are expected.
 }

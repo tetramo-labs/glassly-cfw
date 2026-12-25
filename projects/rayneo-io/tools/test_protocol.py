@@ -15,7 +15,6 @@ import struct
 import pytest
 
 
-# ------------------------------- CRCs ---------------------------------------
 def crc16_xmodem(data):
     crc = 0
     for byte in data:
@@ -34,9 +33,7 @@ def crc16_ccitt_false(data):
     return crc
 
 
-# --------------------------- AA55 transport frame ---------------------------
 def build_frame(msg_num, business, payload, packet_type=0):
-    # frame = AA 55 [len BE = total-6] [msgNum BE] [packetType] [business] [payload] [CRC BE]
     body = struct.pack(">H", msg_num) + bytes([packet_type, business]) + bytes(payload)
     total = 2 + 2 + len(body) + 2
     frame = b"\xAA\x55" + struct.pack(">H", total - 6) + body
@@ -65,7 +62,6 @@ def test_crc16_ccitt_false_check_value():
 
 
 def test_frame_spec_vector():
-    # Spec §2.2: AA 55 00 07 12 34 00 2A 01 02 FE 7E D3
     frame = build_frame(0x1234, 0x2A, b"\x01\x02\xFE")
     assert frame == bytes.fromhex("aa5500071234002a0102fe7ed3")
 
@@ -76,7 +72,6 @@ def test_frame_roundtrip():
     assert (msg, ptype, biz, payload) == (0xBEEF, 0, 0xF0, bytes(range(20)))
 
 
-# ------------------------------- 4bpp RLE -----------------------------------
 def rle_encode(pixels):
     """pixels: list of 4-bit values in wire (row-major, nibble) order.
     Emits tokens matching the firmware decoder: [cnt<<4|c] (1..15),
@@ -170,7 +165,6 @@ def test_rle_roundtrip(w, h):
     random.seed(w * 100 + h)
     rowbytes = (w + 1) // 2
     total_nibbles = rowbytes * h * 2
-    # a run-friendly pattern plus random noise
     pixels = []
     while len(pixels) < total_nibbles:
         v = random.randint(0, 15)
@@ -188,7 +182,6 @@ def test_rle_long_run():
     assert rle_decode(tokens, rowbytes, 1) == pixels_to_4bpp(pixels, rowbytes, 1)
 
 
-# ------------------- record + message state-machine model -------------------
 MSG_RESET, MSG_PUT, MSG_SHOW, MSG_HIDE = 41, 37, 38, 39
 PUT_ASSET, PUT_OBJECT = 0x00, 0x01
 ST_APPLIED, ST_STALE, ST_MISSING, ST_CAPACITY, ST_REFUSED = 0, 1, 2, 3, 4
@@ -203,10 +196,10 @@ class FirmwareModel:
         self.buf = bytearray()
         self.page_open = page_open
         self.epoch = None
-        self.objects = {}        # id -> (version, type)
+        self.objects = {}
         self.active = []
-        self.replies = []        # (kind, ...)
-        self.stream_id = 0       # echoed in ACK/NACK/REPLY
+        self.replies = []
+        self.stream_id = 0
 
     def feed_packet(self, payload):
         """One business-0xF0 frame payload: [opt][stream][chunk]."""
@@ -314,7 +307,6 @@ def test_reset_put_show_applies():
     recs += make_record(REC_LENS, msg(MSG_PUT, epoch, 2, rect_object(0x11, 1)))
     show_body = bytes([0x01, 0x00, 0]) + struct.pack("<H", 1) + struct.pack("<II", 0x11, 1)
     recs += make_record(REC_LENS, msg(MSG_SHOW, epoch, 3, show_body))
-    # deliver split across two blocks to exercise reassembly
     mid = len(recs) // 2
     fw.feed_block(PKT_LENS | PKT_RESET, recs[:mid])
     fw.feed_block(PKT_LENS | PKT_END, recs[mid:])

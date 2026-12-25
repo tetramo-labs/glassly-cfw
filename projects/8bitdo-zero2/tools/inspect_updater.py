@@ -30,7 +30,6 @@ def verify():
                 raise ValueError('Updater member differs from pin')
             members[name.rsplit('/', 1)[-1]] = blob
     dll = members['8BitDoFirmwareUpdaterTools.dll']
-    # Exact pinned PE32 .text mapping, confirmed from its section headers.
     pe = struct.unpack_from('<I', dll, 0x3c)[0]
     optional_size = struct.unpack_from('<H', dll, pe + 20)[0]
     section = pe + 24 + optional_size
@@ -43,7 +42,7 @@ def verify():
     uc.mem_map(0x10001000, 0x179000)
     uc.mem_write(0x10001000, dll[0x400:0x179000])
     uc.mem_protect(0x10001000, 0x179000, UC_PROT_READ | UC_PROT_EXEC)
-    uc.mem_map(0x20000000, 0x1000)  # Synthetic stack locals, not target RAM.
+    uc.mem_map(0x20000000, 0x1000)
     frame = 0x20000800
     uc.reg_write(UC_X86_REG_EBP, frame)
     uc.hook_add(UC_HOOK_CODE, lambda emu, *_: emu.emu_stop(), begin=0x10007379, end=0x10007379)
@@ -84,9 +83,6 @@ def verify():
             raise AssertionError('Unexpected boot-version protocol selection')
         gates.append(dict(vid=vid, pid=pid, address_read_version_path=bool(flag)))
 
-    # Execute the actual packet constructor for the vendor's four-byte version
-    # read. The memory initializer, transport and stack-cookie check are stubbed;
-    # no Windows API or hardware code executes. Packet packing and CRC run stock.
     packets = []
     def read32(address):
         return int.from_bytes(uc.mem_read(address, 4), 'little')

@@ -1,5 +1,3 @@
-/* Native opt-in policy tests. Production core is included for allocation-size
- * and full metadata assertions; commands go through the real public session. */
 #define main retained_session_main
 #include "test_scene_session.c"
 #undef main
@@ -41,7 +39,6 @@ static void lifetime(void) {
 #ifdef MM_SCENE_RESET_UNDO_TRIM
     (void)undo;
     assert(!sc->undo && !sc->undo_capacity && d.allocations+1==allocations);
-    /* Native adapter header is size_t + unsigned, padded to pointer alignment. */
     struct adapter_header {size_t bytes;unsigned kind;};
     assert(before-d.used==payload+sizeof(struct adapter_header));
     uint8_t reply[255];memcpy(reply,d.session.core.cache_reply,sizeof reply);
@@ -64,8 +61,6 @@ static void guards(void) {
     uint8_t stale[]={41,0xff,0xff,1,0,2,33};
     assert(!mm_scene_session_dispatch(&d.session,stale,sizeof stale));
     assert(status(&d)==1 && !mm_scene_trim_reset_undo(&d.session.core) && sc->undo==undo);
-    /* Prepare genuine RESET reply without the adapter trim, then corrupt each
-     * checked invariant. No mutation may free scratch until all are restored. */
     uint8_t reset_body[]={0,0,55,0,0};mm_scene_dirty dirty={0};
     assert(!mm_scene_dispatch(&d.session.core,41,reset_body,sizeof reset_body,1,&dirty));
     uint8_t *tail=(uint8_t *)&sc->txn;size_t n=sizeof(*sc)-offsetof(cfw_cache,txn);
@@ -78,7 +73,6 @@ static void guards(void) {
 static void reacquisition_failure(void) {
     device d;fixture(&d);reset(&d);cfw_cache *sc=d.session.core.scene;
     assert(!sc->undo);size_t used=d.used;
-    /* Exhaust actual allocator headroom, covering every fallback size. */
     d.capacity=used+MM_SCENE_SESSION_HEADROOM;
     cfw_cache *snapshot=malloc(sizeof(*sc));assert(snapshot);memcpy(snapshot,sc,sizeof(*sc));
     uint8_t *store=malloc(sc->store_bytes),*pixels=malloc(d.session.raster.bytes);assert(store&&pixels);
@@ -88,7 +82,6 @@ static void reacquisition_failure(void) {
     assert(!memcmp(snapshot,sc,sizeof(*sc)));sc->txn=txn;
     assert(!memcmp(store,d.session.core.texture_cache,sc->store_bytes));
     assert(!memcmp(pixels,d.pixels,d.session.raster.bytes));
-    /* SHOW with a PUT also refuses before pins, pixels, animation or journal. */
     uint8_t show_put[39]={38};show_put[5]=1;show_put[7]=1;uint8_t p[34];fill_put(p,7,0);memcpy(show_put+8,p+5,29);
     assert(!send(&d,show_put,sizeof show_put) && status(&d)==3 && !sc->undo && d.used==used);
     assert(!memcmp(store,d.session.core.texture_cache,sc->store_bytes));
@@ -101,8 +94,6 @@ static void reacquisition_failure(void) {
     assert(!memcmp(pixels,d.pixels,d.session.raster.bytes));
     d.capacity=600000;put(&d);assert(status(&d)==0 && sc->undo);show(&d);
     free(snapshot);free(store);free(pixels);dispose(&d);
-    /* All individual allocation failures, including scratch growth fallback,
-     * remain reclaimable. Success may use a smaller before-image capacity. */
     for(unsigned i=1;i<=9;i++) {fixture(&d);reset(&d);d.fail_at=d.attempts+i;put(&d);dispose(&d);}
 }
 #endif
@@ -116,7 +107,6 @@ static void bundles(void) {
         else if(variant==1) {const uint8_t *v[]={p0,r,p};size_t z[]={sizeof p0,sizeof r,sizeof p};bundle_commands(&d,v,z,3,0);}
         else {const uint8_t *v[]={r,p,bad};size_t z[]={sizeof r,sizeof p,sizeof bad};bundle_commands(&d,v,z,3,-1);}
         assert(sc->undo==undo && cfw_object_find(sc,2,0)>=0 && sc->revision>0);
-        /* A final RESET inside a bundle deliberately retains prepared scratch. */
         const uint8_t *last[]={r};size_t len[]={sizeof r};bundle_commands(&d,last,len,1,0);
         assert(sc->undo==undo && sc->revision==0);reset(&d);
 #ifdef MM_SCENE_RESET_UNDO_TRIM

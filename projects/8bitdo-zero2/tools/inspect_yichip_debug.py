@@ -88,10 +88,10 @@ def emulate(data):
             events.append(['read_port', args[0], args[2], args[3]])
             emu.mem_write(BUFFER, bytes(range(args[2])))
             ret()
-        elif address == 0x3350:  # gettimeofday PLT
+        elif address == 0x3350:
             emu.mem_write(args[0], bytes(16))
             ret()
-        elif address == 0x33e0:  # fprintf PLT
+        elif address == 0x33e0:
             ret()
         else:
             require(any(a <= address and address+size <= a+n for a, n in expected.values()),

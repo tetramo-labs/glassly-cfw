@@ -36,8 +36,8 @@ LINE, RECT, RECT_FILL, CIRCLE, CIRCLE_FILL = 1, 2, 3, 4, 5
 W, H = 540, 280
 EPOCH = 0x4E35
 PRESENT, KEEP, TAG = 0x01, 0x02, 0x04
-LEFT_EYE, RIGHT_EYE = 0x10, 0x20             # SHOW flag bits 4-5
-LEFT_ONLY, RIGHT_ONLY = 0x80000000, 0xC0000000  # object id bit 31 (+ bit 30 right)
+LEFT_EYE, RIGHT_EYE = 0x10, 0x20
+LEFT_ONLY, RIGHT_ONLY = 0x80000000, 0xC0000000
 VISIBLE = 0x01
 LINEAR = bytes([0, 0, 255, 255])
 
@@ -65,7 +65,6 @@ def demo():
 
 def cues():
     def frame(*shapes):
-        # Mode 36 draws over whatever the canvas holds: black first.
         return geometry([record(RECT_FILL, 0, 0, 0, 0, W, H, 0), record(RECT, 6, 2, 2, 2, 536, 276, 16), *shapes])
     return {
         "cue-tap-right.bin": frame(record(CIRCLE_FILL, 15, 0, 420, 140, 60)),
@@ -111,7 +110,7 @@ EYES = [
 ]
 
 
-TEXT_INLINE, TEXT_OPTIONS = 17, 0x1F    # options: level 15, zero pixels left alone
+TEXT_INLINE, TEXT_OPTIONS = 17, 0x1F
 
 
 def inline_text(x, y, w, h, text, options=TEXT_OPTIONS):

@@ -57,11 +57,9 @@ class SMP:
         self.characteristic = client.services.get_characteristic(SMP_UUID)
         if self.characteristic is None:
             raise FirmwareError('MCUmgr SMP characteristic absent; firmware is not in DFU mode')
-        # Do not rely on multi-write SMP reassembly being configured in stock.
 
     @property
     def limit(self):
-        # Some backends initially report 20 and update after MTU negotiation.
         return self.characteristic.max_write_without_response_size
 
     def notify(self, _sender, data):
@@ -88,7 +86,7 @@ class SMP:
                     raise response
                 rop, rgroup, rcommand, rsequence, result = response
                 if rsequence != sequence:
-                    continue  # Delayed response to an earlier request.
+                    continue
                 if (rop, rgroup, rcommand) != (op + 1, group, command):
                     raise FirmwareError('Mismatched SMP response operation/group/command')
                 if result.get('rc', 0) != 0 or result.get('err'):
@@ -108,7 +106,6 @@ def image_rows(state):
 
 def require_current(state, expected, allowed_pending=None):
     rows = image_rows(state)
-    # Resume activation only for the identical pending application; never another image/core.
     if any(row.get('pending') and not (
         allowed_pending is not None and row.get('hash') == allowed_pending
         and row.get('image', 0) == 0 and row.get('slot') == 1
@@ -137,7 +134,6 @@ def upload_packet(data, offset, limit, chunk=CHUNK_BYTES):
     payload = {'off': offset, 'data': b''}
     if offset == 0:
         payload.update(image=0, len=len(data), sha=hashlib.sha256(data).digest())
-    # Bounded small ATT writes also fit the stock SMP buffer at large MTUs.
     for count in range(min(chunk, len(data) - offset), 0, -1):
         payload['data'] = data[offset:offset + count]
         if len(encode(2, 1, 1, 0, payload)) <= limit:
@@ -150,7 +146,7 @@ async def upload(smp, data, expected_current, expected_output, progress=lambda *
     current = require_current(await smp.state(), expected_current)
     if current.get('confirmed') is not True:
         raise FirmwareError('Confirm the current image before overwriting its recovery slot')
-    upload_packet(data, 0, smp.limit, chunk)  # Fail before the first flash write for a small MTU.
+    upload_packet(data, 0, smp.limit, chunk)
     offset = 0
     while offset < len(data):
         payload = upload_packet(data, offset, smp.limit, chunk)
@@ -158,7 +154,6 @@ async def upload(smp, data, expected_current, expected_output, progress=lambda *
         next_offset = reply.get('off')
         if type(next_offset) is not int or not offset < next_offset <= len(data):
             raise FirmwareError(f'Invalid/non-progressing upload offset: {next_offset!r}')
-        # The first reply can resume a previous upload by full-file SHA256.
         if offset != 0 and next_offset != offset + len(payload['data']):
             raise FirmwareError('Unexpected upload acknowledgement; restart to resume by image hash')
         offset = next_offset
@@ -188,8 +183,6 @@ async def activate(smp, expected_current, expected_output, permanent=False, chec
         if not selected.get('pending') or bool(selected.get('permanent')) != permanent:
             raise FirmwareError('Device did not report the requested pending state; no reset sent')
     checkpoint('reset-requested', {'hash': expected_output})
-    # A timeout/disconnect may occur after the reset was delivered. Callers must
-    # record an uncertain outcome and reconnect, never blindly replay the write.
     await smp.request(2, 0, 5, {})
     return {'status': 'reset-acknowledged; boot verification required', 'boot_verified': False}
 

@@ -1,5 +1,4 @@
 #!/bin/bash
-# Host check of raster.c (the direct-framebuffer family) against pixel expectations.
 set -e
 cd "$(dirname "$0")/../.."
 OUT=${OUT:-/tmp/rayneo-raster-tests}

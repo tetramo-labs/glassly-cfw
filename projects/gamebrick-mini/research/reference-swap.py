@@ -27,7 +27,6 @@ def main():
     new_app = Path(app_path).read_bytes()
     layout = parse_ufw(base)
 
-    # Find the app.bin JLFS slot to learn its data_size.
     slot = next((je for je in layout.jlfs_app_dir if je.name == "app.bin"), None)
     if slot is None:
         raise SystemExit("no app.bin in app area")

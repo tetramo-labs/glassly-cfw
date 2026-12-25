@@ -94,7 +94,6 @@ class Tests(unittest.TestCase):
         expected = m.pixels()
         plain = RecordMachine(); plain.send_scene(payload)
         self.assertEqual(expected, plain.pixels()); plain.clear()
-        # Arbitrary trailing bundle bytes are intentionally ignored by G2 mode 8/count 0.
         payload = b'\x08\0' + bytes((i * 37) & 255 for i in range(4094))
         packed = compressor.compress(payload) + compressor.flush(zlib.Z_SYNC_FLUSH)
         self.assertEqual(m.records(record(payload, 5, packed), 70)[-1][0], 1)

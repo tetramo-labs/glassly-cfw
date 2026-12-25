@@ -83,7 +83,6 @@ def main():
         report["scenes"] = {n: hashlib.sha256(p).hexdigest() for n, p in demos.items()}
         replay = run("scenes", [binary, "--scenes", scenes]).splitlines()
         report["scene_result"] = [l for l in replay if not l.startswith("REPLY ")]
-        # The hardware steps expect exactly what the host replay answered, on both arms.
         replies = {}
         for line in replay:
             if line.startswith("REPLY "):
@@ -93,7 +92,6 @@ def main():
         checked = []
         for step in steps:
             name = Path(step.get("payload_file", "")).name
-            # The touch cues are plain mode-36 frames; the RV32 emulator replays them.
             if step["key"] == "20" and name in demos:
                 answers = replies.get(name, set())
                 exact, prefix = step.get("expect_reply_hex"), step.get("expect_reply_prefix_hex", "")

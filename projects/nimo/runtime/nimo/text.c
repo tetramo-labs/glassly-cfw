@@ -1,8 +1,3 @@
-/* Built-in text in the stock LVGL default face. Glyph boxes come from the
- * font's own get_glyph_dsc; the bitmaps are read in place from its const
- * tables and drawn into the GRAY4 canvas. No allocation, no writable statics,
- * no LVGL drawing. Same record and option bits as the MemoMind native text
- * adapter. MIT. */
 #include "text.h"
 #include "stock.h"
 
@@ -24,7 +19,6 @@ static int overlap(const void *a, size_t an, const void *b, size_t bn)
     return an && bn && (x <= y ? y - x < an : x - y < bn);
 }
 
-/* One pen move (a byte 1..31, returned as itself) or one UTF-8 scalar. */
 static int next(const uint8_t *p, size_t n, size_t *used, uint32_t *cp)
 {
     uint32_t a = p[0];
@@ -78,8 +72,6 @@ static int lookup(uint32_t cp, glyph *g)
     return 1;
 }
 
-/* One box per string. A full list means "the whole raster" to every caller,
- * so the last free slot grows instead of filling the list. */
 static void dirty_add(mm_scene_dirty *dirty, const int32_t *box)
 {
     if (dirty == 0 || box[0] >= box[2] || dirty->n >= MM_SCENE_RECT_MAX) return;

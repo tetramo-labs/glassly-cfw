@@ -14,7 +14,6 @@ final class OwnershipTests: XCTestCase {
             XCTAssertEqual(try operation.encoded(), Data([0x46, 0x43, 1, operation.rawValue, 1, 0]))
             XCTAssertEqual(try operation.encoded(nonce: 0x1234).suffix(2), Data([0x34, 0x12]))
         }
-        // Original vector-protocol.test.ts field101 payloads, without its protobuf wrapper.
         for op in [OwnershipCommand.acquireFrame, .acquireFrame, .releaseFrame] {
             XCTAssertEqual(try op.encoded(), Data([70, 67, 1, op.rawValue, 1, 0]))
         }

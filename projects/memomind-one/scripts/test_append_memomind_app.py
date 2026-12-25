@@ -53,7 +53,6 @@ class AppAppendTests(unittest.TestCase):
                 self.assertEqual(old[0]["raw"][80:], new[0]["raw"][80:])
                 self.assertEqual(struct.unpack_from("<I", new[0]["raw"], 76)[0],
                                  len(new[3]["raw"])-32)
-                # Independently reproduce the native bit-count/table/stream bounds.
                 count = struct.unpack_from("<I", output, 26)[0].bit_count()
                 self.assertEqual(count, 7)
                 table_size = count * 16
@@ -77,7 +76,6 @@ class AppAppendTests(unittest.TestCase):
         output, audit = self.build(b"APPEND-COMPOSITION\0", self.sources[1], alignment=16)
         _, before = unpack_ota(output)
         body = bytearray(before[3]["raw"][32:])
-        # Purely synthetic in-memory edit; it is not an executable hook.
         body[0] ^= 1
         final = repack(output, {3: bytes(body)})
         _, after = unpack_ota(final)

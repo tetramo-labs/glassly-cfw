@@ -22,8 +22,6 @@ def main():
          ",wire([b'\\x0f'+bytes(6)])":'',
          'snapshots={p:m.read(p,m.allocations[p][\'size\']) for p in m.owned_live()}':
          'snapshots={p:m.read(p,m.allocations[p][\'size\']) for p in m.owned_live() if p not in [m.images[i][\'owner\'] for i in m.metadata()]}'}
-  # Alias fixture covers session/core-owned spans; diagnostic metadata is a
-  # distinct callback owner, validated/freed separately by DiagnosticMachine.
   for before,after in edits.items():assert source.count(before)==1,before;source=source.replace(before,after)
   suite=types.ModuleType('diagnostic_retained_bundle');suite.__file__=str(path);exec(compile(source,str(path),'exec'),suite.__dict__);suite.BundleMachine=DiagnosticMachine
  elif a.suite=='scene':
@@ -41,8 +39,6 @@ def main():
     m=DiagnosticMachine();m.execute(suite.subscribe());hidden=next(iter(m.images));owner=m.owner();m.execute_display(suite.graphics.point_message())
     self.assertEqual(len(m.images),2);self.assertEqual(len(m.hidden),1);self.assertTrue(m.image_sources);m.observe(3,1);self.assertEqual(m.execute(suite.poll())['sequence'],1)
     m.execute_display(b'\x0b');self.assertNotIn(hidden,m.images);self.assertFalse(m.allocations[owner]['live']);self.assertFalse(m.execute(bytes([1,0]))['active'])
-    # New cleanup deliberately stops input too. Only tagged diagnostic metadata
-    # may survive; assert_clear validates it and executes its DELETE callback.
     m.assert_clear()
   suite.InputRuntimeTests=RetainedInputTests;suite.InputMachine=DiagnosticMachine
  suite.BUILD=a.build.resolve();suite.PINNED_SHA=PINNED_SHA

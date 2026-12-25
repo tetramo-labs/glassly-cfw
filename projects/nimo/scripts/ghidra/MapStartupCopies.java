@@ -1,10 +1,6 @@
 import ghidra.app.script.GhidraScript;
 import java.math.BigInteger;
 
-// NIMO 1.1.5.1 app image (XIP load 041b4020). Derived from the startup code:
-// gp/sp set at 041b403e, init at 041c3b4e copies file+0x64 (XIP 041b4084) to
-// 02000000..0200fa3c, copies 04415898 to 0200fa40..gp+4, and zeroes gp+176..0209be74.
-// Analysis memory blocks only; no image or device bytes change.
 public class MapStartupCopies extends GhidraScript {
     @Override public void run() throws Exception {
         var memory = currentProgram.getMemory();

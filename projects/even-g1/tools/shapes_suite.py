@@ -51,10 +51,6 @@ from cfw.scene import (CANVAS, ARC, CIRCLE, CIRCLE_FILL, LINE, PIE, RECT, RECT_F
 REQUIRED_REVISION = 38
 ACK_TIMEOUT = 8
 
-# ============================================================================
-# Suite data: src/shared/shapesSuite.ts, verbatim where Python allows
-# ============================================================================
-
 EASE = {'durationMs': 400, 'easing': 'ease-in-out'}
 HOLD = 700
 OK = {'status': 'displayed', 'degraded': False, 'dropped': []}
@@ -157,8 +153,6 @@ def scene_anchored_steps(c):
 
 
 def limits_budget_steps(c):
-    # Small enough discs that budget + 4 of them fit on the canvas: the
-    # budget, not the clamp, must be what drops the tail.
     n = c['maxTextElements'] + 4
     pitch = 24
     cols = max(1, (c['width'] - 8) // pitch)
@@ -384,7 +378,6 @@ def text_clock_steps(c):
 
 
 SHAPE_CASES = [
-    # -- rect --
     case('rect-outline', 'rect', 'rect outline + radius', 'A 2 px rounded outline in the middle of the screen.',
          lambda c: frame(c, {'type': 'rect', 'id': 'r', 'box': center(c, 200, 100), 'style': {'border': 2, 'radius': 12}}),
          lambda c: OK),
@@ -394,7 +387,6 @@ SHAPE_CASES = [
     case('rect-gray-ramp', 'rect', '16 gray levels', 'Sixteen filled bars from black (0) to brightest (15), left to right.',
          rect_gray_ramp_steps, rect_gray_ramp_expect),
 
-    # -- circle --
     case('circle-outline', 'circle', 'circle outline', 'A thin ring centered on screen.',
          lambda c: frame(c, {'type': 'circle', 'id': 'c', 'box': center(c, 120, 120), 'style': {'border': 1}}),
          single('circle', 'c')),
@@ -408,7 +400,6 @@ SHAPE_CASES = [
     case('circle-inscribed', 'circle', 'inscribed in a wide box', 'The circle uses the shorter side: a disc centered in the outlined box, never an ellipse.',
          circle_inscribed_steps, single('circle', 'c')),
 
-    # -- arc + pie --
     case('arc-quarter', 'arc', 'quarter arc', 'A 4 px arc from the top (−90°) clockwise to the right (0°).',
          lambda c: frame(c, {'type': 'arc', 'id': 'a', 'box': center(c, 140, 140), 'startDeg': -90, 'endDeg': 0, 'style': {'width': 4}}),
          single('arc', 'a')),
@@ -422,7 +413,6 @@ SHAPE_CASES = [
          lambda c: frame(c, {'type': 'pie', 'id': 'p', 'box': center(c, 100, 100), 'startDeg': 0, 'endDeg': 360, 'style': {'color': 9}}),
          single('pie', 'p')),
 
-    # -- line --
     case('line-hairline', 'line', 'hairline', 'A 1 px diagonal from top-left to bottom-right of the screen.',
          lambda c: frame(c, {'type': 'line', 'id': 'l', 'points': [{'x': 8, 'y': 8}, {'x': c['width'] - 9, 'y': c['height'] - 9}]}),
          single('line', 'l')),
@@ -432,20 +422,17 @@ SHAPE_CASES = [
          lambda c: frame(c, {'type': 'line', 'id': 'l', 'points': [{'x': 40, 'y': c['height'] - 40}, {'x': c['width'] + 200, 'y': 40}], 'style': {'width': 3}}),
          lambda c: {**unsupported(c, [('l', 'line')]), 'degraded': True}),
 
-    # -- polygons --
     case('triangle', 'polygon', 'triangle outline + fill', 'An outlined triangle on the left and a filled one on the right.',
          triangle_steps, lambda c: unsupported(c, [('t-out', 'triangle'), ('t-fill', 'triangle')])),
     case('quad', 'polygon', 'quad outline + fill', 'A skewed outlined quad on the left and a filled one on the right.',
          quad_steps, lambda c: unsupported(c, [('q-out', 'quad'), ('q-fill', 'quad')])),
 
-    # -- bezier --
     case('bezier-quadratic', 'bezier', 'quadratic bezier', 'A single arch pulled up by one control point.',
          lambda c: frame(c, {'type': 'bezier', 'id': 'b', 'points': [{'x': 40, 'y': c['height'] - 40}, {'x': c['width'] // 2, 'y': -40}, {'x': c['width'] - 40, 'y': c['height'] - 40}], 'style': {'width': 3}}),
          lambda c: {**unsupported(c, [('b', 'bezier')]), 'degraded': True}),
     case('bezier-cubic', 'bezier', 'cubic bezier', 'An S-curve from left to right.',
          bezier_cubic_steps, single('bezier', 'b')),
 
-    # -- scene composition --
     case('scene-painters-order', 'scene', "painter's order", 'Filled rect, then text on top of it, then a bright disc over both: later elements paint over earlier ones.',
          scene_painters_order_steps, single('circle', 'dot')),
     case('scene-anchored', 'scene', 'anchored boxes', 'A circle flush in the bottom-right corner and a rect flush top-right, on every canvas size.',
@@ -453,7 +440,6 @@ SHAPE_CASES = [
     case('scene-clear', 'scene', 'render([]) clears', 'The screen goes blank.',
          lambda c: [{'elements': [], 'holdMs': 200}], lambda c: OK),
 
-    # -- limits + validation --
     case('limits-budget', 'limits', 'element budget', 'More discs than the budget: the tail is dropped and reported, the rest draws.',
          limits_budget_steps, limits_budget_expect),
     case('limits-bad-points', 'limits', 'invalid point counts', 'A 2-point triangle and a 5-point bezier are rejected; the valid line still draws.',
@@ -461,7 +447,6 @@ SHAPE_CASES = [
     case('limits-unsupported', 'limits', 'capability gate', 'Every shape type at once. Types the device lists draw; the others are dropped and reported, in order.',
          limits_unsupported_steps, lambda c: unsupported(c, LIMITS_UNSUPPORTED_IDS)),
 
-    # -- animation --
     case('anim-glide', 'animation', 'glide (move)', 'A disc eases from the left edge to the right edge and back. Without animation it jumps.',
          anim_glide_steps, single('circle', 'ball')),
     case('anim-resize', 'animation', 'tween (resize)', 'A progress bar grows from empty to full inside its track.',
@@ -479,7 +464,6 @@ SHAPE_CASES = [
     case('anim-content-switch', 'animation', 'content changes never animate', 'Text with a transition changes wording: it switches immediately while a disc beside it glides.',
          anim_content_switch_steps, single('circle', 'ball')),
 
-    # -- text: fast updates + animation --
     case('text-counter', 'text', 'counter at 10 fps', 'A number counts 0 to 29 at ten updates per second; every frame should land without tearing.',
          text_counter_steps, lambda c: OK),
     case('text-typewriter', 'text', 'typewriter', 'A sentence appears one character at a time, 60 ms apart.',
@@ -493,8 +477,6 @@ SHAPE_CASES = [
     case('text-clock', 'text', 'tenths clock', 'A clock ticks in tenths of a second for three seconds next to a spinning arc.',
          text_clock_steps, single('arc', 'spinner')),
 ]
-
-# -- stages: the g2flash shapes-demo, stage for stage, through render() --
 
 STAGE_EASE = {
     'linear': {'durationMs': 660, 'easing': 'linear'},
@@ -713,10 +695,6 @@ def select_cases(selectors):
     return [c for c in SHAPE_CASES if c['id'] in selectors or c['group'] in selectors]
 
 
-# ============================================================================
-# Runner
-# ============================================================================
-
 class Pipeline:
     """The host side of render() without the radio: anchors, validation, diffing."""
 
@@ -850,7 +828,6 @@ class Renderer:
                 await asyncio.gather(*(self.temples[side].sender.send(msgs[i], timeout=ACK_TIMEOUT)
                                        for side, msgs in per_side.items() if i < len(msgs)))
         except Exception:
-            # The mirrors no longer match the glasses: start the glasses and the mirrors over.
             for scene in self.scenes.values():
                 scene.invalidate()
             self.pipeline.prev = []
@@ -882,9 +859,6 @@ async def run_case(shapes_case, renderer, hold_scale, dump):
     if dump is not None:
         dump.label(shapes_case['id'])
     try:
-        # The glasses keep animating after a frame is acked; a later frame never
-        # waits for that (it is the point of the compose cases), but the case's
-        # last frame does before its hold, so nothing is blanked mid-transition.
         anim_ends_at = 0
         for i, step in enumerate(steps):
             sent_at = time.perf_counter()
@@ -1027,10 +1001,6 @@ async def run_suite(opts, selected):
     return results
 
 
-# ============================================================================
-# Self-test: encoder vectors, byte for byte
-# ============================================================================
-
 def self_test_checks():
     """(name, got, want) triples over G1Scene output for simple frames."""
     checks = []
@@ -1047,7 +1017,6 @@ def self_test_checks():
     def shown(pipeline, scene, elements):
         return scene.encode(pipeline.frame(elements)[1])
 
-    # shapes become kind-4 PUTs with ids from 1, shown in order
     pipeline, scene = fresh()
     records = shown(pipeline, scene, [
         {'type': 'line', 'id': 'l', 'points': [{'x': 10, 'y': 20}, {'x': 30, 'y': 40}], 'style': {'width': 3, 'color': 12}},
@@ -1066,7 +1035,6 @@ def self_test_checks():
     eq('resident', scene.resident(), 5)
     eq('one message', [len(m) for m in messages(records)], [5 * 29 + 15])
 
-    # a moved element with a transition is a SHOW of the same list plus one tween entry with every target value
     pipeline, scene = fresh()
     shown(pipeline, scene, [{'type': 'circle', 'id': 'ball', 'box': {'x': 0, 'y': 0, 'w': 21, 'h': 21}, 'style': {'fill': True}}])
     records = shown(pipeline, scene, [{'type': 'circle', 'id': 'ball', 'box': {'x': 200, 'y': 0, 'w': 21, 'h': 21}, 'style': {'fill': True},
@@ -1076,7 +1044,6 @@ def self_test_checks():
     eq('tween anim', records[1], bytes.fromhex('251000 2101 0100 0701 0a00') + le(210, 10, 10, 15))
     eq('tween counters', (scene.tweens, scene.refs, scene.sets, scene.anim_ms), (1, 1, 0, 330))
 
-    # a geometry change without a transition is a new version (one PUT, no anim); a type change too
     pipeline, scene = fresh()
     shown(pipeline, scene, [{'type': 'circle', 'id': 's', 'box': {'x': 0, 'y': 0, 'w': 11, 'h': 11}}])
     records = shown(pipeline, scene, [{'type': 'circle', 'id': 's', 'box': {'x': 5, 'y': 0, 'w': 11, 'h': 11}}])
@@ -1086,7 +1053,6 @@ def self_test_checks():
     eq('retyped', records[0], bytes.fromhex('201a00 01000300 0401 05000f00') + le(10, 5, 5, 0, 0, 0, 0, 0))
     eq('retyped has no anim', len(records), 2)
 
-    # removal drops the object and frees its id; a blank frame hides; a re-show from the mirror is one SHOW
     pipeline, scene = fresh()
     a = {'type': 'circle', 'id': 'a', 'box': {'x': 0, 'y': 0, 'w': 11, 'h': 11}}
     b = {'type': 'circle', 'id': 'b', 'box': {'x': 0, 'y': 0, 'w': 11, 'h': 11}}
@@ -1105,7 +1071,6 @@ def self_test_checks():
     eq('reopen counters', (scene.refs, scene.sets), (2, 0))
     eq('no change sends nothing', shown(pipeline, scene, [a, b]), [])
 
-    # text is a string asset plus a kind-1 object; a move with a transition tweens x,y; new wording replaces the asset
     pipeline, scene = fresh()
 
     def t(y, text, color, transition=None):
@@ -1123,7 +1088,6 @@ def self_test_checks():
     eq('text change counters', (scene.sets, scene.tweens), (1, 0))
     eq('text colour is not drawn', shown(pipeline, scene, [t(40, 'ho\nthere', 3, {'durationMs': 330})]), [])
 
-    # colour and stroke tween together with the geometry
     pipeline, scene = fresh()
 
     def ring(color, stroke):
@@ -1132,7 +1096,6 @@ def self_test_checks():
     records = shown(pipeline, scene, [ring(15, 12)])
     eq('colour and stroke tween', records[1], bytes.fromhex('251600 2101 0100 0703 1580') + le(320, 100, 69, 15, 12) + bytes.fromhex('401a40ff'))
 
-    # past the retained budget the rest is drawn after the SHOW and flushed
     pipeline, scene = fresh()
     discs = [{'type': 'circle', 'id': f'd{i}', 'box': {'x': 8 + (i % 26) * 24, 'y': 8 + (i // 26) * 24, 'w': 20, 'h': 20}, 'style': {'fill': True}} for i in range(95)]
     records = shown(pipeline, scene, discs)
@@ -1143,7 +1106,6 @@ def self_test_checks():
     eq('budget resident', scene.resident(), 90)
     eq('budget slot ids', (scene.slot_ids()[89], scene.slot_ids()[90]), ([90], []))
 
-    # G1CFW/39: an svg element is a path asset and a kind-5 object; a rotated shape snaps its rotation after the PUT
     pipeline, scene = fresh()
     records = shown(pipeline, scene, [{'type': 'svg', 'id': 'p', 'box': {'x': 10, 'y': 20, 'w': 100, 'h': 50}, 'path': svg_path('M0 0H60V30H0Z'), 'fillRule': 1, 'style': {'color': 9}}])
     commands = b'\x00' + le(0, 0) + b'\x01' + le(960, 0) + b'\x01' + le(960, 480) + b'\x01' + le(0, 480) + b'\x04'
@@ -1153,12 +1115,11 @@ def self_test_checks():
     records = shown(pipeline, scene, [{'type': 'rect', 'id': 'bar', 'box': {'x': 300, 'y': 80, 'w': 100, 'h': 20}, 'style': {'fill': True}, 'rotationQ8': 90 * 256}])
     eq('rotated put snaps the angle about the box centre', records[2], bytes.fromhex('250e00 2101 0100 001c 0000') + le(1440, 350, 90))
 
-    # framing, stream packets and the small codecs
     eq('crc16 check value', crc16(b'123456789'), 0x29B1)
     message = bytes(range(256)) * 2
     packets, seq = stream_packets(message, 7)
     eq('stream packet sizes', [len(p) for p in packets], [255, 255, 18])
-    eq('stream packet flags', [p[3] for p in packets], [1, 0, 6])   # first; middle; last + once (G1CFW/41)
+    eq('stream packet flags', [p[3] for p in packets], [1, 0, 6])
     eq('stream packet seq', ([p[2] for p in packets], seq), ([7, 8, 9], 10))
     eq('stream header', packets[0][4:8], struct.pack('<HH', 512, crc16(message)))
     eq('stream data', b''.join(p[4:] for p in packets)[4:], message)
@@ -1167,7 +1128,6 @@ def self_test_checks():
     eq('frames', [transition_frames(ms) for ms in (0, 10, 330, 400, 700, 10000)], [0, 1, 10, 12, 21, 255])
     eq('easing curves', [easing_curve(e) for e in ('linear', 'ease-out', 'ease-in', 'ease-in-out', 'ease', None)],
        [None, (0, 0, 148, 255), (107, 0, 255, 255), (107, 0, 148, 255), (64, 26, 64, 255), (64, 26, 64, 255)])
-    # the host test's `cur_lin` entry: a linear curve rides as 0x80 + four bytes; code 0 still encodes without them
     eq('curve entry', anim_entry(6, 0x01, 4, 0, [500], (0, 0, 255, 255)), bytes.fromhex('0600 0100 0480 f401 0000ffff'))
     eq('code 0 entry', anim_entry(6, 0x01, 4, 0, [500]), bytes.fromhex('0600 0100 0400 f401'))
     eq('reset records', RESET_RECORDS, [bytes.fromhex('240100 00'), bytes.fromhex('0b0000')])

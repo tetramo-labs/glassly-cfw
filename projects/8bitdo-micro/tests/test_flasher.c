@@ -4,7 +4,6 @@
 #include <assert.h>
 
 int main(void) {
-    /* Native ARM64 constructor outputs from inspect_macos_updater.py. */
     const uint8_t erase_header[]={5,4,0,0,0,0,0,255,255,0,48,1,0,0,128,1,1};
     const uint8_t version_header[]={5,2,0,0,0,4,0,29,184,4,0,0,0,64,112,1,1};
     const uint8_t write_header[]={5,3,0,0,0,46,0,237,124,0,48,1,0,0,128,1,1};

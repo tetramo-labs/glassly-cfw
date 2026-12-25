@@ -1,12 +1,3 @@
-/* Ambient light readings for the phone (GLASSLYCFW/13). The sensor, a TI
- * OPT3001, sits on the left arm only and the stock firmware powers it just
- * while its auto-brightness wants it. While the phone holds the 90 s lease it
- * renews with 0x7E/0x2C, the left arm reads the sensor from an LVGL timer at
- * the phone's interval, powering it if the stock has it off, and each reading
- * leaves the master as 0x7E/0x2D: sent directly when the left arm is the
- * master, else handed over through the stock inter-arm UI transport. The
- * timer is created and deleted only by a UI job, never from its own
- * callback. No heap. MIT. */
 #include "glassly.h"
 
 #define LIGHT_MIN_MS 200u
@@ -37,9 +28,6 @@ static void post(nimo_ram *ram)
     }
 }
 
-/* UI task, every interval: [status][sample u16][flags][lux u16][ms tick u32]
- * [panel level]. A sensor found off is powered and read on the next tick,
- * once its first 100 ms conversion is done. */
 static void light_tick(void *timer)
 {
     (void)timer;
@@ -73,8 +61,6 @@ static void light_tick(void *timer)
     else ram->light_failures++;
 }
 
-/* UI task: brings the timer in line with the lease. When the lease is over
- * the sensor goes back to the power the stock last asked for. */
 static void light_job(void *arg)
 {
     (void)arg;
@@ -96,8 +82,6 @@ static void light_job(void *arg)
     }
 }
 
-/* The master, UI task: a reading the left arm handed over. Always kept from
- * the stock dispatcher. */
 int glassly_light_forwarded(const uint8_t *data, uint32_t len)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -108,9 +92,6 @@ int glassly_light_forwarded(const uint8_t *data, uint32_t len)
     return 1;
 }
 
-/* [1][interval ms u16] arms or renews a 90 s lease (interval held to
- * 200..5000), [0] drops it. Reply [status][leased][1 when this arm has the
- * sensor][interval u16][samples u16][failures u16]. */
 uint32_t glassly_light_control(const uint8_t *payload, uint32_t len, uint8_t *out)
 {
     nimo_ram *ram = NIMO_RAM;

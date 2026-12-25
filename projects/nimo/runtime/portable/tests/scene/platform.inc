@@ -1,4 +1,3 @@
-/* Test-only platform adapters, preserving original fault injection and font stub. */
 static void *test_allocate(void *u,unsigned kind,size_t bytes) {(void)u;return kind==MM_SCENE_WORKSPACE?cfw_heap13_malloc((uint32_t)bytes):cfw_malloc((uint32_t)bytes);}
 static void test_deallocate(void *u,unsigned kind,void *p) {(void)u;if(kind==MM_SCENE_WORKSPACE)cfw_heap13_free(p);else free_store(p);}
 static uint32_t test_now(void *u) {(void)u;return g_now;}
@@ -25,7 +24,6 @@ static uint32_t strnlen(const char *s,uint32_t limit) {uint32_t n=0;while(n<limi
 static int cfw_shapes_immediate(uint8_t *p,uint32_t stride,uint32_t w,uint32_t h,const uint8_t *src,uint32_t len,cfw_rectlist *dirty) {
     mm_raster r={p,(size_t)stride*h,w,h,stride};return mm_scene_shapes_immediate(&g_ctx,&r,src,len,dirty);
 }
-/* Vector host white-box compiler/math predicates route to portable functions. */
 static int cv_compile(cfw_vector_work *w,const uint8_t *src,uint32_t len) {return mm_vector_compile(w,sizeof(*w),src,len,0,0,0);}
 int32_t mm_vector_test_muldiv(int32_t,int32_t,int32_t);
 #define cv_muldiv mm_vector_test_muldiv

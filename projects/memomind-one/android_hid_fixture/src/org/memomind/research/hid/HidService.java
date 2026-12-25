@@ -18,7 +18,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import org.json.*;
 import static org.memomind.research.hid.HidModel.Attribute;
 
-/** Bounded connected-device foreground service. UI visibility does not own BLE lifetime. */
 public final class HidService extends Service {
     private final Object lock=new Object();
     private final Map<BluetoothGattCharacteristic,Attribute> attributes=new IdentityHashMap<>();
@@ -77,7 +76,7 @@ public final class HidService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){synchronized(lock){
         if(intent==null){stopSelf();return START_NOT_STICKY;}
         if(ACTION_STOP.equals(intent.getAction())){shutdown("explicit UI/notification STOP");return START_NOT_STICKY;}
-        if(initialized)return START_NOT_STICKY; // Reopening UI never replaces an active token/session.
+        if(initialized)return START_NOT_STICKY;
         if(!ACTION_START.equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
         token=intent.getStringExtra("token");port=intent.getIntExtra("port",38742);
         if(token==null||token.length()<32||token.length()>128||port<1024||port>65535){stopSelf();return START_NOT_STICKY;}
@@ -121,7 +120,6 @@ public final class HidService extends Service {
         }else if(d!=null && peer!=null && d.equals(peer)) {
             if(BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(i.getAction()))event("bond","address",d.getAddress(),"state",i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE,-1),"previous",i.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE,-1));
             else event("pairing_request","address",d.getAddress(),"variant",i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT,-1));
-            // Never read EXTRA_PAIRING_KEY; never confirm, set PIN/passkey or abort broadcasts.
         }
     }}};
     private void requirePermissions(){

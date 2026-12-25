@@ -1,10 +1,3 @@
-/* Host check of the phone session (page.c, link.c, ident.c) on a fake clock,
- * link monitor and uplink: link loss ends the session while a dozing link
- * keeps it, the wake takeover and the slept-lease renewal need the link,
- * PAGE_OPEN renews an open page, and replies leave the tick that queued them.
- *
- *   clang -std=c11 -Ipatches -Ipatches/generated -o session_test tools/host/session_test.c
- */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,11 +146,11 @@ int main(void) {
     int before = sends;
     cfw_page_tick(&ctx);
     assert(!ctx.page_open && !ctx.queried && !ctx.wake_takeover && compass_stops == 1 && imu_losses == 1 && head_ticks > 0);
-    assert(sends == before && !queued());                    /* the close is not sent into a dead link */
+    assert(sends == before && !queued());
     assert(power_heals > 0);
     ctx.wake_pending = 1; link_up = 1;
     cfw_page_tick(&ctx);
-    assert(!ctx.page_open);                                  /* no takeover of the lost session's scene */
+    assert(!ctx.page_open);
 
     puts("a reconnect's QUERY before the launcher records the connect does not count as loss");
     link_up = 0;
@@ -172,7 +165,7 @@ int main(void) {
     link_up = 1;
     query_and_open();
     ctx.lens[0].last_show_valid = 1;
-    now += PAGE_LEASE_MS + 60000u;                           /* the timer did not run while it slept */
+    now += PAGE_LEASE_MS + 60000u;
     cfw_page_tick(&ctx);
     assert(ctx.page_open && ctx.page_by_takeover && ctx.queried && last_page(1, PAGE_OK));
     now += PAGE_LEASE_MS + 60000u;
@@ -190,10 +183,10 @@ int main(void) {
     business_idle = 1;
 
     puts("the wake takeover needs the link");
-    now = ctx.lease_deadline;                                /* the lease ran out while awake */
+    now = ctx.lease_deadline;
     cfw_page_tick(&ctx);
     assert(!ctx.page_open && ctx.wake_takeover && last_page(0, PAGE_LEASE));
-    ctx.link_seen = 0; link_up = 0;                          /* down, but not seen up since QUERY */
+    ctx.link_seen = 0; link_up = 0;
     ctx.wake_pending = 1; cfw_page_tick(&ctx);
     assert(!ctx.page_open && !ctx.wake_takeover);
     link_up = 1;
@@ -237,7 +230,7 @@ int main(void) {
     for (int i = 0; i < (int)UPLINK_QUEUE - 1; i++) cfw_send_page_state(&ctx, 1, (uint8_t)i);
     assert(queued() == UPLINK_QUEUE - 1);
     uint8_t extra[3] = {RPL_PAGE, 1, 99};
-    assert(!cfw_uplink_push(&ctx, extra, 3));                /* the link is busy: dropped */
+    assert(!cfw_uplink_push(&ctx, extra, 3));
     send_rc = 0; before = sends;
     assert(cfw_uplink_push(&ctx, extra, 3));
     assert(sends == before + (int)UPLINK_QUEUE - 1 && queued() == 1);

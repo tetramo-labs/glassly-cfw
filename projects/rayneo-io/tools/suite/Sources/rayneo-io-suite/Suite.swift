@@ -1,11 +1,3 @@
-//
-//  Suite.swift
-//
-//  The cases. Each one drives the glasses through the SDK's own codecs and
-//  judges the replies; the order matters (page cases leave the page open for
-//  the scene cases and close it at the end). Groups: link, cfw, page, scene.
-//
-
 import Foundation
 
 struct CaseResult {
@@ -18,7 +10,6 @@ struct CaseResult {
 
 enum SuiteError: Error, CustomStringConvertible {
     case failed(String)
-    /// The firmware on the glasses predates what the case exercises.
     case skipped(String)
     var description: String {
         switch self {
@@ -34,7 +25,6 @@ final class Suite {
         var hold: TimeInterval = 15
         var expectedRevision = RayNeoIOFirmwareCatalog.cfwRevision
         var showHold: TimeInterval = 2
-        /// The glasses advertise slowly when dozing; scan this long.
         var connectTimeout: TimeInterval = 180
     }
 
@@ -51,7 +41,6 @@ final class Suite {
     let watcher: CfwWatcher
     let options: Options
     private(set) var results: [CaseResult] = []
-    /// Stream epoch the scene cases agree on after RESET.
     private var epoch: UInt16 = 0
     private var request: UInt16 = 0
     private var encoder = G2CfwTransport.Encoder()
@@ -61,8 +50,6 @@ final class Suite {
         self.watcher = watcher
         self.options = options
     }
-
-    // MARK: - Case list
 
     lazy var cases: [Case] = [
         Case(id: "connect", group: "link", title: "scan, connect, AA55 handshake") { s in
@@ -98,7 +85,6 @@ final class Suite {
             guard ident.revision >= s.options.expectedRevision else { throw SuiteError.failed("revision \(ident.revision) < \(s.options.expectedRevision)") }
             guard ident.acceptsRawStreams, ident.acceptsCompressedRecords else { throw SuiteError.failed("flags \(ident.flags)") }
             guard ident.hasContext else { throw SuiteError.failed("no context at IDENT time (flags \(ident.flags))") }
-            // revision 5 owns the panel's 220-row window; revision 4 pages were 540x180
             guard ident.width == 540, ident.height == (ident.flags & 0x08 != 0 ? 220 : 180) else { throw SuiteError.failed("\(ident.width)x\(ident.height)") }
             return "\(ident.name) chunk \(ident.maxChunk) store \(ident.storeKiB) KiB flags 0x\(String(ident.flags, radix: 16))"
         },
@@ -233,11 +219,11 @@ final class Suite {
         Case(id: "geometry-fill", group: "scene", title: "filled circle, triangle, quad, pie and rounded rect (visible)") { s in
             s.watcher.clear()
             let puts = [
-                s.putObject(id: 10, version: 1, record: s.geomRecord(5, width: 0, [60, 90, 40])), // CIRCLE_FILL
-                s.putObject(id: 11, version: 1, record: s.geomRecord(7, width: 0, [120, 150, 200, 150, 160, 40])), // TRI_FILL
-                s.putObject(id: 12, version: 1, record: s.geomRecord(9, width: 0, [220, 60, 300, 40, 310, 140, 230, 150])), // QUAD_FILL
-                s.putObject(id: 13, version: 1, record: s.geomRecord(13, width: 0, [380, 90, 45, -90, 150])), // PIE
-                s.putObject(id: 14, version: 1, record: s.geomRecord(3, width: 0, [440, 30, 90, 120, 16])), // RECT_FILL r16
+                s.putObject(id: 10, version: 1, record: s.geomRecord(5, width: 0, [60, 90, 40])),
+                s.putObject(id: 11, version: 1, record: s.geomRecord(7, width: 0, [120, 150, 200, 150, 160, 40])),
+                s.putObject(id: 12, version: 1, record: s.geomRecord(9, width: 0, [220, 60, 300, 40, 310, 140, 230, 150])),
+                s.putObject(id: 13, version: 1, record: s.geomRecord(13, width: 0, [380, 90, 45, -90, 150])),
+                s.putObject(id: 14, version: 1, record: s.geomRecord(3, width: 0, [440, 30, 90, 120, 16])),
             ]
             try s.sendMessage(s.showMessage(puts: puts, refs: [(10, 1), (11, 1), (12, 1), (13, 1), (14, 1)]), compress: false)
             let reply = try await s.cacheReply(timeout: 3)
@@ -248,15 +234,15 @@ final class Suite {
         Case(id: "geometry-stroke", group: "scene", title: "lines, ring, outlines, beziers, arc and a rounded border (visible)") { s in
             s.watcher.clear()
             let puts = [
-                s.putObject(id: 20, version: 1, record: s.geomRecord(1, width: 1, [10, 10, 530, 170])), // LINE hairline
-                s.putObject(id: 21, version: 1, record: s.geomRecord(1, width: 5, [10, 170, 530, 10])), // LINE wide
-                s.putObject(id: 22, version: 1, record: s.geomRecord(4, width: 3, [60, 90, 40])), // CIRCLE ring
-                s.putObject(id: 23, version: 1, record: s.geomRecord(6, width: 1, [120, 150, 200, 150, 160, 40])), // TRI
-                s.putObject(id: 24, version: 1, record: s.geomRecord(8, width: 2, [220, 60, 300, 40, 310, 140, 230, 150])), // QUAD
-                s.putObject(id: 25, version: 1, record: s.geomRecord(10, width: 2, [330, 160, 380, 20, 430, 160])), // BEZIER2
-                s.putObject(id: 26, version: 1, record: s.geomRecord(11, width: 1, [330, 90, 360, 10, 400, 170, 430, 90])), // BEZIER3
-                s.putObject(id: 27, version: 1, record: s.geomRecord(12, width: 2, [380, 90, 45, 180, 360])), // ARC
-                s.putObject(id: 28, version: 1, record: s.geomRecord(2, width: 2, [440, 30, 90, 120, 12])), // RECT r12 border
+                s.putObject(id: 20, version: 1, record: s.geomRecord(1, width: 1, [10, 10, 530, 170])),
+                s.putObject(id: 21, version: 1, record: s.geomRecord(1, width: 5, [10, 170, 530, 10])),
+                s.putObject(id: 22, version: 1, record: s.geomRecord(4, width: 3, [60, 90, 40])),
+                s.putObject(id: 23, version: 1, record: s.geomRecord(6, width: 1, [120, 150, 200, 150, 160, 40])),
+                s.putObject(id: 24, version: 1, record: s.geomRecord(8, width: 2, [220, 60, 300, 40, 310, 140, 230, 150])),
+                s.putObject(id: 25, version: 1, record: s.geomRecord(10, width: 2, [330, 160, 380, 20, 430, 160])),
+                s.putObject(id: 26, version: 1, record: s.geomRecord(11, width: 1, [330, 90, 360, 10, 400, 170, 430, 90])),
+                s.putObject(id: 27, version: 1, record: s.geomRecord(12, width: 2, [380, 90, 45, 180, 360])),
+                s.putObject(id: 28, version: 1, record: s.geomRecord(2, width: 2, [440, 30, 90, 120, 12])),
             ]
             try s.sendMessage(s.showMessage(puts: puts, refs: (20 ... 28).map { (UInt32($0), 1) }), compress: false)
             let reply = try await s.cacheReply(timeout: 3)
@@ -375,7 +361,6 @@ final class Suite {
         Case(id: "pingpong", group: "demo", title: "3D ping pong: the ball glides between a near and a far paddle (stereo, revision 5)") { s in
             try s.requireAnimation()
             guard s.lensCount == 2 else { throw SuiteError.skipped("single-lens firmware") }
-            // depth is a disparity: the left lens draws at x + depth, the right at x - depth
             func lensX(_ x: Int16, _ depth: Int16, _ lens: UInt8) -> Int16 { lens == G2CfwTransport.lensLeft ? x + depth : x - depth }
             let near: Int16 = 5, far: Int16 = -5
             let startX: Int16 = 80, endX: Int16 = 440
@@ -388,21 +373,17 @@ final class Suite {
                 let net = s.rectRecord(filled: true, x: 268, y: 20, w: 4, h: 180, gray: 4)
                 let left = s.rectRecord(filled: true, x: lensX(40, near, lens), y: 70, w: 10, h: 80, gray: 15)
                 let right = s.rectRecord(filled: true, x: lensX(490, far, lens), y: 70, w: 10, h: 80, gray: 15)
-                let ball = s.geomRecord(5, width: 0, [lensX(startX, near, lens), 60, 10]) // CIRCLE_FILL x y r
+                let ball = s.geomRecord(5, width: 0, [lensX(startX, near, lens), 60, 10])
                 let puts = [s.putObject(id: 60, version: 1, record: table), s.putObject(id: 61, version: 1, record: net),
                             s.putObject(id: 62, version: 1, record: left), s.putObject(id: 63, version: 1, record: right),
                             s.putObject(id: 64, version: 1, record: ball)]
                 try s.sendMessage(s.showMessage(puts: puts, refs: [(60, 1), (61, 1), (62, 1), (63, 1), (64, 1)]), compress: false, targets: lens)
                 try await s.lensApplied(lens, what: "scene")
             }
-            // six crossings: the ball glides from the near paddle to the far one and back,
-            // its disparity sliding from +8 to -8, so it travels away and comes back
             var x = startX, depth = near, y: Int16 = 60
             let ys: [Int16] = [60, 150, 90, 160, 70, 140]
             for i in 0 ..< 6 {
                 let toX = x == startX ? endX : startX, toDepth = depth == near ? far : near, toY = ys[i]
-                // both lens records in one stream: the firmware applies them in the
-                // same handler call, so the two glides start on the same frame tick
                 s.watcher.clear()
                 var stream = Data()
                 for lens in [G2CfwTransport.lensLeft, G2CfwTransport.lensRight] {
@@ -528,7 +509,6 @@ final class Suite {
         Case(id: "image-options", group: "vector", title: "IMAGE asset drawn through the texture options: ink 15 transparent, ink 8 opaque, inverse; then a colour tween fades it (revision 6, visible)") { s in
             try s.requireVector()
             s.watcher.clear()
-            // 32x24: left half gray 15, right half gray 0 (the transparent half)
             var pixels: [UInt8] = []
             for _ in 0 ..< 24 { pixels.append(contentsOf: [UInt8](repeating: 15, count: 16)); pixels.append(contentsOf: [UInt8](repeating: 0, count: 16)) }
             let image = s.rleImage(pixels, width: 32, height: 24)
@@ -543,7 +523,6 @@ final class Suite {
                 s.putObject(id: 92, version: 1, record: s.imageRecord(options: 0x08, x: 120, y: 120, asset: 90)),
                 s.putObject(id: 93, version: 1, record: s.imageRecord(options: 0x2F, x: 200, y: 120, asset: 90)),
             ]
-            // fade the first copy: colour byte 0x1F -> 0x10 over 20 frames, tagged
             var tween = Data([5]); tween.append(s.le32(91)); tween.append(s.le16(0x100)); tween.append(20); tween.append(contentsOf: [0, 0, 255, 255]); tween.append(s.le16(0x10))
             try s.sendMessage(s.showMessage(puts: puts, refs: [(91, 1), (92, 1), (93, 1)], flags: 0x05, ops: [tween]), compress: false)
             let r = try await s.cacheReply(timeout: 3)
@@ -553,7 +532,6 @@ final class Suite {
             return "three draws applied, fade settled"
         },
 
-        // MARK: raster (revision 7): the direct-framebuffer family, G2 wire formats at 540x220
         Case(id: "raster-full", group: "raster", title: "mode 6: a full-canvas RLE frame (gray 4 field) is ACKed by every lens (revision 7, visible)") { s in
             try s.requireRaster()
             s.watcher.clear()
@@ -723,8 +701,6 @@ final class Suite {
         },
     ]
 
-    // MARK: - Runner
-
     func run(only filters: [String]) async -> Bool {
         let selected = cases.filter { filters.isEmpty || filters.contains($0.id) || filters.contains($0.group) }
         var allPassed = true
@@ -751,8 +727,6 @@ final class Suite {
         return allPassed
     }
 
-    // MARK: - Waiting on the watcher
-
     private func ident(timeout: TimeInterval) async throws -> RayNeoIOCfwLink.Ident {
         guard await link.waitUntil(timeout: timeout, { self.watcher.ident != nil }), let ident = watcher.ident else { throw SuiteError.failed("no IDENT in \(timeout) s") }
         return ident
@@ -770,8 +744,6 @@ final class Suite {
         guard ident.revision >= 4 else { throw SuiteError.skipped("needs revision 4, glasses run \(ident.revision)") }
     }
 
-    /// Every lens reports SETTLED; wait for all of them so a straggler never
-    /// counts for the next case, and return the last (they carry one tag).
     private func settled(timeout: TimeInterval) async throws -> UInt16 {
         let n = lensCount
         guard await link.waitUntil(timeout: timeout, { self.watcher.settled.count >= n }), let tag = watcher.settled.last
@@ -784,8 +756,6 @@ final class Suite {
         return p
     }
 
-    /// Lens targets of the records this suite sends: both on stereo firmware
-    /// (IDENT flag 0x08, revision 5), the single left lens before.
     private var lenses: UInt8 {
         (watcher.lastIdent?.flags ?? 0) & 0x08 != 0 ? G2CfwTransport.lensBoth : RayNeoIOCfwLink.lens
     }
@@ -794,8 +764,6 @@ final class Suite {
         lenses == G2CfwTransport.lensBoth ? 2 : 1
     }
 
-    /// Every targeted lens ACKs (or NACKs); wait for all of them so a late one
-    /// never counts for the next case. Returns the first.
     private func ack(timeout: TimeInterval) async throws -> G2CfwTransport.Ack {
         let n = lensCount
         guard await link.waitUntil(timeout: timeout, { self.watcher.acks.count >= n }), let a = watcher.acks.first
@@ -803,9 +771,6 @@ final class Suite {
         return a
     }
 
-    /// The firmware answers a handled message with REPLY then ACK per lens;
-    /// wait for all so a trailing one never counts for the next case. The
-    /// first lens's REPLY is returned; a lens that disagrees fails the case.
     private func cacheReply(timeout: TimeInterval) async throws -> G2CfwTransport.CacheReply {
         let n = lensCount
         guard await link.waitUntil(timeout: timeout, { self.watcher.cacheReplies.count >= n }), let r = watcher.cacheReplies.first
@@ -817,7 +782,6 @@ final class Suite {
         return r
     }
 
-    /// One lens's applied REPLY and its ACK for the last record sent to it.
     private func lensApplied(_ lens: UInt8, what: String) async throws {
         guard await link.waitUntil(timeout: 3, { self.watcher.cacheReplies.contains { $0.lens == lens } }),
               let reply = watcher.cacheReplies.first(where: { $0.lens == lens })
@@ -833,13 +797,10 @@ final class Suite {
         return e.envelope
     }
 
-    // MARK: - Sending
-
     private func query() {
         link.sendFrame(business: RayNeoIOBusiness.cfw, payload: RayNeoIOCfwLink.controlPacket(.query))
     }
 
-    /// Revision 5 display probe: `[0x10][0][5][mode]`.
     func displayProbe(mode: UInt8) {
         link.sendFrame(business: RayNeoIOBusiness.cfw, payload: Data([0x10, 0, 5, mode]))
     }
@@ -855,8 +816,6 @@ final class Suite {
         link.sendFrame(business: RayNeoIOBusiness.cfw, payload: RayNeoIOCfwLink.controlPacket(c))
     }
 
-    /// Frame one L2 message as a record (the phone's encoder) and stream it
-    /// to `targets` (default: every lens the firmware has).
     private func sendMessage(_ message: Data, compress: Bool, targets: UInt8? = nil) throws {
         guard let record = encoder.record(message, targets: targets ?? lenses, allLenses: lenses, compress: compress)
         else { throw SuiteError.failed("record framing failed") }
@@ -869,8 +828,6 @@ final class Suite {
             link.sendFrame(business: RayNeoIOBusiness.cfw, payload: p)
         }
     }
-
-    // MARK: - L2 messages (docs/PROTOCOL.md)
 
     private func header(_ mode: UInt8, epoch: UInt16) -> Data {
         request &+= 1
@@ -894,7 +851,7 @@ final class Suite {
         var m = header(38, epoch: epoch)
         m.append(contentsOf: [flags, 0x00, UInt8(puts.count)])
         for p in puts {
-            m.append(p) // back to back, no length prefix (G2CfwScene.showPayload)
+            m.append(p)
         }
         m.append(contentsOf: [UInt8(refs.count & 0xFF), UInt8(refs.count >> 8)])
         for (id, ver) in refs {
@@ -915,7 +872,6 @@ final class Suite {
         return e
     }
 
-    /// `RECT(2)` / `RECT_FILL(3)`: 20 bytes, options/gray at [2], x y w h r as s16 from [4].
     private func rectRecord(filled: Bool, x: Int16, y: Int16, w: Int16, h: Int16, gray: UInt8) -> Data {
         var r = Data([filled ? 3 : 2, 0, gray & 0x0F, 0])
         for v in [x, y, w, h, 0] {
@@ -925,7 +881,6 @@ final class Suite {
         return r
     }
 
-    /// Geometry record (types 1..13): `[type][1][gray][width]` + eight i16 params (G2CfwScene.Slot pads to 8).
     private func geomRecord(_ type: UInt8, width: UInt8, _ params: [Int16]) -> Data {
         var r = Data([type, 1, 0x0F, width])
         for i in 0 ..< 8 {
@@ -934,10 +889,9 @@ final class Suite {
         return r
     }
 
-    /// `TEXT_INLINE(17)`: 13 + len bytes, x y w h at [4], length at [12].
     private func textRecord(x: Int16, y: Int16, w: Int16, h: Int16, text: String) -> Data {
         let bytes = Array(text.utf8.prefix(64))
-        var r = Data([17, 0, 0x1F, 0])   // options: ink 15, transparent (the phone's builtin text options)
+        var r = Data([17, 0, 0x1F, 0])
         for v in [x, y, w, h] {
             r.append(le16(v))
         }
@@ -951,7 +905,6 @@ final class Suite {
         guard ident.revision >= 7, ident.flags & 0x10 != 0 else { throw SuiteError.skipped("needs revision 7 with the raster flag, glasses run \(ident.revision) flags \(ident.flags)") }
     }
 
-    /// RLE tokens for runs of (gray, count) pixels, counts split past 65535.
     private func rleRuns(_ runs: [(UInt8, Int)]) -> Data {
         var out = Data()
         for (c, total) in runs {
@@ -967,7 +920,6 @@ final class Suite {
         return out
     }
 
-    /// A raster message is answered with an ACK per lens and no REPLY.
     private func rasterAcked(_ what: String) async throws {
         _ = try await ack(timeout: 4)
         if let bad = watcher.acks.first(where: { !$0.success }) { throw SuiteError.failed("\(what): NACK from lens \(bad.lens)") }
@@ -978,7 +930,6 @@ final class Suite {
         guard ident.revision >= 6 else { throw SuiteError.skipped("needs revision 6, glasses run \(ident.revision)") }
     }
 
-    /// Path commands in Q4: (op, x, y) with 0 M, 1 L, 4 Z (coordinates in pixels).
     private func pathCommands(_ cmds: [(UInt8, Int, Int)]) -> Data {
         var d = Data()
         for (op, x, y) in cmds {
@@ -988,7 +939,6 @@ final class Suite {
         return d
     }
 
-    /// `PATH(18)`: [18][1][gray][rule][x][y][scale Q8][len][commands] (G2 VECTOR_PROTOCOL.md).
     private func pathRecord(rule: UInt8, x: Int16, y: Int16, scale: UInt16, commands: Data, gray: UInt8 = 15) -> Data {
         var r = Data([18, 1, gray & 0x0F, rule])
         r.append(le16(x)); r.append(le16(y))
@@ -998,7 +948,6 @@ final class Suite {
         return r
     }
 
-    /// `[9][id][angle deg*256 i32][pivot x][pivot y][ms u16][curve x4]`, linear easing.
     private func rotateOp(id: UInt32, degrees: Int32, px: Int16, py: Int16, ms: UInt16) -> Data {
         var op = Data([9])
         op.append(le32(id))
@@ -1009,7 +958,6 @@ final class Suite {
         return op
     }
 
-    /// `[40][epoch][revision u32][page u16]`: no request field (the reply echoes the page).
     private func stateMessage(epoch: UInt16, revision: UInt32, page: UInt16) -> Data {
         var m = Data([40, UInt8(epoch & 0xFF), UInt8(epoch >> 8)])
         m.append(le32(revision))
@@ -1017,7 +965,6 @@ final class Suite {
         return m
     }
 
-    /// CONTROL sub 1: `[41][epoch][request][1][n][id u32 x n]`.
     private func dropMessage(ids: [UInt32]) -> Data {
         var m = header(41, epoch: epoch)
         m.append(contentsOf: [1, UInt8(ids.count)])
@@ -1025,7 +972,6 @@ final class Suite {
         return m
     }
 
-    /// `PUT_ASSET`: `[00][id][ver][kind][total u32][offset u32][len u16][data]`, one chunk.
     private func putAsset(id: UInt32, version: UInt32, kind: UInt8, data: Data) -> Data {
         var e = Data([0x00])
         e.append(le32(id)); e.append(le32(version)); e.append(kind)
@@ -1035,14 +981,12 @@ final class Suite {
         return e
     }
 
-    /// `IMAGE(14)`: `[14][1][options][0][x][y][asset u32]`; options = [inverse 0x20][transparent 0x10][ink].
     private func imageRecord(options: UInt8, x: Int16, y: Int16, asset: UInt32) -> Data {
         var r = Data([14, 1, options, 0])
         r.append(le16(x)); r.append(le16(y)); r.append(le32(asset))
         return r
     }
 
-    /// `[w][h][4bpp RLE]`: runs `(n<<4)|c` for n <= 15, `[c][n]` for n <= 255, `[c][0][n u16]` beyond.
     private func rleImage(_ gray: [UInt8], width: Int, height: Int) -> Data {
         var out = Data([UInt8(width), UInt8(height)])
         var i = 0

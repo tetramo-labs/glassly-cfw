@@ -49,7 +49,6 @@ def pack_stream(raw):
     packed = bytearray(lzma.compress(raw, format=lzma.FORMAT_ALONE,
                                      filters=[{"id": lzma.FILTER_LZMA1, "dict_size": 32768,
                                                "lc": 3, "lp": 0, "pb": 2}]))
-    # Python encodes an unknown size; the vendor container stores it.
     struct.pack_into("<Q", packed, 5, len(raw))
     return bytes(packed)
 
@@ -230,7 +229,7 @@ def replace_body(data, index, body):
     result = rebuild(data, streams, report["stream_start"], report["table_crc_offset"])
     rebuilt, _ = unpack_ota(result)
     staging = [p for p in rebuilt["partitions"] if p["type"] == 4]
-    if staging:  # vendor images stage the whole OTA in partition type 4
+    if staging:
         require(len(staging) == 1 and (len(result) - OUTER_SIZE + 4095) // 4096 * 4096 <= staging[0]["allocation_size"],
                 "Image exceeds the staging partition")
     return result

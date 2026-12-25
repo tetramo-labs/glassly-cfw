@@ -1,4 +1,3 @@
-/* Hardware bindings only. Never called while a custom critical section is held. */
 #include "flash_canary.h"
 #define FN(a,t) ((t)(uintptr_t)(a))
 _Static_assert(sizeof(void *)==4,"Pinned RV32 ABI only");

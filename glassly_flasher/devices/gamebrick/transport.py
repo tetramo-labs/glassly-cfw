@@ -14,7 +14,6 @@ PAGE = 256
 LOADER_SHA = 'faa1b519a3ff1b082f11ccafac8c73d31150161ac972ef9f1934002bcbb8df4f'
 
 
-# 512 KiB SPI NOR parts seen in Gamebricks: cd7113 on both development units, cd7013 on a user's unit (2026-11-13).
 FLASH_IDS = (0xcd7113, 0xcd7013)
 
 
@@ -138,14 +137,12 @@ def program_image(device, original, target, mode, before=None, progress=None, se
                 require(current[a:a+SECTOR] == original[a:a+SECTOR],
                         f'Protected sector {a:#x} changed; refusing recovery on unidentified state')
     device.writes_enabled = True
-    # Erased settings boot either application on its defaults, so they are cleared before the application
-    # changes and rewritten only after its header is committed.
+    # external(Gamebrick firmware): erased settings boot either application, so they are cleared before it changes and rewritten only after its header is committed.
     for a in settings:
         require(device.read(a, SECTOR) == current[a:a+SECTOR], f'Sector {a:#x} changed since preflight')
         device.erase(a)
         require(device.read(a, SECTOR) == b'\xff'*SECTOR, f'Sector erase failed at {a:#x}')
         print(f'Erased settings sector {a:#07x}', flush=True)
-    # Commit the active application header last. This is not atomic across power loss.
     ordered = app[1:]+app[:1]
     count = 0
     for a in ordered:

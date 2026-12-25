@@ -1,16 +1,12 @@
 import Foundation
 import CoreBluetooth
 
-// Exact discovered peripheral only. GATT discovery and vendor notification
-// subscription; no characteristic writes, firmware updates, or protocol probes.
 guard (2...3).contains(CommandLine.arguments.count), let targetID = UUID(uuidString: CommandLine.arguments[1]) else {
     fputs("Usage: probe-ananke-gatt <observed peripheral UUID> [seconds: 10...180]\n", stderr)
     exit(64)
 }
 let duration = CommandLine.arguments.count == 3 ? Double(CommandLine.arguments[2]) ?? 0 : 90
 guard (10...180).contains(duration) else { exit(64) }
-// Keep command-line capture latency from being distorted by App Nap. This is
-// a Mac measurement aid, not evidence of iOS background delivery.
 let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
                                                     reason: "Measure controller notification timing")
 final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {

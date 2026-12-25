@@ -248,7 +248,7 @@ held by a fail-open 90-second renewal lease, so mics can never be left running
 when the phone goes away. Bringing up the capture hardware is additionally
 gated behind an explicit arm flag because several of the recovered stock audio
 entry points are ABI-inferred and must be validated on hardware first; see the
-contract comment in `patches/mic_control.c`.
+[`mic_control.c` contract](docs/firmware-notes.md#patchesmic_controlc).
 
 The firmware also enables LE 2M PHY support and offers a phone-selectable
 link speed: settings field 127 (`['B','L',1,op]`, sent to each lens) picks

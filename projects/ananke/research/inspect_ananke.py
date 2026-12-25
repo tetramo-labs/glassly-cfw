@@ -76,7 +76,6 @@ def characteristics(rows):
 
 def inspect(data):
     require(len(data) == APP_SIZE and sha(data) == APP_SHA, 'Unexpected V0900 application size/hash')
-    # Scan every byte: the OEM table is not aligned to a 16-bit boundary.
     marker = bytes.fromhex('0a000200010000280018')
     candidates = []
     start = data.find(marker)
@@ -84,7 +83,6 @@ def inspect(data):
         try:
             rows, end = parse_profile(data, start)
             chars = characteristics(rows)
-            # The OEM also contains a one-record GAP service fragment.
             if chars:
                 candidates.append((start, end, rows, chars))
         except ValueError:
@@ -135,7 +133,6 @@ def main():
     report['inspector_sha256'] = sha(Path(__file__).read_bytes())
     text = json.dumps(report, indent=2) + '\n'
     if args.output:
-        # Never overwrite an original or an existing analysis artifact.
         with args.output.open('x') as dest:
             dest.write(text)
         print(f'Wrote {args.output}: 91 attributes; AE42 notify handle 0x54, CCC 0x55')

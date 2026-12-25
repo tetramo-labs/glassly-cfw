@@ -1,6 +1,5 @@
 import Foundation
 
-// Compile this with Glassly's own AizoSession and BinaryCodec.
 let live = CommandLine.arguments.contains("--live")
 var app = AizoSession()
 app.start(pairing: true, now: live ? ProcessInfo.processInfo.systemUptime : 0)

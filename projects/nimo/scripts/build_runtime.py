@@ -37,27 +37,18 @@ SOURCES = [RUNTIME / n for n in ("entry.S", "glassly.c", "display.c", "scene_ses
                                   "rect_copy_commands.c")]
 APP_TYPE = 0x20
 LOAD = 0x041B4020
-# The maximum store is 64 KiB. 1.1.6.4 can select a smaller one at acquire.
 DEFINES = ["-DMM_SCENE_STEREO_EYES", "-DMM_SCENE_FIXED_EYE", "-DMM_RASTER_COMMANDS",
            "-DMM_COMMAND_BUNDLES", "-DMM_RECT_COPY", "-DCFW_CACHE_OBJECTS=128u", "-DCFW_CACHE_ASSETS=128u",
            "-DCFW_TEXTURE_CACHE_SIZE=65536u"]
-# RV32IMC: the core has no A extension (no AMO/LR/SC anywhere in the stock
-# code; it masks interrupts instead), and wide accesses stay aligned.
+# external(NIMO firmware): the core has no A extension, and wide accesses must stay aligned.
 FLAGS = ["-march=rv32imc", "-mabi=ilp32", "-mstrict-align", "-mcmodel=medany", "-mno-relax", "-msmall-data-limit=0",
          "-Os", "-ffreestanding", "-fno-builtin", "-fno-common", "-fno-pic", "-fno-pie", "-fno-stack-protector",
          "-fno-tree-loop-distribute-patterns", "-fno-jump-tables", "-ffunction-sections", "-fdata-sections",
          "-fstack-usage", "-Wall", "-Wextra", "-Werror", "-nostdlib", "-std=c11"]
 MAX_FRAME = 512
-# mm_scene_memcpy copies words only when both pointers are 4-aligned (tested
-# at run time); every other packet read is bytewise.
 PACKET_WIDE_REVIEWED = ("mm_scene_memcpy",)
-# The GUI task (gui_task, created at 0x04207004 from the attributes at
-# 0x0430d148) has a 32 KiB stack; its loop and async drain take 576 B above a
-# posted job and send_response's static chain about 1.4 KiB.
 UI_TASK_STACK = 32768
 UI_STACK_BUDGET = 8192
-# The router task already runs build_response with a 608-byte frame; the
-# command handler's 500-byte reply buffer lives there too (as in revision 4).
 FRAME_ALLOWANCE = {"glassly_command": 640}
 
 
@@ -173,8 +164,8 @@ def auipc_pair(at, target, rd, rs_jalr, rd_jalr):
 
 def hook_bytes(hook, target):
     if hook["kind"] == "jump":
-        return auipc_pair(hook["address"], target, 6, 6, 0)      # auipc t1; jalr x0, lo(t1)
-    return auipc_pair(hook["address"], target, 1, 1, 1)          # auipc ra; jalr ra, lo(ra)
+        return auipc_pair(hook["address"], target, 6, 6, 0)
+    return auipc_pair(hook["address"], target, 1, 1, 1)
 
 
 def disassemble(data, address):
@@ -328,7 +319,6 @@ def check_data_patches(profile, body):
     base, ram_bytes, crumb_base, crumb_bytes = ram_header_constants(profile)
     nimo_ota.require((base, base + ram_bytes) == profile.RAM_BLOCK and (crumb_base, crumb_base + crumb_bytes) == profile.CRUMBS,
                      "runtime/nimo/ram.h disagrees with the carve")
-    # No stock instruction addresses the carve except the clear's end bound.
     refs = stock_references(profile, body, profile.STOCK_HEAP_START - 16, profile.CRUMBS[1] + 16)
     nimo_ota.require([(a, v) for a, _, _, v in refs] == [(profile.BSS_CLEAR_ADDI, profile.RAM_BLOCK[1])],
                      f"stock code addresses the runtime RAM: {[(hex(a), m, o, hex(v)) for a, m, o, v in refs]}")
@@ -339,7 +329,6 @@ def check_data_patches(profile, body):
 
 
 def label_cfw(image, profile=stock_1151):
-    # Use the GET_VERSION encoding for the OTA label. The installed base stays at 1.x.
     word = (2 << 28) | (1 << 21) | ((6 << 12) | 4 if profile is stock_1164 else (5 << 12) | 1)
     nimo_ota.unpack_ota(image)
     nimo_ota.require(image[:2] == b"\0\0" and struct.unpack_from("<I", image, 22)[0] == 1,
@@ -439,7 +428,6 @@ def build(source, strings, revision, out):
     nimo_ota.require(got == new_body, "Rebuilt application body differs")
     changed = {i for i in range(len(edited)) if got[i] != edited[i]}
     nimo_ota.require(changed <= allowed, "Bytes outside the hooks and data patches changed")
-    # The metadata row carries the new body size; every other stream is untouched.
     for index, stream in enumerate(rebuilt):
         if index == app["info"]["index"]:
             continue

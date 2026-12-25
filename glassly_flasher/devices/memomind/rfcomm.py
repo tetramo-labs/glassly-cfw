@@ -27,8 +27,6 @@ from ... import paths
 from ..base import FlashError
 
 SERVICES = {'normal': 0x7033, 'ota': 0x7034}
-# What the glasses' SDP records gave the vendor app (research analysis/protocol/ota-final/rfcomm.tsv) and the Mac
-# installs (captures/*/trace.jsonl). Linux falls back to them only when sdptool cannot be used.
 RECORDED_CHANNELS = {0x7033: 5, 0x7034: 6}
 NAME_PREFIX = 'memomind'
 CONNECT_SECONDS = 20
@@ -50,8 +48,6 @@ class LinkError(FlashError):
 class PairedDevice:
     address: str
     name: str
-    # None when the backend does not say; False when the record carries no Classic class of device, which on macOS
-    # is a Bluetooth LE pairing: its address may not reach the glasses' RFCOMM services.
     classic: bool | None = None
 
 
@@ -131,8 +127,6 @@ class TracedChannel:
     def close(self):
         self.channel.close()
 
-
-# macOS
 
 def parse_mac_paired(text):
     """Lines of address, name and, when the helper gives it, the class of device in hex (0 for an LE pairing)."""
@@ -227,8 +221,6 @@ class MacRadio(Radio):
                             f'{RECORDED_CHANNELS[short]}: {self.error()}')
         return MacChannel(self, handle)
 
-
-# Windows and Linux: a socket connected through the C library, then used through Python's socket object
 
 class SocketChannel:
     def __init__(self, sock, channel_id, source):
@@ -350,7 +342,6 @@ class WindowsRadio(Radio):
                               lambda info: info.authenticated or info.remembered)
 
     def discover(self, seconds):
-        # The inquiry timeout counts in 1.28 s units, at most 48.
         units = max(1, min(48, round(seconds / 1.28)))
         return self.enumerate(BluetoothSearchParams(ctypes.sizeof(BluetoothSearchParams), 0, 0, 1, 0, 1, units, None),
                               lambda info: True)

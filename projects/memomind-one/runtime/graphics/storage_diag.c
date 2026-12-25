@@ -16,8 +16,6 @@ int mm_storage_badmap_json(char *out,size_t capacity,uint8_t *record) {
     uint32_t actual=0;int status=glassly_storage_badmap_read(record,&actual);
     int present=0,absent=status==7;const char *state="unavailable";
     if(absent){
-        /* Native-defined absence is an effective zero map, not an acquired
-         * persisted record. Never retain any partially written getter bytes. */
         for(size_t i=0;i<116;i++)record[i]=0;
         state="absent";
     }else if(status==0){

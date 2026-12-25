@@ -1,9 +1,3 @@
-/* GLASSLYCFW runtime for NIMO: the display lease, the retained scene and the
- * breadcrumbs. Command 0x7E (unused by stock firmware); docs/runtime.md has
- * the key table. Replies are [status][data...] through the stock response
- * path. The router runs this on its own task: anything that touches LVGL or
- * the panel is copied and posted to the UI task, which sends the reply when it
- * has run. */
 #include "glassly.h"
 
 #ifndef GLASSLY_CFW_REVISION
@@ -12,9 +6,6 @@
 #define STR2(x) #x
 #define STR(x) STR2(x)
 
-/* build_response frames a reply in a 608-byte buffer. The status JSON with a
- * last_crash record stays under this with every field at its widest (537
- * bytes; the host and emulator tests build that case). */
 enum { REPLY_MAX = 560 };
 
 static uint32_t append(uint8_t *out, uint32_t at, const char *text)
@@ -40,7 +31,6 @@ static void put32(uint8_t *out, uint32_t value)
     for (uint32_t i = 0; i < 4; i++) out[i] = (uint8_t)(value >> (8u * i));
 }
 
-/* Reflected 0xEDB88320, bitwise to stay small. */
 uint32_t nimo_crc32(const uint8_t *data, uint32_t len)
 {
     uint32_t crc = 0xFFFFFFFFu;
@@ -67,8 +57,6 @@ void nimo_crumb_stage(uint32_t lane, uint32_t stage)
     ((volatile nimo_crumb *)&NIMO_CRUMBS->lane[lane])->stage = (uint8_t)stage;
 }
 
-/* First command since a reset (the zeroed block has no magic yet): keep the
- * previous boot's lanes if the record is intact, else start a fresh one. */
 static void crumbs_boot(nimo_ram *ram)
 {
     nimo_crumbs *c = NIMO_CRUMBS;
@@ -87,8 +75,6 @@ static void crumbs_boot(nimo_ram *ram)
     ram->boot = c->boot;
 }
 
-/* At most NIMO_MAX_JOBS scene messages wait for the UI task. No AMOs on this
- * core: the count changes inside the stock critical section. */
 static int job_reserve(nimo_ram *ram)
 {
     nimo_critical_enter();
@@ -145,9 +131,6 @@ static int crumb_open(const nimo_crumb *c)
     return c->stage != NIMO_STAGE_IDLE && c->stage != NIMO_STAGE_POSTED && c->stage != NIMO_STAGE_DONE;
 }
 
-/* The previous boot's breadcrumbs: the lane that stopped mid-way (UI first,
- * then the pump, then the router), with "open" naming every such lane (bit per
- * lane), or null when the previous boot ended at rest or left no record. */
 static uint32_t last_crash(uint8_t *out, uint32_t n, const nimo_ram *ram)
 {
     static const uint8_t order[NIMO_LANES] = { NIMO_LANE_UI, NIMO_LANE_PUMP, NIMO_LANE_ROUTER };
@@ -173,8 +156,6 @@ static uint32_t last_crash(uint8_t *out, uint32_t n, const nimo_ram *ram)
     return append(out, n, "}");
 }
 
-/* Live counters from the RAM block plus the stock heap totals; the
- * breadcrumbs come first so a truncated print still shows them. */
 static uint32_t status_json(uint8_t *out)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -206,7 +187,6 @@ static uint32_t status_json(uint8_t *out)
     return n;
 }
 
-/* Copies the payload and queues it for the UI task; 0 when queued. */
 static uint32_t post_scene(const uint8_t *payload, uint32_t len, uint32_t seq)
 {
     nimo_ram *ram = NIMO_RAM;
@@ -337,7 +317,6 @@ int glassly_command(uint32_t cmd, uint32_t key, const uint8_t *payload, uint32_t
     nimo_crumb_stage(NIMO_LANE_ROUTER, NIMO_STAGE_DONE);
     return 1;
 posted:
-    /* The UI task owns the job now and sends its reply. */
     nimo_crumb_stage(NIMO_LANE_ROUTER, NIMO_STAGE_POSTED);
     return 1;
 }

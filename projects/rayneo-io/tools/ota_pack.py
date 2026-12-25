@@ -130,7 +130,7 @@ def check_layout(manifest, base):
 def repack(in_path, out_path, patched_ap=None):
     """Build a stock archive or a CFW archive with matching Strix versions."""
     order, members, manifest = read_archive(in_path)
-    verify_members(order, members, manifest)  # refuse to repack a tampered input
+    verify_members(order, members, manifest)
 
     if patched_ap is not None:
         base = source_base(members, manifest)
@@ -144,7 +144,6 @@ def repack(in_path, out_path, patched_ap=None):
             row["Size"] = len(members[name])
             row["Md5"] = _md5(members[name])
     if patched_ap is not None or members[AP_NAME].count(LEGACY.stock_os):
-        # the published 1.0.4.12 stock package has a re-serialized manifest
         members[MANIFEST] = serialize_manifest(manifest)
 
     write_archive(order, members, out_path)

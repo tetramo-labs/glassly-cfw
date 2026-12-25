@@ -1,14 +1,7 @@
-/* Gesture capture on the Glassly page: the crown through the launcher's raw
- * wheel listener, the button through the button driver's interceptor chain
- * (both below LVGL),
- * forwarded to the phone as GESTURE replies (business 0xF0). Only while the
- * page is open or the phone has sent QUERY this connection.
- */
 #include "cfw.h"
 
 int cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source) {
     if (!ctx->page_open && !ctx->queried) return 0;
-    /* gestures never take the last two uplink slots: replies come first */
     if ((uint8_t)((ctx->uplink_head + UPLINK_QUEUE - ctx->uplink_tail - 1u) % UPLINK_QUEUE) < 3u) return 0;
     uint8_t b[7];
     b[0] = RPL_GESTURE;
@@ -20,15 +13,6 @@ int cfw_gesture(customCfwContext *ctx, uint8_t type, uint8_t source) {
     return cfw_uplink_push(ctx, b, sizeof(b));
 }
 
-/* ---- button: the RayNeo button driver's interceptor chain ---------------- */
-/* rayneo_intercept_btn_event(event) runs on the button poll thread and calls
- * every registered interceptor cb(event) in list order until one returns
- * nonzero; an intercepted event is neither published to the launcher by its
- * key_monitor nor queued for the LVGL buttons indev. Stock order: the display
- * manager (wake on FIRST_PRESS, user activity), key_monitor, sm_monitor
- * (pairing on HOLD_5S). Ours is moved right behind the display manager's
- * node, so a press still wakes the glasses while the launcher never sees the
- * clicks the page owns. Holds of 3 s and more stay the system's. */
 #define BTN_CFW_NAME "glassly"
 
 static void keyq_push(customCfwContext *ctx, int event) {
@@ -44,32 +28,27 @@ static int cfw_btn_interceptor(int event) {
     case BTN_EV_DOUBLE_CLICK:
     case BTN_EV_HOLD_1S:
         keyq_push(ctx, event);
-        return 1;                       /* the page owns these */
+        return 1;
     default:
         return 0;
     }
 }
 
-/* UI thread, first page open: register once and keep it (there is no
- * unregister API); the callback checks page_open itself. */
 void cfw_input_btn_listen(customCfwContext *ctx) {
     if (ctx->btn_hooked) return;
     ctx->btn_hooked = 1;
-    fw_btn_register(BTN_CFW_NAME, (void *)cfw_btn_interceptor);   /* appends at the tail */
+    fw_btn_register(BTN_CFW_NAME, (void *)cfw_btn_interceptor);
     cfw_btn_node *h = *(cfw_btn_node *volatile *)BTN_LIST_HEAD;
     if (!h || !h->next) return;
     cfw_btn_node *p = h, *t = h->next;
     while (t->next) { p = t; t = t->next; }
-    if (t->cb != cfw_btn_interceptor) return;                     /* registration refused (logged by the driver) */
-    if (p == h) return;                                           /* already second */
-    /* detach the tail first so the list stays valid for a concurrent walk */
+    if (t->cb != cfw_btn_interceptor) return;
+    if (p == h) return;
     p->next = 0;
     t->next = h->next;
     h->next = t;
 }
 
-/* UI thread (page timer): queued button events -> gestures. `source` carries
- * the driver's event code so the logs show what the glasses reported. */
 void cfw_input_poll(customCfwContext *ctx) {
     while (ctx->keyq_r != ctx->keyq_w) {
         uint8_t event = ctx->keyq[ctx->keyq_r];
@@ -83,19 +62,13 @@ void cfw_input_poll(customCfwContext *ctx) {
     }
 }
 
-/* Raw wheel listener (InputEventMonitor). The listener is called as
- * fn(delta, user): AppListView's lambda swaps the two before calling
- * handleRawWheelInput(this, delta) (verified 2026-10-09; the first build had
- * them reversed and turned the context pointer into ~700k detents). Delta is
- * in raw units, CROWN_PER_DETENT per detent, one swipe gesture per detent,
- * at most WHEEL_MAX_PER_CALL per callback so a burst cannot starve replies. */
 #define WHEEL_MAX_DELTA     (CROWN_PER_DETENT * 50)
 #define WHEEL_MAX_PER_CALL  4
 static void cfw_wheel_cb(int32_t delta, void *user) {
     customCfwContext *ctx = cfw_ctx_peek();
     (void)user;
     if (!ctx || !ctx->page_open || !delta) return;
-    if (delta > WHEEL_MAX_DELTA || delta < -WHEEL_MAX_DELTA) return;   /* not a crown delta */
+    if (delta > WHEEL_MAX_DELTA || delta < -WHEEL_MAX_DELTA) return;
     ctx->crown_accum += delta;
     int sent = 0;
     while (ctx->crown_accum >= CROWN_PER_DETENT && sent < WHEEL_MAX_PER_CALL) {

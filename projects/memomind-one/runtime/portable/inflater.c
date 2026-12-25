@@ -1,4 +1,3 @@
-/* MIT. zlib's own source and notices are retained under ../vendor/zlib. */
 #include "inflater.h"
 #include "../vendor/zlib/zlib.h"
 typedef struct {

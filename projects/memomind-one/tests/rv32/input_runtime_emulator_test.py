@@ -91,7 +91,7 @@ class InputMachine(graphics.Machine):
         envelope = self.allocate(len(raw), 'worker-input-envelope', raw, writable=False)
         self.call('glassly_graphics_display', envelope, display=True)
         assert self.allocations[envelope]['live'], 'Input freed borrowed worker envelope'
-        self.discard(envelope)  # Model stock worker cleanup after return.
+        self.discard(envelope)
         assert len(self.sent) == sent+1 and self.sent[-1][0] == sequence
         result = self.sent[-1][1]; assert result['result'] == expected, result
         assert self.native_send_commands[-1] == 0x7c
@@ -131,7 +131,7 @@ class InputRuntimeTests(unittest.TestCase):
         identity, _ = m.service(0x7e)
         self.assertEqual(identity['inputObserver'], {'command':124, 'capacity':32, 'leaseTicks':30000})
         value = m.execute(bytes([1, 0])); self.assertFalse(value['active']); m.assert_stopped()
-        m.active_launcher = False  # Independent from graphics launcher ownership.
+        m.active_launcher = False
         value = m.execute(subscribe()); self.assertTrue(value['active'])
         self.assertEqual(len(m.owned_live()), 1); self.assertEqual(m.owner()%8, 4)
         m.observe(2, 0x1f7b); m.observe(3, 1)
@@ -154,7 +154,7 @@ class InputRuntimeTests(unittest.TestCase):
         for i in range(40): m.now = i+100; m.observe(3, 1)
         first = m.execute(poll()); self.assertEqual(first['drops'], 8)
         self.assertEqual([x['sequence'] for x in first['records']], list(range(9, 17)))
-        self.assertEqual(m.execute(poll()), first)  # lost reply: same unacked page
+        self.assertEqual(m.execute(poll()), first)
         next_page = m.execute(poll(ack=16)); self.assertEqual(next_page['ack'], 16)
         self.assertEqual(next_page['records'][0]['sequence'], 17)
         self.assertEqual(m.execute(poll(ack=1)), next_page)
@@ -163,7 +163,6 @@ class InputRuntimeTests(unittest.TestCase):
         m.execute(subscribe(mask=1), expected='session-conflict')
         m.execute(stop(999), expected='session-conflict')
         m.execute(subscribe()); self.assertEqual(m.execute(poll(ack=40))['records'], [])
-        # Explicit internal saturation boundary; no firmware mutation interface.
         owner = m.owner()
         m.native_write(owner+12, struct.pack('<III', 0xfffffffe, 0xfffffffe, 0xfffffffe))
         m.observe(3, 8); last = m.execute(poll(ack=0xfffffffe))
@@ -176,7 +175,7 @@ class InputRuntimeTests(unittest.TestCase):
         m = InputMachine(); m.now = 0xfffffff0; m.execute(subscribe()); m.tick(10)
         m.observe(2, 0x1f7b); self.assertEqual(m.execute(poll())['sequence'], 1)
         m.now = 30010; m.observe(2, 0x1f7b)
-        self.assertEqual(m.word(m.owner()+12), 1)  # skips expired, never deletes
+        self.assertEqual(m.word(m.owner()+12), 1)
         m.execute(poll(), expected='no-session'); m.assert_stopped()
         m.execute(subscribe()); m.screen_present = False; m.tick(30030); m.assert_stopped()
         m.screen_present = True; m.execute(subscribe()); m.now = 40000
@@ -250,8 +249,6 @@ class InputRuntimeTests(unittest.TestCase):
         m.observe(3, 1); self.assertEqual(m.execute(poll())['sequence'], 1)
         m.execute_display(b'\x0b')
         self.assertEqual(list(m.images), [hidden]); self.assertEqual(m.owner(), owner)
-        # Parent/ancestor deletion invokes the actual native DELETE callback,
-        # with the native image-delete routine mocked at its proven address.
         m.call(0x042cf61c, hidden, display=True)
         self.assertFalse(m.images or m.timers or m.owned_live() or m.hidden)
 

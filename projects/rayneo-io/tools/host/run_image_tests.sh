@@ -1,5 +1,4 @@
 #!/bin/bash
-# Host check of scene.c's cached-image and builtin-font blits (pixel order, odd widths, texture options).
 set -e
 cd "$(dirname "$0")/../.."
 OUT=${OUT:-/tmp/rayneo-image-tests}

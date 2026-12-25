@@ -1,4 +1,3 @@
-/* MIT. Production native adapter with explicit stock boundary mocks. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -90,7 +89,6 @@ int main(void){
     ticks+=90001;source(0);expect(0,"\"active\":0");expect(4,"\"actionResult\":4");
     expect(1,"\"active\":1");source(0);glassly_notification_cleanup();assert(!o->relay.ancs_lease_deadline && !o->ingress.connected);
     expect(1,"\"active\":1");source(0);expect(0,"414e0101");
-    /* One poll drains a notification: ticks continue while a worst-case tick and the closing fields still fit. */
     for(uint8_t uid=60;uid<66;uid++)source_uid(uid);
     char *r=command(0);assert(records_in(r)==6 && o->relay.ancs_tail==o->relay.ancs_head);free(r);
     uint8_t attribute[1024];memset(attribute,'z',sizeof(attribute));uint8_t errors=o->relay.ancs_send_errs;
@@ -101,7 +99,6 @@ int main(void){
         unsigned k=records_in(r);assert(k);total+=k;polls++;free(r);
     }
     assert(total==8 && polls==2 && o->relay.ancs_send_errs==errors);
-    /* A new UID takes a free slot; only a full table evicts, round-robin. */
     mm_ancs_ingress_reset(&o->ingress);source_uid(1);
     for(uint8_t uid=100;uid<160;uid++){source_uid(uid);removed_uid(uid);}
     assert(live(o,1));

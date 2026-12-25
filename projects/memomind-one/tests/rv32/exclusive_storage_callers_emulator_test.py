@@ -27,7 +27,6 @@ DESC, OUTPUT, BUSY, JOB = SCRATCH + 0x1000, SCRATCH + 0x2000, SCRATCH + 0x3000, 
 CTX, VALID, TRANSIENT, QUEUE = 0x02011e48, 0x02011e50, 0x0201613c, 0x02011e6c
 OLD_CTX, OLD_TRANSIENT, QUEUE_TOKEN = 0x06002000, 0x06004000, 0x06006000
 MOUNT, RESET, WORKER = 0x042a43c8, 0x0423e8b4, 0x042a90ba
-# Exact pinned function ranges; actual instructions are from APP, not mock code.
 NATIVE = [(0x02000000, 0x02000182), (0x0429bd4c, 0x0429bd66),
           (0x042a3df2, 0x042a3e20), (0x042a439e, 0x042a43c8),
           (0x042a4598, 0x042a4628), (0x042a4628, 0x042a469c),
@@ -60,15 +59,12 @@ def execute(u, r, body, *, name, entry, arguments, expected, expected_gates,
     m.mem_map(0x041eb000, 0x200000, u.UC_PROT_READ | u.UC_PROT_EXEC)
     m.mem_write(BASE, body)
     m.mem_map(0x02000000, 0x60000)
-    # Startup-derived initialized SRAM; BSS is zero. No synthetic ELF or code.
     m.mem_write(0x02000000, body[0x64:0x64 + 0xf8b4])
     offset = 0x04399fc8 - BASE
     m.mem_write(0x0200f8b8, body[offset:offset + 0x1e78])
     m.mem_map(SCRATCH, 0x20000)
     m.mem_write(SCRATCH, b'\xa5' * 0x10000)
     m.mem_map(RET, 4096, u.UC_PROT_READ | u.UC_PROT_EXEC)
-    # Unicorn decodes the block before its hook; supply a valid RET sentinel.
-    # The hook stops before executing it; this is not fabricated target code.
     m.mem_write(RET, bytes.fromhex('67800000'))
     put32 = lambda address, value: m.mem_write(address, struct.pack('<I', value & 0xffffffff))
     get32 = lambda address: struct.unpack('<I', m.mem_read(address, 4))[0]
@@ -199,7 +195,6 @@ def execute(u, r, body, *, name, entry, arguments, expected, expected_gates,
         assert get32(JOB + 24) == 101 and get32(JOB + 28) == 102
         if worker_command == 0xb0:
             assert bytes(m.mem_read(JOB + 0x29, 24)) == bytes(24)
-    # Snapshot differences also catch writes performed by Python mock APIs.
     for start, before, permitted in [(0x02000000, ram_before, global_writes), (SCRATCH, data_before, job_writes)]:
         after = bytes(m.mem_read(start, len(before)))
         for index, (old, new) in enumerate(zip(before, after)):

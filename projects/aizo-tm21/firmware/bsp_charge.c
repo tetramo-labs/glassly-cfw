@@ -2,9 +2,6 @@
 #include "driver_charge.h"
 #include "bsp_charge.h"
 
-// Bench profile. Use the lowest SDK settings and stop early on the ADC.
-// Never inherit the demo's 100 mA, 4.35 V or automatic top-up.
-// Allow time for the driver's DC and current-mode debouncers at boot.
 #define STARTUP_MS 3000u
 #define MAX_SAMPLE_AGE_MS 1500u
 #if !BSP_CHARGE_EN || !BSP_SARADC_EN || !BSP_VBAT_DETECT_EN || !LP_PWROFF_EN || !SYS_SLEEP_EN
@@ -31,12 +28,11 @@ void bsp_charge_init(void)
         .dcin_reset = CHARGE_DCIN_RESET_DIS,
         .mode = CHARGE_MODE_FULL_DISCONNECT
     };
-    // SDK charge_init only initializes its software state. A warm reset
-    // must also clear any enabled output until the ADC gates pass.
+    // external(Bluetrum SDK): charge_init only initializes software state, so an output left on by a warm reset must be cleared here.
     charge_deinit();
     charge_pwrup_charge_cur_sel(CHARGE_PWRUP_CUR_5mA);
     charge_init(&settings);
-    charge_cutoff_vol_to_stop_time_set(600); // 60 s at a 100 ms poll interval
+    charge_cutoff_vol_to_stop_time_set(600);
     sample_ok = false;
     session = stopped = unplugged = complete = false;
     last_poll = started = tick_get();
@@ -49,8 +45,6 @@ bool ring_charging(void)
            state == CHARGE_STA_ON_CON_VOL;
 }
 
-// Read the charger only from the foreground. DC can be present while the
-// driver is idle or a safety cutoff is latched. Only bit 1 calls for red.
 void ring_charge_snapshot(u8 *out)
 {
     bool dock = charge_detect_dc() == CHARGE_DC_STATUS_ONLINE;
@@ -77,9 +71,7 @@ bool ring_battery_ready(u16 minimum_mv)
            charge_get_status() == CHARGE_STA_OFF && charge_detect_dc() == CHARGE_DC_STATUS_OFF;
 }
 
-// The SDK checks 20 battery samples before the first charger poll.
-// Bridge that interval only on a valid dock with a fresh in-range sample.
-// Report actual driver state separately over BLE, even during this grace.
+// external(Bluetrum SDK): the charger is first polled after 20 battery samples.
 bool ring_charge_holds_power(void)
 {
     u32 now = tick_get();
@@ -95,8 +87,6 @@ static void stop_charge(void)
     stopped = true;
 }
 
-// Called with fresh unfiltered ADC readings. The SDK die sensor table
-// maps 834 and 902 mV to about 10 and 35 C. This is not cell telemetry.
 void ring_charge_sample(u32 cell_mv, u32 die_sensor_mv)
 {
     bool valid_die = die_sensor_mv >= 834 && die_sensor_mv <= 902;

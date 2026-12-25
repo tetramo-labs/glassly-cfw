@@ -17,7 +17,6 @@ from memomind_ota import repack, require, sha, unpack_ota
 
 FORMAT = 'memomind-dashboard-renderer-islands-v1'
 SOURCE_SHA = 'a9c9b36e062066e5b363b625c9205c18753b905624708068b79da5b912b8d917'
-# Entry, exclusive end, complete original instruction prefix, whole body hash.
 RENDERERS = (
     (0x042708e2, 0x04270ace, '2d71232e1110', 'fa69b39af67090767b9c39b898553e0ac4a45edf0b4bcbf1f0e9cdb796ad588c'),
     (0x04270ace, 0x04270c82, '2971232e1112', 'e97ef6676f60d4aec3b34965748f5135d8cbee3377f26350936a95ac3999b310'),
@@ -47,7 +46,6 @@ def apply_renderer_islands(original, payloads=None):
         payload = payloads.get(entry, b'')
         require(type(payload) is bytes and len(payload) <= capacity and len(payload) % 2 == 0,
                 'RX island requires an even, bounded bytes payload')
-        # Zero fill is intentionally non-executable padding, not writable storage.
         body[offset:stop] = gate + payload + bytes(capacity-len(payload))
         edits.append(dict(entry=entry, end=end, body_sha256=expected_sha,
                           before=before_hex, gate=gate.hex(), return_code=-1,

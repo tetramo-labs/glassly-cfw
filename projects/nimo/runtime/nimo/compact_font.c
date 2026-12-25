@@ -1,6 +1,3 @@
-/* NIMO 1.1.6.4 Hangul face. Only its two callback pointers change. Lookup
- * still uses the original cmaps and pixel unpacking uses the stock decoder.
- * No shared scratch: LVGL may request another glyph while drawing one. */
 #include "stock.h"
 
 typedef struct {
@@ -26,7 +23,7 @@ static nimo_glyph_record expand(uint32_t gid)
 
 int compact_metrics(const nimo_font *font, nimo_glyph_dsc *out, uint32_t cp, uint32_t next)
 {
-    (void)next; /* no kerning table */
+    (void)next;
     typedef uint32_t (*lookup_fn)(const nimo_font_dsc *, uint32_t);
     uint32_t gid = ((lookup_fn)0x04264dee)(font->dsc, cp == 9 ? 32 : cp);
     if (!gid || gid >= 11537) return 0;
@@ -47,8 +44,6 @@ int compact_metrics(const nimo_font *font, nimo_glyph_dsc *out, uint32_t cp, uin
 const void *compact_bitmap(const nimo_glyph_dsc *glyph, void *draw_buf)
 {
     if (!glyph->gid || glyph->gid >= 11537) return 0;
-    /* The decoder indexes glyph_dsc[gid] and reserves zero for missing
-     * glyphs. Give it a local two-entry table and the original bitmap. */
     nimo_glyph_record records[2];
     records[1] = expand(glyph->gid);
     nimo_font font = *(const nimo_font *)glyph->resolved_font;

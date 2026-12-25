@@ -64,7 +64,6 @@ static ag_u32 mask(void) {
            ((ag_u32)last[6] << 16) | ((ag_u32)last[7] << 24);
 }
 int main(void) {
-    /* Simulate the reserved page's startup clear. */
     memset(&ag_state, 0, sizeof ag_state);
     ag_scan_hook(); assert(scans == 1 && sent == 0 && wakes == 0);
     stock_connection = 7;
@@ -80,22 +79,18 @@ int main(void) {
     stock_keys = 0; ag_scan_hook();
     stock_keys = 2; ag_scan_hook();
     assert(sent == 1 && ag_state.stream.count == 2);
-    assert(wakes == 3); /* Accepted baseline plus two backpressure attempts. */
-    /* Disconnect and same-handle reconnect between polls must drop old events. */
+    assert(wakes == 3);
     assert(ag_ccc_clear_hook(7) == 7);
     ag_ccc_set_hook(7, 0x55, 1);
     blocked = 0; stock_keys = 4; ag_scan_hook();
     assert(sent == 2 && mask() == 4 && last[3] == AG_FLAG_BASELINE);
     assert(ag_state.stream.count == 0 && clears == 1);
     ag_ccc_set_hook(7, 0x55, 0); ag_scan_hook(); assert(sent == 2);
-    /* Indications-only must not turn on our notification stream. */
     ag_ccc_set_hook(7, 0x55, 2); ag_scan_hook(); assert(sent == 2);
     ag_ccc_set_hook(7, 0x55, 1);
     change_during_get = 1; ag_scan_hook(); assert(sent == 2);
     ag_scan_hook(); assert(sent == 3 && last[3] == AG_FLAG_BASELINE);
     assert(setters == 6);
-    /* A disconnect requested during the snapshot is deferred until unlock;
-     * the old epoch then prevents a stale send in this same scan iteration. */
     stock_keys = 16; defer_disconnect = 1; ag_scan_hook();
     assert(sent == 3 && !defer_disconnect);
     ag_scan_hook(); assert(sent == 4 && mask() == 16 && last[3] == AG_FLAG_BASELINE);

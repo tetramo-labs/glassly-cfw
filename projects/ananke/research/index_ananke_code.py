@@ -43,7 +43,6 @@ def main():
     pins = [(19,0), (16,1), (23,3), (25,4), (1,6), (21,7), (27,8), (24,9),
             (26,10), (22,11), (17,12), (18,15), (3,16), (7,17), (6,18),
             (5,19), (8,23), (17,24), (12,31)]
-    # GPIO 17 is intentionally queried twice and contributes two logical bits.
     report = dict(application_sha256=sha(app), inspector_sha256=sha(Path(__file__).read_bytes()),
         scope='Static OEM V0900 analysis only',
         ranges=functions,

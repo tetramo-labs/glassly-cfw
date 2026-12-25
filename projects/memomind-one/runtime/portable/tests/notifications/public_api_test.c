@@ -1,4 +1,3 @@
-/* MIT. Additional portable ownership/bounds/lifecycle tests. */
 #include "notifications.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,7 +29,6 @@ int main(void){
     fake a={.now=1000},b={.now=1000};mm_notifications x,y;mm_notifications_platform p=platform(&a),q=platform(&b);
     assert(mm_notifications_init(&x,&p));assert(mm_notifications_init(&y,&q));
     assert(!mm_notifications_init(0,&p));q.send=0;assert(!mm_notifications_init(&y,&q));q.send=send;
-    /* Truncated, bad version, malformed app records and oversized inputs. */
     uint8_t bytes[1100]={0},src[8]={0};
     for(size_t n=0;n<4;n++)mm_notifications_control(&x,bytes,n);
     uint8_t bad[]={'A','N',2,1};mm_notifications_control(&x,bad,4);
@@ -46,26 +44,21 @@ int main(void){
     mm_notifications_control(&x,0,4);mm_notifications_attribute(&x,1,3,0,1);
     for(size_t n=0;n<100;n++)mm_notifications_app_response(&x,bytes,n);
     assert(a.sends==saved && x.ancs_head==x.ancs_tail);
-    /* Zero attr, max attribute, app-name chunking, >64-byte app ids rejected. */
     mm_notifications_attribute(&x,1,2,0,0);drain(&x);assert(a.len==20);
     saved=x.ancs_seq;mm_notifications_attribute(&x,1,3,bytes,1024);drain(&x);assert(x.ancs_seq==saved+8);
     memset(bytes,'a',sizeof bytes);bytes[0]=1;bytes[65]=0;bytes[66]=0;bytes[67]=0x2c;bytes[68]=1;
     saved=x.ancs_seq;mm_notifications_app_response(&x,bytes,369);drain(&x);assert(x.ancs_seq==saved+4);
     bytes[65]='a';bytes[66]=0;mm_notifications_app_response(&x,bytes,369);assert(x.ancs_head==x.ancs_tail);
-    /* Independent contexts plus ring's 16-bit counter wrap. */
     control(&y,1);saved=b.sends;
     for(unsigned i=0;i<6000;i++){mm_notifications_source(&x,src,8);mm_notifications_tick(&x);}
     assert(b.sends==saved && y.ancs_seq==0 && x.ancs_head==x.ancs_tail);
-    /* Send errors saturate; failed record is consumed, never replayed. */
     a.send_fail=1;x.ancs_send_errs=254;
     for(unsigned i=0;i<3;i++){mm_notifications_source(&x,src,8);mm_notifications_tick(&x);}
     assert(x.ancs_send_errs==255 && x.ancs_head==x.ancs_tail);a.send_fail=0;
-    /* Millisecond wrap uses original signed deadline subtraction. */
     a.now=0xfffffff0u;control(&x,1);a.now=0x10;mm_notifications_source(&x,src,8);drain(&x);
     assert(x.ancs_lease_deadline!=0);a.now+=90000;mm_notifications_tick(&x);assert(!x.ancs_lease_deadline);
     uint8_t act[]={'A','N',1,4,0x34,0x12,0,0,1};mm_notifications_control(&x,act,9);assert(a.actions==1);
     act[8]=2;mm_notifications_control(&x,act,9);assert(a.actions==1);
-    /* Failed timer delete retains allocation/context for a safe later retry. */
     a.delete_fail=1;assert(!mm_notifications_destroy(&x));assert(x.ancs_ring && x.ancs_timer && !a.frees);
     a.delete_fail=0;assert(mm_notifications_destroy(&x));assert(a.frees==a.allocations);
     assert(mm_notifications_destroy(&y));assert(b.frees==b.allocations);

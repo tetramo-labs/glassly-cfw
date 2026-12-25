@@ -31,7 +31,6 @@ class WireFake:
         self.duplicate = self.drop = False
 
     def write(self, frame):
-        # Fragment acknowledgments emitted by request_gm carry no body.
         if len(frame) == 9:
             return
         assert frame[0] == 250 and int.from_bytes(frame[1:4], 'big') == len(frame)
@@ -222,7 +221,7 @@ class AcquisitionTests(unittest.TestCase):
             result = acquire(FlashReadClient(wire), ['boot-maps', 'app-header'], output, save,
                              expected_app_prefix=bytes(range(32)))
             self.assertTrue(result['app_header_verified'])
-            self.assertEqual(len(wire.messages), 34)  # Query, header, 32 map pages.
+            self.assertEqual(len(wire.messages), 34)
             self.assertEqual([a['path'] for a in result['artifacts']], ['app-header.bin', 'boot-maps.bin'])
             for artifact in result['artifacts']:
                 path = output / artifact['path']

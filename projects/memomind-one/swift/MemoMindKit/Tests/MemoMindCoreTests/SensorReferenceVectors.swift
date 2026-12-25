@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Independently struct.pack encoded and checked by pinned original C control branches.
-// Evidence: analysis/sensor-swift-20261102/reference.json
 enum SensorReferenceVectors {
     static let cases: [(name: String, kind: String, values: [Int], wire: String)] = [
         ("compass-stop", "compassStop", [], "0a00"),

@@ -53,10 +53,9 @@ def apply_ops(img, ops):
         tag = f"patch #{i} @ {off:#x}" + (f" ({desc})" if desc else "")
 
         if old:
-            # in-place edit: verify the stock bytes are present, then overwrite.
             cur = bytes(buf[off:off + len(old)])
             if cur == new and cur != old:
-                continue  # already applied — idempotent
+                continue
             if cur != old:
                 raise ApplyError(
                     f"{tag}: expected {old.hex()} but found {cur.hex()}.\n"
@@ -64,11 +63,9 @@ def apply_ops(img, ops):
                     "(or it is already partially patched).")
             buf[off:off + len(new)] = new
         else:
-            # append / write-at-EOF: `old` is empty, so there's nothing to verify
-            # against — file-level base_sha256 is what guards correctness here.
             end = off + len(new)
             if off <= len(buf) and bytes(buf[off:end]) == new and end <= len(buf):
-                continue  # already applied — idempotent
+                continue
             if off != len(buf):
                 raise ApplyError(
                     f"{tag}: append expects offset {off:#x} == current length "

@@ -127,7 +127,6 @@ async def exercise(client, app, duration, trace=False, probe=False):
             print(f"{time.monotonic()-started:.3f} {report}", flush=True)
             continue
         if trace:
-            # The authorization reply includes device identifiers.
             command_id = packet[6:8] if packet[2:4] == b"\x21\x40" else b""
             value = (packet.hex() if command_id.hex() in {"8128", "8127", "8204", "7901", "8203", "8161"}
                      else f"{command_id.hex()} ({len(packet)} bytes)")
@@ -170,7 +169,6 @@ async def stock_session(args):
     def target(device):
         return device.address.lower() == args.address.lower()
 
-    # macOS may claim the HID connection during the scan, ending advertisements.
     for _ in range(5):
         device = next((d for d in await aizo.connected_rings() if target(d)), None)
         if device:

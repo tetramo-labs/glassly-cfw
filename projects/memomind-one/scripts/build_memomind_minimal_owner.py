@@ -107,7 +107,6 @@ def construct(source,blob,build):
         off=address-BODY_BASE;target=build['symbols']['glassly_notification_entry']
         require(ENTRY<=target<ENTRY+len(blob) and target%2==0,'ANCS hook outside runtime')
         require(body[off:off+8]==before,'ANCS pre-stock witness differs')
-        # AUIPC/JALR call: preserve ra=04217570 for the original continuation.
         delta=target-address;hi=(delta+0x800)>>12;lo=delta-(hi<<12)
         after=struct.pack('<II',((hi&0xfffff)<<12)|(1<<7)|0x17,((lo&4095)<<20)|(1<<15)|(1<<7)|0x67)
         body[off:off+8]=after

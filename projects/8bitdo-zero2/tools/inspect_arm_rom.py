@@ -19,7 +19,6 @@ PREFIX_SIZE = 0x7fa0
 PREFIX_SHA256 = 'cd416afad292582d97a74cfc07bae1009fbcc637de44955873e479cd0b65222a'
 SP, STOP = 0x2ff00, 0x10000
 ENTRIES = {'init_otp': 0x442c, 'read_chipid': 0x45d8, 'deinit_otp': 0x4480}
-# Half-open instruction ranges, excluding literal pools.
 CODE = ((0xc6, 0xce), (0x4238, 0x4254), (0x442c, 0x446e),
         (0x4480, 0x4494), (0x449c, 0x44d0), (0x45d8, 0x45e6))
 PERIPHERAL_WRITES = {(0xf856c, 4), (0xc8973, 1), (0xf850a, 2), (0xf8508, 2)}
@@ -102,7 +101,6 @@ def audit(data):
                 ram = bytes(uc.mem_read(0x20000, 0x10000))
                 expected = bytearray(b'\xa5' * 0x10000)
                 expected[destination-0x20000:destination-0x20000+6] = fixture[2:8]
-                # Stack scratch is allowed; every other byte must be preserved.
                 expected[SP-32-0x20000:SP-0x20000] = ram[SP-32-0x20000:SP-0x20000]
                 require(ram == expected, 'Unexpected RAM mutation')
                 require(uc.mem_read(0xc8973, 1) == b'\x15', 'OTP charge-pump bit not cleared')

@@ -1,6 +1,3 @@
-// Bulk-Only USB access to a Jieli update-mode controller on macOS (IOUSBHost device capture, needs root).
-// jl_open returns 0 when exactly one VID:PID device is captured, -2 when none is connected,
-// -3 when more than one is connected, and -1 on any other error (see jl_error).
 #import <Foundation/Foundation.h>
 #import <IOKit/IOKitLib.h>
 #import <IOUSBHost/IOUSBHost.h>

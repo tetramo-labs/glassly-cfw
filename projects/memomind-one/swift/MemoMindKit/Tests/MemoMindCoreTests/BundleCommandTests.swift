@@ -98,7 +98,6 @@ final class BundleCommandTests: XCTestCase {
             XCTAssertThrowsError(try RasterCommands.bundle([Data(raw.dropLast())]))
             XCTAssertThrowsError(try RasterCommands.bundle([raw + Data([0])]))
             raw[6] = 255; XCTAssertThrowsError(try RasterCommands.bundle([raw]))
-            // Bundle admission validates only the exact envelope, not UTF-8/NUL.
             let malformed = Data([mode, 0, 0, 0, 0, 15, 2, 0, 0xFF])
             XCTAssertEqual(try unpackCanonical(RasterCommands.bundle([malformed])), [malformed])
         }
@@ -140,9 +139,6 @@ final class BundleCommandTests: XCTestCase {
     }
 
     func testEnvelopeChecksDoNotClaimChildSemanticAcceptance() throws {
-        // These satisfy envelopes but native semantic validation rejects them:
-        // zero RLE count; zero rectangle dimensions; missing shape records;
-        // absent asset id; malformed retained PUT entry. No fake full validation.
         let children = [Data([6, 0, 0]), command(9, count: 17), Data([36, 255]),
                         command(19, count: 10), command(37, count: 6)]
         XCTAssertEqual(try unpackCanonical(RasterCommands.bundle(children)), children)

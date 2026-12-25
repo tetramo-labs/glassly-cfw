@@ -2,9 +2,7 @@
 #include "ble_user_service.h"
 #include "ble_fota_service.h"
 
-// FE02 / 0101 (write with response), 010A (notify), 2902 (subscription).
 static const u8 profile[] = {
-    // The SDK's FF12 update handler owns handles 1 through 6.
     10,0, 2,0, 1,0, 0,0x28, 0x12,0xff,
     13,0, 2,0, 2,0, 3,0x28, 6,3,0, 0x15,0xff,
      8,0, 6,1, 3,0, 0x15,0xff,
@@ -18,7 +16,6 @@ static const u8 profile[] = {
     13,0, 2,0, 10,0, 3,0x28, 0x10,11,0, 10,1,
      8,0, 0,0, 11,0, 10,1,
     10,0, 10,1, 12,0, 2,0x29, 0,0,
-    // 010B is read-only. Preserve all existing handles, including the CCCD.
     13,0, 2,0, 13,0, 3,0x28, 2,14,0, 11,1,
      8,0, 2,1, 14,0, 11,1,
     0,0

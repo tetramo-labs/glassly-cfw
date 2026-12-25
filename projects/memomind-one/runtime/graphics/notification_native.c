@@ -1,4 +1,3 @@
-/* MIT. Poll-driven ANCS relay; boot-owned storage, no producer allocation. */
 #include "notification_native.h"
 #include "flash_canary.h"
 #include "ancs_ingress.h"
@@ -13,8 +12,6 @@ extern void *mm_notification_registry(void);
 #define MAGIC UINT32_C(0x414e4331)
 #define ACTION_EVENT 0x280u
 #define REPLY_BYTES 1536u
-/* A relay tick takes up to two queued records before it knows whether they
- * fit, each at most 150 bytes hex encoded, and the closing fields must follow. */
 #define RECORD_CHARS (2u*150u+4u)
 #define CLOSE_CHARS 176u
 #define TICK_CHARS (2u*RECORD_CHARS+CLOSE_CHARS)
@@ -140,8 +137,6 @@ static void apply_action(owner *o,const uint8_t *p,uint32_t n){
         if(!accepted){o->action_pending=0;o->action_result=4;}
     }
     unlock();if(!accepted)return;
-    /* This branch runs only for our command on the stock app worker. Never
-     * issue a new control transaction while the stock peer is busy. */
     typedef uint8_t *(*peer_fn)(const uint8_t *);
     uint8_t *state=FN(0x042113ceu,peer_fn)(peer);
     uint32_t result=3;
@@ -161,7 +156,6 @@ void glassly_notification_observe(uint32_t event,const uint8_t *p,uint32_t n){
     if(event==0x25b && p && n==16){
         length=p[12]|((size_t)p[13]<<8);
         uintptr_t ptr=u32(p+8);
-        /* Native ANCS body is app SRAM; reject unbounded or wrapping spans. */
         if(length>MM_ANCS_BODY_MAX || ptr<0x02000000u || ptr>0x020fedc0u || length>0x020fedc0u-ptr)return;
         body=(const uint8_t *)ptr;
     }

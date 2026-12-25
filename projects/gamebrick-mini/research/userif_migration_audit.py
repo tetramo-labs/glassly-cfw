@@ -26,8 +26,6 @@ SHA = {'tester': '4d6d248101d342755bf51c2b18d7f81dd1b6c0629a5f6516f9edab8d1845df
        'oct2025': '2fb44f4235bd4ed7183439f31ee2a31fb0052d19dd736e20d1d251fd5e1ff259',
        'glassly': '495ce9131d2cadebd558ec6d5ebfd51b6afa1ba957cba5c7f5dd331fcba9f432'}
 
-# Per-build addresses. Oct/Glassly from the analysed image; Sep counterparts found by byte
-# alignment of the two builds and confirmed by identical prologues (see noboot_audit.py).
 BUILDS = {
  'oct2025': dict(m_storage=0x3020, size=0x40, listmap=0x25e0, init=0x1e0afd8, task_create=0x1e0bcac, pwm_table=0x1e2258c,
      task_entry=0x1e0ee68, check_map=0x1e06b06, read=0x1e0b12a, division=0x1e0b322, sync=0x1e074e8,
@@ -64,7 +62,6 @@ def maps_at(sector, start):
         o = start + i*MAP_SIZE; region = sector[o:o+MAP_SIZE]
         crc, res, mx, ml = struct.unpack_from('<HHHH', region)
         if region == b'\xff'*MAP_SIZE: out.append('erased')
-        # Accepted by both builds: Sep needs 8 <= len <= 0xc0 (0x1e06bba), Oct needs len % 4 == 0 (0x1e06b26).
         elif mx == MAP_SIZE and 8 <= ml <= MAP_SIZE-8 and ml % 4 == 0 and modbus(region[2:8+ml]) == crc: out.append('valid')
         else: out.append('invalid')
     return out
@@ -95,7 +92,7 @@ class Executor:
         self.userif = bytearray(userif)
         self.events, self.milestones, self.flash_ops, self.stubbed = [], [], [], {}
         self.heap = HEAP; self.files = {}; self.cache = {}; self.stack = []
-        self.gpio = {0x16: 0} if gpio is None else gpio  # power key (PB6, active low) held at power-on; others released
+        self.gpio = {0x16: 0} if gpio is None else gpio
         end = self.text_end = self.imm(0x1e00172)
         data_len, code_dst, code_len = self.imm(0x1e00178), self.imm(0x1e00192), self.imm(0x1e0019e)
         data_src = end - BASE
@@ -106,7 +103,6 @@ class Executor:
     def imm(self, addr):
         b = self.app[addr-BASE:addr-BASE+6]
         return struct.unpack_from('<I', b, 2)[0]
-    # memory
     def rbyte(self, a):
         if a in self.mem: return self.mem[a]
         if BASE <= a < BASE+len(self.app): return self.app[a-BASE]
@@ -121,7 +117,6 @@ class Executor:
             self.mem[a+i] = (v >> 8*i) & 255
             if t: self.taint[a+i] = t
             else: self.taint.pop(a+i, None)
-    # varnodes
     def get(self, vn):
         sp = vn.space.name
         if sp == 'const': return vn.offset, frozenset()
@@ -145,7 +140,6 @@ class Executor:
         vn = V(); vn.space = type('S', (), {'name': 'register'}); vn.offset = r.offset; vn.size = r.size
         if value is None: return self.get(vn)
         self.put(vn, value, t)
-    # code
     def fetch(self, pc):
         if pc in self.cache: return self.cache[pc]
         if BASE <= pc < self.text_end: code = self.app[pc-BASE:pc-BASE+16]
@@ -252,7 +246,6 @@ class Executor:
         if name == 'SUBPIECE': return v[0] >> 8*v[1]
         if name == 'LZCOUNT': return 8*n - (v[0] & m).bit_length()
         raise Fault(f'unsupported P-code {name}')
-    # calls
     def ret(self, value=0, t=frozenset()):
         self.reg('r0', value, t)
     def call(self, target, pc, nxt):

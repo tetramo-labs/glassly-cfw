@@ -1,45 +1,12 @@
-/* Compass: a heading from the sensor hub's synchronized IMU+magnetometer
- * stream (the G2 reads the stock quaternion; the RayNeo AP exports no fused
- * orientation, see docs/RAW-LINK-PLAN.md item 10).
- *
- * sensor_rpmsg_start_report_sync_imu_mag asks the BTH core to stream, and
- * the registered handler runs on the sensor rpmsg thread with the record the
- * stock factory handler prints as "timestamp(ms), ax ay az, gx gy gz, mx my
- * mz": a u64 timestamp in r0:r1, a word the stock ignores in r2, then nine
- * IEEE floats (softfp: in r3 and on the stack). The module is built without
- * float support, so the bits are decoded by hand into fixed point and the
- * heading is integer math: down = -accel, east = down x mag, north = east x
- * down, heading = atan2(f.east, f.north) for the device's forward axis f.
- * Hard iron: the midpoint of the magnetometer's min/max per axis since the
- * stream started (the wearer looks around once); accuracy counts the axes
- * whose span is wide enough. The page timer (UI thread) sends COMPASS
- * `[0x1b][heading u16 deci-degrees][accuracy u8]` when the heading moved
- * (change only, >= COMPASS_MIN_GAP_MS apart) and, in raw mode, COMPASS_RAW
- * `[0x1d][ax ay az][gx gy gz][mx my mz][heading u16][accuracy]` (i16 each:
- * accel x1000, gyro x100, mag x100) every COMPASS_RAW_MS for calibration.
- *
- * CONTROL 6 arg: bits 0-1 mode (0 stop, 1 headings, 2 headings + raw),
- * bits 4-5 forward axis (0 the device's own, 1 x, 2 y, 3 z), bit 6 forward
- * negated, bit 7 mirror (counter-clockwise sensor frame). The mapping is
- * settable live so a device's axes can be found from the harness without a
- * rebuild. The RayNeo iO's (2026-10-10, worn): +x up (the accelerometer
- * reads +g there, tilted 26 degrees toward +y), +y forward (a nod down
- * pitches +y below the horizon and spins +z positive, so +z is left), a turn
- * to the right spins the vertical axis negative (a right-handed frame) and
- * raises the heading with forward +y and no mirror (checked live through the
- * control byte: 0x21 read 226 -> 326 -> 230 degrees on a right turn and
- * back, 0xa1 the mirror image), so the device map is 0x20. */
 #include "cfw.h"
 
-/* ---- float bits -> fixed point ------------------------------------------- */
-/* value * scale, rounded toward zero; +-2^31 saturates. */
 static int32_t cp_f2i(uint32_t bits, int32_t scale) {
     int32_t exp = (int32_t)((bits >> 23) & 0xffu);
     uint32_t mant = bits & 0x7fffffu;
-    if (exp == 0) return 0;                          /* zero / denormal */
+    if (exp == 0) return 0;
     if (exp == 255) return bits & 0x80000000u ? -2147483647 : 2147483647;
     mant |= 0x800000u;
-    int64_t v = (int64_t)mant * scale;              /* value = mant * 2^(exp-150) */
+    int64_t v = (int64_t)mant * scale;
     int32_t sh = exp - 150;
     if (sh > 0) { if (sh > 30) return bits & 0x80000000u ? -2147483647 : 2147483647; v <<= sh; }
     else if (sh < 0) { if (sh < -63) v = 0; else v >>= -sh; }
@@ -48,7 +15,6 @@ static int32_t cp_f2i(uint32_t bits, int32_t scale) {
     return bits & 0x80000000u ? -r : r;
 }
 
-/* ---- integer square root ---------------------------------------------------- */
 static int32_t cp_isqrt(uint32_t v) {
     uint32_t r = 0, bit = 1u << 30;
     while (bit > v) bit >>= 2;
@@ -59,20 +25,17 @@ static int32_t cp_isqrt(uint32_t v) {
     return (int32_t)r;
 }
 
-/* ---- integer atan2, deci-degrees 0..3599 ----------------------------------- */
 static uint32_t cp_atan2_deci(int32_t y, int32_t x) {
     if (x == 0 && y == 0) return 0;
     int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y;
-    /* scale both into 15 bits so the products below fit 32 bits */
     int32_t big = ax > ay ? ax : ay;
     while (big > 0x7fff) { ax >>= 1; ay >>= 1; big >>= 1; }
     int32_t num = ax < ay ? ax : ay, den = big ? big : 1;
-    int32_t r = (num << 15) / den;                   /* 0..32768, Q15 ratio */
-    /* atan(r) ~ r*45deg - r*(r-1)*(14.02deg + 3.80deg*r), in deci-degrees */
+    int32_t r = (num << 15) / den;
     int32_t rm1 = r - 32768;
     int32_t poly = 140 + (int32_t)(((int64_t)38 * r) >> 15);
     int32_t a = (int32_t)(((int64_t)450 * r) >> 15) - (int32_t)((((int64_t)r * rm1) >> 15) * poly >> 15);
-    if (ay > ax) a = 900 - a;                        /* first octant -> first quadrant */
+    if (ay > ax) a = 900 - a;
     if (x < 0) a = 1800 - a;
     if (y < 0) a = -a;
     a %= 3600;
@@ -80,23 +43,17 @@ static uint32_t cp_atan2_deci(int32_t y, int32_t x) {
     return (uint32_t)a;
 }
 
-/* ---- the stream handler (sensor rpmsg thread) ------------------------------ */
 #define CP_ACCEL_SCALE 1000
 #define CP_GYRO_SCALE  100
 #define CP_MAG_SCALE   100
-#define COMPASS_DEVICE_MAP 0x20u  /* forward +y: see the header comment */
-#define CP_SPAN_MIN    1500          /* 15 uT: an axis counts for accuracy past this */
-#define CP_SPAN_GOOD   3000          /* 30 uT */
+#define COMPASS_DEVICE_MAP 0x20u
+#define CP_SPAN_MIN    1500
+#define CP_SPAN_GOOD   3000
 
 void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int32_t g[3], const int32_t m_in[3]) {
     int32_t a[3] = { a_in[0], a_in[1], a_in[2] };
     int32_t m[3] = { m_in[0], m_in[1], m_in[2] };
     int32_t m0[3] = { m[0], m[1], m[2] };
-    /* hard iron: midpoint of the range seen since the stream started, but
-     * only once an axis has swept enough of it. Before that the midpoint is
-     * the reading itself and subtracting it leaves nothing but noise (the
-     * first hardware session: a still device reported every heading). The
-     * uncorrected field gives a stable, if offset, heading meanwhile. */
     uint32_t axes = 0;
     for (unsigned i = 0; i < 3; i++) {
         if (!ctx->compass_span_valid) { ctx->compass_min[i] = m[i]; ctx->compass_max[i] = m[i]; }
@@ -106,8 +63,6 @@ void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int3
         if (span >= CP_SPAN_GOOD) axes += 2; else if (span >= CP_SPAN_MIN) axes += 1;
         if (span >= CP_SPAN_MIN) m[i] -= (ctx->compass_min[i] + ctx->compass_max[i]) / 2;
     }
-    /* a light low-pass on both vectors (1/4 of each new sample): the
-     * magnetometer's +-0.5 uT noise on a ~25 uT field is a few degrees */
     for (unsigned i = 0; i < 3; i++) {
         if (!ctx->compass_span_valid) { ctx->compass_avg_m[i] = m[i]; ctx->compass_avg_a[i] = a[i]; }
         ctx->compass_avg_m[i] += (m[i] - ctx->compass_avg_m[i]) / 4;
@@ -116,17 +71,10 @@ void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int3
     }
     ctx->compass_span_valid = 1;
     uint8_t accuracy = (uint8_t)(axes >= 5 ? 3 : (axes >= 3 ? 2 : (axes >= 1 ? 1 : 0)));
-    /* down = -accel (the accelerometer reads the reaction, +g up), as a
-     * Q10 unit vector so east and north come out on one scale: east = d x m
-     * carries |d| once and north = east x d twice, and atan2 of the two needs
-     * them equal (the first build shifted both by 8 bits and every heading
-     * collapsed toward 0 or 180). */
     int32_t d[3] = { -a[0], -a[1], -a[2] };
     int32_t len = cp_isqrt((uint32_t)(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
-    if (len < 64) return;                            /* free fall: no down */
+    if (len < 64) return;
     for (unsigned i = 0; i < 3; i++) d[i] = (d[i] << 10) / len;
-    /* mag ~ +-20000 after the offset, d ~ +-1024: e fits 2^26; shift e to
-     * 2^16 so n = e x d (another 2^11) fits, then drop d's Q10 from n */
     for (unsigned i = 0; i < 3; i++) m[i] >>= 2;
     int32_t e[3];
     e[0] = d[1] * m[2] - d[2] * m[1];
@@ -138,8 +86,6 @@ void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int3
     n[1] = e[2] * d[0] - e[0] * d[2];
     n[2] = e[0] * d[1] - e[1] * d[0];
     for (unsigned i = 0; i < 3; i++) n[i] >>= 10;
-    /* the mapping: the control byte's high nibble, or the device's own when
-     * it is zero */
     uint32_t map = ctx->compass_axes & 0xf0u ? ctx->compass_axes : COMPASS_DEVICE_MAP;
     uint32_t axis = ((map >> 4) & 3u) - 1u;
     if (axis > 2) axis = 0;
@@ -159,10 +105,9 @@ void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int3
     ctx->compass_seq++;
 }
 
-/* ---- control (UI thread) ----------------------------------------------------- */
 #define COMPASS_MIN_GAP_MS 200u
 #define COMPASS_RAW_MS     100u
-#define COMPASS_MIN_DELTA  20u       /* deci-degrees */
+#define COMPASS_MIN_DELTA  20u
 
 void cfw_compass_control(customCfwContext *ctx, uint8_t arg) {
     uint8_t mode = arg & 3u;
@@ -188,7 +133,6 @@ void cfw_compass_stop(customCfwContext *ctx) {
     cfw_sensor_release(ctx, SENSOR_COMPASS);
 }
 
-/* Page timer: report a moved heading, and the raw record in raw mode. */
 void cfw_compass_tick(customCfwContext *ctx) {
     if (!ctx->compass_mode || ctx->compass_seq == ctx->compass_sent_seq) return;
     uint32_t now = fw_tick();

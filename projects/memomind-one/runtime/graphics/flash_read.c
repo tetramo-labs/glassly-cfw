@@ -1,6 +1,3 @@
-/* Fixed physical read allowlists for H001Y1.0.3.127. No mutation APIs exist here.
- * Native read holds native serialization and may busy-wait without a timeout.
- */
 #include "flash_read.h"
 #ifdef MM_STORAGE_DIAG_OPS
 #include "storage_diag.h"
@@ -73,7 +70,6 @@ void glassly_flash_read_command(uint32_t command,void *request,const uint8_t *ev
             valid=allowed(device,offset,count);
         }
     }
-    /* No borrowed request/event pointer is accessed below this release. */
     if(request)FP.release(&request);
     if(!valid){*response=reply(invalid);return;}
     if(FP.free_bytes()<MM_FLASH_READ_HEADROOM+(is_query?MM_FLASH_READ_WORKSPACE:2u*MM_FLASH_READ_WORKSPACE)){
@@ -98,7 +94,6 @@ void glassly_flash_read_command(uint32_t command,void *request,const uint8_t *ev
     static const char hex[]="0123456789abcdef";
     for(uint32_t i=0;i<count;i++){*p++=hex[w->bytes[i]>>4];*p++=hex[w->bytes[i]&15u];}
     *p++='"';*p++='}';*p=0;
-    /* Max3 ten-digit integers +512hex + fixed text is below768 bytes. */
-    *response=reply(w->json); /* json synchronously copies before free. */
+    *response=reply(w->json);
     FP.free(w);
 }

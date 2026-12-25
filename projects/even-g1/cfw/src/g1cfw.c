@@ -1,19 +1,7 @@
-/*
- * G1CFW/60: injected handler for the private 0xF0 command on Even G1 1.6.3.
- *
- * Compiled by tools/build_blob.py into a position-independent blob that is
- * appended to the stock application image. The stock BLE receive entry calls
- * spec_ble_command_hook(data, len) and dispatches the packet further only when
- * the hook returns non-zero; the profile redirects that call here. Packets that
- * are not ours are passed through unchanged. Stock entry points are called via
- * absolute addresses verified against the exact 1.6.3 binary (see fw_abi.h).
- */
 #include <stdint.h>
 #include "fw_abi.h"
 
 #define CFW_SID 0xF0u
-/* Command, panel and input handlers are built for size; the per-frame
- * paths (composition, rasterizers, text, push, tweens) stay at -Os. */
 #define CFW_COLD __attribute__((minsize))
 #define CFW_PROTOCOL 60u
 
@@ -32,15 +20,10 @@ enum { CFW_OK = 0x00, CFW_BAD_LENGTH = 0x01, CFW_BAD_COMMAND = 0x02, CFW_BAD_REC
        CFW_BAD_RECORD = 0x08, CFW_BAD_RLE = 0x09, CFW_BAD_FONT = 0x0A, CFW_NO_MEMORY = 0x0B,
        CFW_NO_ASSET = 0x0C, CFW_BAD_ASSET = 0x0D, CFW_NO_OBJECT = 0x0E };
 
-/* Stock commands of the BMP upload flow whose staging RAM the CFW now owns. */
 #define STOCK_BMP_DATA 0x15u
 #define STOCK_BMP_CRC  0x16u
 #define STOCK_BMP_END  0x20u
-/* Stock commands that feed screens the CFW replaced and write the RAM those
- * screens read, 0x20010dbc..0x20017d2f, which holds the CFW's third region
- * (0x0A navigation clears 0x20012a4f + 0x40d0; 0x06 subcommand 7 copies to
- * 0x200143cb): dashboard 0x06 subcommands 3-7 (1 and 2, time and weather,
- * stay stock), 0x09, navigation 0x0A, quick notes 0x1E subcommands 3 and 8. */
+// external(Even G1 firmware): these commands write RAM in 0x20010dbc..0x20017d2f, which holds the CFW's third region.
 #define STOCK_DASHBOARD 0x06u
 #define STOCK_TELEPROMPTER 0x09u
 #define STOCK_NAVIGATION 0x0Au
@@ -58,46 +41,44 @@ static int cfw_stock_writes_our_ram(const uint8_t *data, uint32_t len)
     return (cmd == STOCK_DASHBOARD && data[4] >= 3 && data[4] <= 7) || (cmd == STOCK_QUICK_NOTE && (data[4] == 3 || data[4] == 8));
 }
 
-/* --- CFW context in the reclaimed staging buffer ---------------------- */
-#define CFW_CTX_MAGIC 0x31574643u  /* "CFW1" */
+#define CFW_CTX_MAGIC 0x31574643u
 #define CFW_MSG_MAX   4096u
 
 typedef struct {
     uint32_t magic;
-    uint16_t msg_len;      /* bytes assembled so far */
-    uint16_t msg_total;    /* declared length of the message in flight */
-    uint16_t msg_crc;      /* declared CRC-16 */
-    uint8_t  msg_active;   /* a FIRST packet was seen and no LAST yet */
-    uint8_t  msg_seq;      /* sequence number of the last accepted packet */
-    uint16_t stream_msgs;  /* messages completed */
+    uint16_t msg_len;
+    uint16_t msg_total;
+    uint16_t msg_crc;
+    uint8_t  msg_active;
+    uint8_t  msg_seq;
+    uint16_t stream_msgs;
     uint16_t stream_errors;
     uint16_t stock_swallowed;
     uint8_t  last_status;
-    uint8_t  asset_count;  /* directory entries in use */
-    uint32_t arena;        /* heap arena base (0 until first PUT) */
-    uint32_t arena_used;   /* bump pointer */
-    uint32_t arena_size;   /* bytes obtained from the stock heap */
-    uint16_t done_total;   /* length and CRC of the last message that ran, for ONCE */
+    uint8_t  asset_count;
+    uint32_t arena;
+    uint32_t arena_used;
+    uint32_t arena_size;
+    uint16_t done_total;
     uint16_t done_crc;
-    uint8_t  done_records; /* its records-done count */
+    uint8_t  done_records;
     uint8_t  done_valid;
-    uint8_t  done_status;  /* result of the last executed message, independent of transport errors */
-    uint8_t  msg_lz4;      /* the message in flight is one LZ4 block, assembled at the buffer's end */
-} cfw_ctx;                 /* 40 bytes, then the message buffer, then the directory */
+    uint8_t  done_status;
+    uint8_t  msg_lz4;
+} cfw_ctx;
 
-/* --- asset store: directory in the reclaimed RAM, bytes in a heap arena --- */
-#define CFW_ARENA_MAX    (48u * 1024u)   /* first attempt; halves down to 8 KB */
+#define CFW_ARENA_MAX    (48u * 1024u)
 #define CFW_ARENA_MIN    (8u * 1024u)
-#define CFW_ASSET_MAX    56u   /* 16-byte entries after the 4 KB message buffer */
+#define CFW_ASSET_MAX    56u
 enum { CFW_ASSET_1BPP = 0, CFW_ASSET_4BPP = 1, CFW_ASSET_STRING = 2, CFW_ASSET_PATH = 3 };
 
 typedef struct {
     uint16_t id;
     uint8_t  kind;
-    uint8_t  open;      /* 1 while PUT appends may follow */
-    uint16_t w, h;      /* pixels for images; unused for strings */
-    uint32_t bytes;     /* bytes stored so far */
-    uint32_t offset;    /* into the arena */
+    uint8_t  open;
+    uint16_t w, h;
+    uint32_t bytes;
+    uint32_t offset;
 } cfw_asset;
 
 static cfw_asset *cfw_assets(void)
@@ -105,9 +86,6 @@ static cfw_asset *cfw_assets(void)
     return (cfw_asset *)(FW_CFW_RAM + sizeof(cfw_ctx) + CFW_MSG_MAX);
 }
 
-/* --- mutation journal (g2flash's STATE deltas): the last few changes to
- * objects and assets, so a host that missed replies can catch up from the
- * revision it knows instead of re-reading the inventory. ---------------- */
 #define CFW_JOURNAL_MAX 10u
 enum { CFW_JOURNAL_OBJ_PUT = 1, CFW_JOURNAL_OBJ_DROP = 2, CFW_JOURNAL_OBJ_DROP_ALL = 3,
        CFW_JOURNAL_ASSET_PUT = 4, CFW_JOURNAL_ASSET_CLEAR = 5 };
@@ -117,11 +95,11 @@ typedef struct {
 } cfw_journal_entry;
 typedef struct {
     uint32_t magic;
-    uint8_t  head, count;      /* ring: next slot to write, entries held */
-    uint16_t revision;         /* bumps on every journaled change */
+    uint8_t  head, count;
+    uint16_t revision;
     cfw_journal_entry items[CFW_JOURNAL_MAX];
 } cfw_journal;
-#define CFW_JOURNAL_MAGIC 0x314e524au  /* "JRN1" */
+#define CFW_JOURNAL_MAGIC 0x314e524au
 _Static_assert(sizeof(cfw_ctx) + CFW_MSG_MAX + CFW_ASSET_MAX * sizeof(cfw_asset) + sizeof(cfw_journal) <= FW_CFW_RAM_SIZE,
                "first CFW RAM region: context, message buffer, asset directory and the journal");
 
@@ -176,7 +154,7 @@ static uint32_t cfw_asset_expected(const cfw_asset *a)
     if (a->kind == CFW_ASSET_4BPP) {
         return (a->w / 2u) * a->h;
     }
-    return a->bytes;  /* strings: whatever was uploaded */
+    return a->bytes;
 }
 
 __attribute__((noinline)) static cfw_ctx *cfw_context(void)
@@ -197,8 +175,6 @@ static uint8_t *cfw_msg_buf(void)
     return FW_CFW_RAM + sizeof(cfw_ctx);
 }
 
-/* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection. `crc` gathers
- * bits above 15 that the index masks and the final cast drop. */
 static uint16_t cfw_crc16(const uint8_t *p, uint32_t n)
 {
     static const uint16_t nibble[16] = { 0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50a5, 0x60c6, 0x70e7,
@@ -211,12 +187,10 @@ static uint16_t cfw_crc16(const uint8_t *p, uint32_t n)
     return (uint16_t)crc;
 }
 
-/* --- PackBits reader: n in 0..127 = n+1 literal bytes follow; n in
- * 129..255 = repeat the next byte 257-n times; 128 is a no-op. ---------- */
 typedef struct {
     const uint8_t *p, *end;
-    uint32_t run;      /* bytes left in the current run */
-    uint8_t  repeat;   /* 1 = run repeats `value`, 0 = run is literal */
+    uint32_t run;
+    uint8_t  repeat;
     uint8_t  value;
     uint8_t  error;
 } cfw_rle;
@@ -263,12 +237,11 @@ CFW_COLD static uint8_t cfw_rle_next(cfw_rle *r)
     return *r->p++;
 }
 
-/* BLIT flags */
-#define CFW_BLIT_1BPP   0x01u   /* input is 1 bit per pixel, MSB first, rows padded to bytes */
-#define CFW_FLAG_FLUSH  0x02u   /* push the rectangle to the panel after writing */
-#define CFW_FLAG_DIRTY  0x04u   /* OBJ_SHOW / OBJ_HIDE: push only what changed */
-#define CFW_BLIT_RLE    0x04u   /* pixel bytes are PackBits-encoded */
-#define CFW_BLIT_LEVEL(f) (((f) >> 4) ? ((f) >> 4) : 0xFu)  /* nibble for set 1bpp pixels */
+#define CFW_BLIT_1BPP   0x01u
+#define CFW_FLAG_FLUSH  0x02u
+#define CFW_FLAG_DIRTY  0x04u
+#define CFW_BLIT_RLE    0x04u
+#define CFW_BLIT_LEVEL(f) (((f) >> 4) ? ((f) >> 4) : 0xFu)
 
 typedef struct {
     uint32_t x0, y0, w, h;
@@ -281,8 +254,6 @@ static uint16_t rd16(const uint8_t *p)
     return (uint16_t)(p[0] | (p[1] << 8));
 }
 
-/* Parse [x0:u16][y0:u16][w:u16][h:u16]; pixel columns are pairs, so x0 and w
- * must be even. Rows must stay inside [y_lo, y_hi). */
 CFW_COLD static int cfw_parse_rect(const uint8_t *p, cfw_rect *r, uint32_t y_lo, uint32_t y_hi)
 {
     r->x0 = rd16(p);
@@ -303,56 +274,41 @@ static uint8_t *cfw_panel(void)
     return FW_GET_STATE() + FW_PANEL_OFFSET;
 }
 
-/* --- canvas: 640xCFW_CANVAS_H, composed in bands through the stock buffer ---
- * The stock heap holds one 640x200 frame (64,000 bytes) and has no room for
- * a second, so the canvas is not stored: retained objects are re-rendered
- * for every push, at most FW_FRAME_HEIGHT rows at a time. `band` is the
- * canvas row held by buffer row 0 while a band is composed; outside
- * composition it is 0 and the buffer is the window onto canvas rows 0..199
- * that the direct-draw commands (BLIT, FILL, TEXT, SHAPES, ASSET_DRAW) use. */
 #define CFW_CANVAS_H 380u
-/* --- animation: tweens stepped on the display thread ----------------------
- * A tween's progress is the time since its OBJ_ANIM landed over its duration
- * (`frames` x the frame period), like g2flash's GLASSLYCFW/41: a frame that
- * takes longer than the period drops frames instead of stretching the glide.
- * The first step shows on the tick the OBJ_ANIM queues, the last `frames - 1`
- * periods later.
- * The clock is the kernel tick counter in 1/1024 s units (FW_TICKS32 >> 5);
- * a duration is at most 255 frames of 250 ms, 65,280 units. */
 #define CFW_ANIM_MAX    16u
-#define CFW_ANIM_VALUES 13u          /* mask bits: p0..p7, level (colour), width, angle, pivot x, pivot y */
-#define CFW_ANIM_GLIDES 11u          /* values that glide; the pivot moves at once */
+#define CFW_ANIM_VALUES 13u
+#define CFW_ANIM_GLIDES 11u
 #define CFW_ANIM_LEVEL_BIT 0x100u
 #define CFW_ANIM_WIDTH_BIT 0x200u
-#define CFW_ANIM_ROTATE_BITS 0x1C00u   /* angle (Q4 degrees), pivot x, pivot y */
-#define CFW_EASE_CURVE 0x80u         /* easing byte: a CSS cubic-bezier (4 bytes) follows the values */
+#define CFW_ANIM_ROTATE_BITS 0x1C00u
+#define CFW_EASE_CURVE 0x80u
 typedef struct {
-    uint16_t id, mask;         /* mask: one bit per animated value */
-    uint32_t start;            /* clock when the OBJ_ANIM landed */
-    uint16_t dur;              /* clock units; 0 = finished */
+    uint16_t id, mask;
+    uint32_t start;
+    uint16_t dur;
     uint8_t  easing, pad;
-    uint8_t  curve[4];         /* x1 y1 x2 y2 in 0..255 when easing is CFW_EASE_CURVE */
+    uint8_t  curve[4];
     int16_t  from[CFW_ANIM_GLIDES], to[CFW_ANIM_GLIDES];
-} cfw_anim;                    /* 60 bytes */
+} cfw_anim;
 
 typedef struct {
-    uint32_t magic;            /* CFW_ANIM_MAGIC when valid */
-    uint8_t  active;           /* tweens in flight */
+    uint32_t magic;
+    uint8_t  active;
     uint8_t  period_ms;
     uint8_t  count;
-    uint8_t  ticking;          /* a display-thread tick is queued or running */
-    uint32_t ticks;            /* frames rendered since boot */
-    uint32_t full_pushes;      /* frames that needed a whole-canvas push */
-    uint16_t clip_y0, clip_y1; /* canvas rows the renderers may write (exclusive end) */
-    uint16_t band;             /* canvas row in buffer row 0 */
-    uint8_t  window;           /* the buffer holds canvas rows 0..199 */
-    uint8_t  repush;           /* a whole-canvas push is owed on the display thread */
-    uint16_t render_errors;    /* object renders that returned a status while presenting */
-    uint16_t frame_ms;         /* compose and push time of the last animation frame */
-    uint32_t ticked;           /* clock at the start of the last tick */
+    uint8_t  ticking;
+    uint32_t ticks;
+    uint32_t full_pushes;
+    uint16_t clip_y0, clip_y1;
+    uint16_t band;
+    uint8_t  window;
+    uint8_t  repush;
+    uint16_t render_errors;
+    uint16_t frame_ms;
+    uint32_t ticked;
     cfw_anim items[CFW_ANIM_MAX];
 } cfw_anims;
-#define CFW_ANIM_MAGIC 0x334d4e41u  /* "ANM3" */
+#define CFW_ANIM_MAGIC 0x334d4e41u
 static cfw_anims *cfw_animation(void);
 
 static int32_t cfw_band(void)
@@ -365,7 +321,6 @@ static uint32_t cfw_clock(void)
     return FW_TICKS32() >> 5;
 }
 
-/* The clock is 27 bits wide: its differences are taken modulo 2^27. */
 static uint32_t cfw_clock_since(uint32_t now, uint32_t since)
 {
     return (now - since) & 0x7FFFFFFu;
@@ -377,31 +332,17 @@ static uint8_t *cfw_row(uint8_t *panel, uint32_t y, uint32_t x)
     return (uint8_t *)(frame + (uintptr_t)(((int32_t)y - cfw_band()) * (int32_t)FW_FRAME_STRIDE) + x / 2);
 }
 
-/* --- view: where the canvas lands on the panel -------------------------------
- * The stock UI realises the phone's height gear as the panel row origin
- * ((8 - gear) * 35 rows; both temples read 210 = gear 2) and the depth gear
- * as an opposite horizontal shift of the two lenses' content (pos_x table in
- * cal_panel_canvas_coord: gears 1..9 -> 22, 8, 0, -4, -8, -10, -12, -14, -16,
- * negated on the master temple). The panel's column space is exactly 640
- * wide (a column origin clips one edge and wraps the other), so `dy` moves
- * the row origin while `dx` shifts the content: every push temporarily
- * shifts the affected frame rows by dx, blanks the strip the canvas no
- * longer covers, pushes, and restores the rows. Drawing stays in canvas
- * coordinates. State lives in the second RAM region after the input state;
- * the per-row edge bytes saved during a shifted push live in the third. */
 typedef struct {
     uint32_t magic;
-    int16_t  dx, dy;           /* dx: even, |dx| <= CFW_VIEW_DX_MAX content shift; dy: row origin offset */
-    uint16_t flushes;          /* pushes since boot */
+    int16_t  dx, dy;
+    uint16_t flushes;
     uint16_t pad;
 } cfw_view;
-#define CFW_VIEW_MAGIC 0x32574556u  /* "VEW2" */
-#define CFW_VIEW_DX_MAX 24           /* 2 * 12 saved bytes per row fit the third region */
+#define CFW_VIEW_MAGIC 0x32574556u
+#define CFW_VIEW_DX_MAX 24
 #define CFW_VIEW_DY_MAX 480
 static cfw_view *cfw_view_state(void);
 
-/* Shift the rows of `r` by dx inside the frame and return the panel span to
- * push; `undo` reverses it. Saved edge bytes: 2 * |dx| / 2 per row. */
 static void cfw_view_shift(uint8_t *frame, const cfw_rect *r, int dx, int *px0, int *px1, int undo)
 {
     int shift = dx / 2;
@@ -426,7 +367,7 @@ static void cfw_view_shift(uint8_t *frame, const cfw_rect *r, int dx, int *px0, 
         uint8_t *keep = save + y * 2 * a;
         uint32_t k = 0;
         if (!undo) {
-            for (int j = b0; j < b1; j++) {          /* bytes the inverse move cannot restore */
+            for (int j = b0; j < b1; j++) {
                 if (j < src_lo || j >= src_hi) keep[k++] = row[j];
             }
             if (n > 0) {
@@ -434,7 +375,7 @@ static void cfw_view_shift(uint8_t *frame, const cfw_rect *r, int dx, int *px0, 
                 else           { for (int i = 0; i < n; i++) row[d_lo + i] = row[src_lo + i]; }
             }
             for (int j = b0; j < b1; j++) {
-                if (j < d_lo || j >= d_lo + n) row[j] = 0;   /* strip the canvas no longer covers */
+                if (j < d_lo || j >= d_lo + n) row[j] = 0;
             }
         } else {
             if (n > 0) {
@@ -448,9 +389,6 @@ static void cfw_view_shift(uint8_t *frame, const cfw_rect *r, int dx, int *px0, 
     }
 }
 
-/* Push canvas rows of `r` from the buffer: they must lie in the band the
- * buffer holds (clamped to it, so a push never reads or patches bytes
- * outside the stock buffer). */
 static uint8_t cfw_flush(uint8_t *panel, const cfw_rect *r)
 {
     if (*(int *)(panel + FW_PANEL_POWERED) == 0) {
@@ -461,8 +399,7 @@ static uint8_t cfw_flush(uint8_t *panel, const cfw_rect *r)
     int band = cfw_band();
     int col = *(int *)(panel + FW_PANEL_COL_OFFSET);
     int row = *(int *)(panel + FW_PANEL_ROW_OFFSET) + v->dy;
-    /* The stock driver masks row addresses to nine bits. Clip in canvas
-     * coordinates before calling it, so an off-panel VIEW cannot wrap. */
+    // external(Even G1 firmware): the driver masks row addresses to nine bits, so an off-panel row wraps around.
     int y0 = (int)r->y0, y1 = (int)(r->y0 + r->h - 1);
     if (y0 < band) y0 = band;
     if (y1 >= band + FW_FRAME_HEIGHT) y1 = band + FW_FRAME_HEIGHT - 1;
@@ -470,13 +407,7 @@ static uint8_t cfw_flush(uint8_t *panel, const cfw_rect *r)
     if (y1 + row >= FW_PANEL_MEM_ROWS) y1 = FW_PANEL_MEM_ROWS - 1 - row;
     if (y0 > y1) return CFW_OK;
     cfw_rect b = { r->x0, (uint32_t)(y0 - band), r->w, (uint32_t)(y1 - y0 + 1) };
-    /* The stock routine sends (x1 - x0) / 2 bytes per row, so x1 is exclusive
-     * in pixels even though y1 is inclusive. Passing x0 + w - 1 would drop the
-     * last pixel pair of every row (the stock full-frame caller passes 0x27f
-     * and loses columns 638-639); 640 is accepted by its clamp. The LCD
-     * mutex is held across the shift, the push and the restore (fw_abi.h:
-     * FW_LCD_LOCK), so no other thread's push sends a row while it is
-     * shifted or carries this push's header. */
+    // external(Even G1 firmware): the push sends (x1 - x0) / 2 bytes per row, so x1 is exclusive while y1 is inclusive.
     uint8_t *frame = FW_FRAME_OF(panel);
     int px0 = (int)r->x0, px1 = (int)(r->x0 + r->w), rc = 0;
     FW_LCD_LOCK(-1);
@@ -493,9 +424,6 @@ static uint8_t cfw_flush(uint8_t *panel, const cfw_rect *r)
     return rc < 0 ? CFW_PANEL_OFF : CFW_OK;
 }
 
-/* [flags][rect] header plus a separate pixel buffer (packet or asset) whose
- * rows are `stride` bytes (0: just the rectangle's width) and start `skip`
- * (even) pixels left of the rectangle. */
 static uint8_t cfw_blit_from(const uint8_t *hdr, const uint8_t *px, uint32_t px_len, uint32_t stride, uint32_t skip)
 {
     cfw_rect r;
@@ -542,7 +470,6 @@ static uint8_t cfw_blit_from(const uint8_t *hdr, const uint8_t *px, uint32_t px_
     return (flags & CFW_FLAG_FLUSH) ? cfw_flush(panel, &r) : CFW_OK;
 }
 
-/* [flags][rect][pixels]: write a rectangle into the frame buffer. */
 CFW_COLD static uint8_t cfw_blit(const uint8_t *p, uint32_t n)
 {
     if (n < 9) {
@@ -551,7 +478,6 @@ CFW_COLD static uint8_t cfw_blit(const uint8_t *p, uint32_t n)
     return cfw_blit_from(p, p + 9, n - 9, 0, 0);
 }
 
-/* [flags][rect][nibble]: fill a rectangle with one grey level. */
 CFW_COLD static uint8_t cfw_fill(const uint8_t *p, uint32_t n)
 {
     cfw_rect r;
@@ -574,8 +500,6 @@ CFW_COLD static uint8_t cfw_fill(const uint8_t *p, uint32_t n)
 
 static uint8_t cfw_push(const cfw_rect *r);
 
-/* [rect]: push a rectangle of the canvas to the panel: rows 0..199 from the
- * buffer as drawn, the rows below re-rendered from the shown objects. */
 CFW_COLD static uint8_t cfw_flush_cmd(const uint8_t *p, uint32_t n)
 {
     cfw_rect r;
@@ -631,11 +555,6 @@ CFW_COLD static void cfw_info(void)
 static void cfw_panel_up(uint8_t *panel, int now);
 static void cfw_panel_hold(int hold);
 
-/* [mode]: 1 resumes the panel through the stock system-resume path, 0 suspends
- * it; 2 calls the panel context's own on callback (bypassing the stock
- * wear/dock policy) and 3 its off callback. The modes that bring the panel
- * up (1, 2, 5, 7) blank it outside the canvas and push the frame, like the
- * wear switch. Reply body: [power state byte][panel powered]. */
 CFW_COLD static void cfw_panel_cmd(const uint8_t *p, uint32_t n)
 {
     uint8_t *state = FW_GET_STATE();
@@ -668,7 +587,7 @@ CFW_COLD static void cfw_panel_cmd(const uint8_t *p, uint32_t n)
         cfw_reply(CFW_PANEL, CFW_BAD_COMMAND, 0, 0);
         return;
     }
-    if ((0xA6u >> p[0]) & 1) {       /* modes 1, 2, 5 and 7 bring the panel up */
+    if ((0xA6u >> p[0]) & 1) {
         cfw_panel_up(state + FW_PANEL_OFFSET, 1);
     }
     body[0] = state[FW_STATE_POWER_OFFSET];
@@ -676,10 +595,9 @@ CFW_COLD static void cfw_panel_cmd(const uint8_t *p, uint32_t n)
     cfw_reply(CFW_PANEL, CFW_OK, body, sizeof body);
 }
 
-/* Path assets are flattened into the third CFW RAM region (see the vector section). */
 #define CFW_PATH_MAX_EDGES 128u
 #define CFW_PATH_HDR       4u
-#define CFW_ANGLE_TURN     (360 * 16)      /* angles are degrees in Q4 */
+#define CFW_ANGLE_TURN     (360 * 16)
 typedef struct { int32_t x0, y0, x1, y1; } cfw_edge;
 typedef struct {
     cfw_edge edges[CFW_PATH_MAX_EDGES];
@@ -693,22 +611,10 @@ static cfw_vwork *cfw_vector_work(void)
     return (cfw_vwork *)FW_CFW_RAM3;
 }
 
-/* [font][flags][x0:u16][y0:u16][x1:u16][y1:u16][max_lines][utf8...]: draw
- * text with the stock font engine. flags bit 0 clears the box first, bit 1
- * pushes it afterwards; a box that is cleared or pushed must lie in canvas
- * rows 0..199. x0/x1 must be even (the drawer truncates odd x).
- *
- * The engine writes glyph rows through a row-pointer table. The CFW gives
- * it its own (after the path workspace in the third RAM region) with the
- * box translated to engine row 0: rows inside the band being composed point
- * into the buffer, every other row at a scratch row. So text clips cleanly
- * at band and canvas edges, and with the stock start-row clamp patched out
- * (__copy_to_frame_buffer, cfw/targets) a box may be as tall as the canvas. */
 #define CFW_TEXT_CLEAR 0x01u
 #define CFW_TEXT_MAX   240u
-#define CFW_TEXT_ROWS  (CFW_CANVAS_H + 40u)   /* box rows plus the tallest glyph cell (39) */
-#define CFW_TEXT_SPARE 336u                    /* scratch row: 320 bytes and a glyph's overhang */
-/* 32-bit row pointers on the glasses; the host test supplies its own table. */
+#define CFW_TEXT_ROWS  (CFW_CANVAS_H + 40u)
+#define CFW_TEXT_SPARE 336u
 _Static_assert(sizeof(cfw_vwork) + CFW_TEXT_ROWS * 4u + CFW_TEXT_SPARE <= FW_CFW_RAM3_SIZE,
                "third CFW RAM region: the path workspace, then the text row table and its scratch row");
 #ifndef CFW_TEXT_TABLE
@@ -767,10 +673,6 @@ static uint8_t cfw_text(const uint8_t *p, uint32_t n)
 
 static int cv_compile(cfw_vwork *w, const uint8_t *src, uint32_t len);
 
-/* [id:u16][kind][flags][w:u16][h:u16][data...]: store an asset. flags bit 0
- * appends to the open asset with this id (same kind/size), otherwise a new
- * asset replaces any entry with the same id. Only the newest asset can grow.
- * The arena comes from the stock heap on first use. */
 CFW_COLD static uint8_t cfw_asset_put(const uint8_t *p, uint32_t n)
 {
     cfw_ctx *c = cfw_context();
@@ -790,9 +692,6 @@ CFW_COLD static uint8_t cfw_asset_put(const uint8_t *p, uint32_t n)
     }
     int edges = 0;
     if (kind == CFW_ASSET_PATH) {
-        /* [w] is the fill rule (0 nonzero, 1 even-odd); the data are the path
-         * commands, flattened here into the workspace before anything is
-         * allocated, so a bad path costs nothing. */
         edges = cv_compile(cfw_vector_work(), data, len);
         if (edges < 0) {
             return CFW_BAD_ASSET;
@@ -800,8 +699,7 @@ CFW_COLD static uint8_t cfw_asset_put(const uint8_t *p, uint32_t n)
         len = CFW_PATH_HDR + 16u * (uint32_t)edges;
     }
     if (!c->arena) {
-        /* The stock heap also holds the 64 KB frame buffer and the upload
-         * queue, so take the largest block it will still give us. */
+        // external(Even G1 firmware): the 64 KB frame buffer and the upload queue share this heap.
         void *arena = 0;
         uint32_t size = CFW_ARENA_MAX;
         while (!arena && size >= CFW_ARENA_MIN) {
@@ -825,8 +723,6 @@ CFW_COLD static uint8_t cfw_asset_put(const uint8_t *p, uint32_t n)
         }
     } else {
         if (a) {
-            /* Replace: drop it from the directory; its bytes are reclaimed only
-             * if it was the newest asset. */
             cfw_asset *last = &cfw_assets()[c->asset_count - 1];
             if (a == last) {
                 c->arena_used = a->offset;
@@ -889,8 +785,6 @@ CFW_COLD static uint8_t cfw_asset_put(const uint8_t *p, uint32_t n)
     return CFW_OK;
 }
 
-/* [id:u16][flags][x:u16][y:u16]: blit an image asset. flags as BLIT (bit 1
- * flush, high nibble grey level for 1bpp). */
 CFW_COLD static uint8_t cfw_asset_draw(const uint8_t *p, uint32_t n)
 {
     cfw_ctx *c = cfw_context();
@@ -905,8 +799,6 @@ CFW_COLD static uint8_t cfw_asset_draw(const uint8_t *p, uint32_t n)
     if (a->kind == CFW_ASSET_STRING || a->bytes != cfw_asset_expected(a)) {
         return CFW_BAD_ASSET;
     }
-    /* Reuse the BLIT parser on a synthetic header followed by the stored bytes:
-     * the bytes sit in the arena, so build the header beside a pointer walk. */
     hdr[0] = (uint8_t)((p[2] & 0xF2u) | (a->kind == CFW_ASSET_1BPP ? CFW_BLIT_1BPP : 0));
     hdr[1] = p[3]; hdr[2] = p[4]; hdr[3] = p[5]; hdr[4] = p[6];
     hdr[5] = (uint8_t)a->w; hdr[6] = (uint8_t)(a->w >> 8);
@@ -914,7 +806,6 @@ CFW_COLD static uint8_t cfw_asset_draw(const uint8_t *p, uint32_t n)
     return cfw_blit_from(hdr, cfw_asset_bytes(c, a), a->bytes, 0, 0);
 }
 
-/* [id:u16][font][flags][box][max_lines]: TEXT with a string asset. */
 CFW_COLD static uint8_t cfw_asset_text(const uint8_t *p, uint32_t n)
 {
     cfw_ctx *c = cfw_context();
@@ -961,16 +852,6 @@ CFW_COLD static void cfw_asset_info(void)
     cfw_reply(CFW_ASSET_INFO, CFW_OK, body, sizeof body);
 }
 
-/* --- vector shapes (ported from g2flash patches/shapes.c) --------------------
- * Record: [type][flags][color][width][p0..p7 as int16 LE] = 20 bytes, types
- * 1-13 (docs/G1_CFW_PROTOCOL.md); `flags` is the object visibility bit and
- * is ignored here. Integer math throughout: a clipped pixel and a clipped
- * horizontal span are the two primitives; circles, rings and rounded corners
- * are scan-converted per row from an integer square root; polygons, wide
- * lines, curves and sectors go through one even-odd scanline filler in 1/16
- * pixel units (Q4) sampled at pixel centres, so shared edges never gap or
- * double-cover. Coordinates are clamped to +-1024 before any Q4 product so
- * everything stays within 32 bits. */
 #define CFW_SHAPE_RECORD 20u
 #define CFW_SHAPE_PARAMS 8u
 enum { CFW_SHAPE_LINE = 1, CFW_SHAPE_RECT = 2, CFW_SHAPE_RECT_FILL = 3, CFW_SHAPE_CIRCLE = 4,
@@ -987,7 +868,7 @@ enum { CFW_SHAPE_LINE = 1, CFW_SHAPE_RECT = 2, CFW_SHAPE_RECT_FILL = 3, CFW_SHAP
 
 typedef struct {
     uint8_t *frame;
-    int32_t  y0, y1;           /* rows [y0, y1) may be written */
+    int32_t  y0, y1;
 } cfw_raster;
 
 typedef struct {
@@ -1000,9 +881,6 @@ static int16_t rd16s(const uint8_t *p)
     return (int16_t)rd16(p);
 }
 
-/* Geometry parameters of a record type as a bit mask (p0 = bit 0); 0 for an
- * unknown type. Also the parameters a tween may change besides colour and
- * width. */
 static uint32_t cfw_shape_mask(uint8_t type)
 {
     switch (type) {
@@ -1011,8 +889,8 @@ static uint32_t cfw_shape_mask(uint8_t type)
     case CFW_SHAPE_CIRCLE: case CFW_SHAPE_CIRCLE_FILL: return 0x07u;
     case CFW_SHAPE_TRI: case CFW_SHAPE_TRI_FILL: case CFW_SHAPE_BEZIER2: return 0x3Fu;
     case CFW_SHAPE_QUAD: case CFW_SHAPE_QUAD_FILL: case CFW_SHAPE_BEZIER3: return 0xFFu;
-    case CFW_SHAPE_IMAGE: return 0x03u;   /* x y, p2 = image asset */
-    case CFW_SHAPE_TEXT:  return 0x0Fu;   /* x y w h, p4 = string asset, width = font, p5 = lines */
+    case CFW_SHAPE_IMAGE: return 0x03u;
+    case CFW_SHAPE_TEXT:  return 0x0Fu;
     default: return 0;
     }
 }
@@ -1022,9 +900,6 @@ static uint32_t cfw_asset_expected(const cfw_asset *a);
 static uint8_t cfw_blit_from(const uint8_t *hdr, const uint8_t *px, uint32_t px_len, uint32_t stride, uint32_t skip);
 static uint8_t cfw_asset_text(const uint8_t *p, uint32_t n);
 
-/* Blit a complete image asset at (x, y), x taken down to a pixel pair like
- * text boxes, clipped to the frame's columns and to the rows the renderers
- * may write (the band being composed); `level` is the 1bpp grey. */
 static uint8_t cfw_draw_image(cfw_ctx *c, const cfw_asset *a, int32_t x, int32_t y, uint8_t level)
 {
     cfw_anims *an = cfw_animation();
@@ -1050,8 +925,6 @@ static uint8_t cfw_draw_image(cfw_ctx *c, const cfw_asset *a, int32_t x, int32_t
     return cfw_blit_from(buf, cfw_asset_bytes(c, a) + (uint32_t)r0 * stride, (uint32_t)rows * stride, stride, (uint32_t)c0);
 }
 
-/* Image (14) and text (15) records draw assets by id, like the asset
- * commands do; an unknown or unfinished asset draws nothing. */
 static void cfw_shape_draw_asset(const cfw_shape *s)
 {
     cfw_ctx *c = cfw_context();
@@ -1101,7 +974,6 @@ static uint32_t cfw_isqrt(uint32_t v)
     return res;
 }
 
-/* Floor division for den > 0 (C's / truncates toward zero). */
 static int32_t cfw_div_floor(int32_t num, int32_t den)
 {
     int32_t q = num / den;
@@ -1121,7 +993,6 @@ static void rs_pixel(const cfw_raster *r, int32_t x, int32_t y, uint8_t c)
     *b = (x & 1) ? (uint8_t)((*b & 0xF0) | c) : (uint8_t)((*b & 0x0F) | (c << 4));
 }
 
-/* Inclusive [x0, x1] on row y; empty when x0 > x1. */
 static void rs_hspan(const cfw_raster *r, int32_t x0, int32_t x1, int32_t y, uint8_t c)
 {
     if (y < r->y0 || y >= r->y1 || x0 > x1 || x1 < 0 || x0 >= FW_FRAME_WIDTH) return;
@@ -1151,8 +1022,6 @@ static void rs_fill_rect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, i
     for (int32_t row = row0; row < row1; row++) rs_hspan(r, x, x + w - 1, row, c);
 }
 
-/* Half-width (Q4) of a circle of radius rad16 at vertical offset dy16 from its
- * centre, or -1 when the row misses the circle. */
 static int32_t rs_chord_half(int32_t rad16, int32_t dy16)
 {
     if (dy16 < 0) dy16 = -dy16;
@@ -1162,7 +1031,6 @@ static int32_t rs_chord_half(int32_t rad16, int32_t dy16)
     return (int32_t)cfw_isqrt(rr - dd);
 }
 
-/* First/last pixel covered by the continuous span [a16, b16). */
 static int rs_span_pixels(int32_t a16, int32_t b16, int32_t *first, int32_t *last)
 {
     *first = cfw_div_floor(a16 + 7, CFW_Q4);
@@ -1170,8 +1038,6 @@ static int rs_span_pixels(int32_t a16, int32_t b16, int32_t *first, int32_t *las
     return *first <= *last;
 }
 
-/* Pixel extents of the rounded rectangle (x,y,w,h,rad) on `row`. Corners are
- * quarter circles of radius rad (clamped to half the shorter side). */
 static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
                         int32_t row, int32_t *l, int32_t *rt)
 {
@@ -1197,7 +1063,6 @@ static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
     return 1;
 }
 
-/* Rounded rectangle: filled when wd <= 0, else a border of width wd. */
 static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32_t h,
                      int32_t rad, int32_t wd, uint8_t c)
 {
@@ -1218,12 +1083,9 @@ static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32
     }
 }
 
-/* Circle centred on pixel (cx,cy): filled when wd <= 0, else a ring of width wd. */
 static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int32_t wd, uint8_t c)
 {
     if (rad < 0) return;
-    /* radius r + 1/2 around the pixel centre: an odd 2r+1 px diameter, so a
-     * radius-1 dot is a 3x3 block and a ring of width wd is exactly wd px thick */
     int32_t rad16 = rad * CFW_Q4 + 8;
     int32_t in16 = wd > 0 && rad > wd ? (rad - wd) * CFW_Q4 + 8 : -1;
     int32_t cx16 = cx * CFW_Q4 + 8;
@@ -1245,7 +1107,6 @@ static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, 
     }
 }
 
-/* Polygon with Q4 vertices, even-odd, sampled at pixel centres. */
 static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_t *py, uint32_t n, uint8_t c)
 {
     if (n < 3 || n > CFW_POLY_MAX) return;
@@ -1273,7 +1134,7 @@ static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_
             if (yc < ay || yc >= by) continue;
             xs[k++] = ax + cfw_div_floor((yc - ay) * (bx - ax), by - ay);
         }
-        for (uint32_t i = 1; i < k; i++) {          /* insertion sort */
+        for (uint32_t i = 1; i < k; i++) {
             int32_t v = xs[i];
             uint32_t j = i;
             while (j > 0 && xs[j - 1] > v) { xs[j] = xs[j - 1]; j--; }
@@ -1302,9 +1163,6 @@ static void rs_hairline(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1,
     }
 }
 
-/* Line between Q4 points. Widths >= 2 become a filled quad with square caps
- * (half a width past each end), so consecutive segments of a flattened curve
- * overlap instead of leaving wedge gaps at the joints. */
 static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t wd, uint8_t c)
 {
     if (wd <= 1) {
@@ -1314,7 +1172,7 @@ static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, 
     }
     int32_t dx = x1 - x0, dy = y1 - y0;
     uint32_t len = cfw_isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
-    int32_t hw = wd * 8;                                 /* half width in Q4 */
+    int32_t hw = wd * 8;
     if (len == 0) {
         int32_t px[4] = { x0 - hw, x0 + hw, x0 + hw, x0 - hw };
         int32_t py[4] = { y0 - hw, y0 - hw, y0 + hw, y0 + hw };
@@ -1338,7 +1196,6 @@ static void rs_line(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int
     rs_line_q4(r, cfw_pix_q4(x0), cfw_pix_q4(y0), cfw_pix_q4(x1), cfw_pix_q4(y1), wd, c);
 }
 
-/* Closed polygon outline through integer vertices. */
 static void rs_stroke_poly(const cfw_raster *r, const int32_t *px, const int32_t *py, uint32_t n, int32_t wd, uint8_t c)
 {
     for (uint32_t i = 0; i < n; i++) {
@@ -1374,7 +1231,6 @@ static void rs_bezier3(const cfw_raster *r, int32_t x0, int32_t y0, int32_t ax, 
     }
 }
 
-/* sin(deg) * 32768 for 0..90 degrees. */
 static const uint16_t cfw_sin_q15[91] = {
     0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813,
     7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848,
@@ -1400,8 +1256,6 @@ static int32_t cfw_cos_deg(int32_t a)
     return cfw_sin_deg(a + 90);
 }
 
-/* Q4 point on the circle (cx,cy,rad) at integer degrees. 0 = +x, angles grow
- * toward +y (clockwise on screen). */
 static void rs_arc_point(int32_t cx, int32_t cy, int32_t rad, int32_t deg, int32_t *x, int32_t *y)
 {
     int32_t r16 = rad * CFW_Q4;
@@ -1448,7 +1302,6 @@ static void rs_pie(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int
     }
 }
 
-/* Draw one decoded record; unknown types draw nothing. */
 static void cfw_shape_draw(const cfw_raster *r, const cfw_shape *s)
 {
     int32_t p[CFW_SHAPE_PARAMS];
@@ -1524,15 +1377,11 @@ CFW_COLD __attribute__((noinline)) static int cfw_box_set(cfw_rect *r, int32_t x
     return 1;
 }
 
-/* rs_line_q4's square caps reach a whole width past the end of a short curve
- * or arc segment, whose length its integer square root rounds down. */
 static int32_t cfw_stroke_margin(int32_t width)
 {
     return width + 2;
 }
 
-/* Frame box a record can touch (stroke, caps and rounding included), for
- * dirty-rect pushes. Returns 0 for an unknown type; w = 0 when off screen. */
 static int cfw_shape_box(const cfw_shape *s, cfw_rect *r)
 {
     uint32_t mask = cfw_shape_mask(s->type);
@@ -1569,8 +1418,6 @@ static int cfw_shape_box(const cfw_shape *s, cfw_rect *r)
     return cfw_box_set(r, x0 - m, y0 - m, x1 + m, y1 + m);
 }
 
-/* SHAPES payload: [flags][count][records]. Every type is checked before a
- * pixel is written; flags bit 1 pushes the whole frame afterwards. */
 CFW_COLD static uint8_t cfw_shapes(const uint8_t *p, uint32_t n)
 {
     if (n < 2) {
@@ -1601,15 +1448,6 @@ CFW_COLD static uint8_t cfw_shapes(const uint8_t *p, uint32_t n)
     return CFW_OK;
 }
 
-/* --- filled paths and rotation (ported from g2flash patches/vector.c) -------
- * A path asset (kind 3) is uploaded as compiled commands in Q4 (1/16 px):
- * 0 M(x,y), 1 L(x,y), 2 Q(cx,cy,x,y), 3 C(c0,c1,x,y), 4 Z; every contour
- * closes with Z. ASSET_PUT flattens it into at most 128 edges stored in the
- * arena behind a [count:u16][rule][pad] header. A kind-5 object draws the
- * asset scaled (p2, Q8), translated (p0, p1) and rotated about its pivot,
- * filled nonzero or even-odd. Rotated kind-4 primitives become contours too.
- * The edge workspace is the third CFW RAM region, which the view shift only
- * uses during a push, never while a frame is being composed. */
 static int cv_edge(cfw_vwork *w, uint32_t *n, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
     if (x0 == x1 && y0 == y1) return 1;
@@ -1619,8 +1457,6 @@ static int cv_edge(cfw_vwork *w, uint32_t *n, int32_t x0, int32_t y0, int32_t x1
     return 1;
 }
 
-/* De Casteljau subdivision of a cubic (p0, c0, c1, p1 in Q4), at most 8 levels
- * and half a pixel of flatness. */
 CFW_COLD static int cv_curve(cfw_vwork *w, uint32_t *n, const int32_t *p, uint32_t depth)
 {
     int32_t ux = 3 * p[2] - 2 * p[0] - p[6], uy = 3 * p[3] - 2 * p[1] - p[7];
@@ -1639,7 +1475,6 @@ CFW_COLD static int cv_curve(cfw_vwork *w, uint32_t *n, const int32_t *p, uint32
     return cv_curve(w, n, a, depth + 1) && cv_curve(w, n, b, depth + 1);
 }
 
-/* Raise a quadratic (p0, c, p1 in p[0..5]) to the cubic in p[0..7]. */
 static void cv_quad_to_cubic(int32_t *p)
 {
     p[6] = p[4]; p[7] = p[5];
@@ -1649,7 +1484,6 @@ static void cv_quad_to_cubic(int32_t *p)
     }
 }
 
-/* Flatten a command list into the workspace; returns the edge count or -1. */
 CFW_COLD static int cv_compile(cfw_vwork *w, const uint8_t *src, uint32_t len)
 {
     uint32_t pos = 0, n = 0;
@@ -1686,7 +1520,6 @@ CFW_COLD static int cv_compile(cfw_vwork *w, const uint8_t *src, uint32_t len)
     return open ? -1 : (int)n;
 }
 
-/* sin of a Q4-degree angle, Q15, interpolated between whole degrees. */
 static int32_t cv_sin(int32_t a)
 {
     a %= CFW_ANGLE_TURN;
@@ -1697,8 +1530,6 @@ static int32_t cv_sin(int32_t a)
     return v + ((next - v) * f) / 16;
 }
 
-/* Rotate every edge about the Q4 pivot; a whole number of turns is a no-op.
- * Coordinates are clamped to +-16384 so the Q15 products stay in 32 bits. */
 static void cv_transform(cfw_vwork *w, uint32_t n, int32_t angle, int32_t px, int32_t py)
 {
     if (angle % CFW_ANGLE_TURN == 0) return;
@@ -1730,7 +1561,6 @@ static void cv_sift(cfw_vwork *w, uint32_t root, uint32_t count)
     }
 }
 
-/* Scanline fill of the workspace edges, nonzero (rule 0) or even-odd. */
 static void cv_fill(const cfw_raster *r, cfw_vwork *w, uint32_t n, uint8_t rule, uint8_t color)
 {
     int32_t ymin = CFW_CANVAS_H * 16, ymax = 0;
@@ -1782,7 +1612,6 @@ static void cv_fill(const cfw_raster *r, cfw_vwork *w, uint32_t n, uint8_t rule,
     }
 }
 
-/* The drawers' +-1024 px clamp only moves edges further off the clipped canvas. */
 CFW_COLD static void cv_box(const cfw_vwork *w, int n, int32_t m, cfw_rect *r)
 {
     int32_t lo[2] = { 0x7FFFFFFF, 0x7FFFFFFF }, hi[2] = { -0x7FFFFFFF, -0x7FFFFFFF };
@@ -1794,9 +1623,6 @@ CFW_COLD static void cv_box(const cfw_vwork *w, int n, int32_t m, cfw_rect *r)
     cfw_box_set(r, (lo[0] >> 4) - m, (lo[1] >> 4) - m, (hi[0] >> 4) + 1 + m, (hi[1] >> 4) + 1 + m);
 }
 
-/* Draw a compiled path asset: [count:u16][rule][pad][edges], scaled by p[2]
- * (Q8) about its origin, moved by (p[0], p[1]) pixels, rotated. With `box`
- * set, the box it would cover instead. */
 static void cv_path_draw(const cfw_raster *r, cfw_vwork *w, const uint8_t *asset, const int16_t *p,
                          int32_t angle, int32_t px, int32_t py, uint8_t color, cfw_rect *box)
 {
@@ -1820,9 +1646,6 @@ static void cv_path_draw(const cfw_raster *r, cfw_vwork *w, const uint8_t *asset
     }
 }
 
-/* Arc contour in Q4 about (cx, cy): optional pie spokes, closed for a full
- * turn. 8 degrees per segment keeps a ring (two contours) and its stroke
- * within the 128-edge workspace; returns 0 when it would not fit. */
 CFW_COLD static int cv_ellipse(cfw_vwork *w, uint32_t *n, int32_t cx, int32_t cy, int32_t rad, int32_t a0, int32_t span, int pie)
 {
     int32_t px = cx + ((rad * cv_sin((a0 + 90) * 16)) >> 15);
@@ -1843,7 +1666,6 @@ CFW_COLD static int cv_ellipse(cfw_vwork *w, uint32_t *n, int32_t cx, int32_t cy
     return ok;
 }
 
-/* Rounded rectangle contour, eight segments per corner. */
 CFW_COLD static int cv_roundrect(cfw_vwork *w, uint32_t *n, int32_t x, int32_t y, int32_t ww, int32_t hh, int32_t rad)
 {
     if (ww <= 0 || hh <= 0) return 1;
@@ -1864,9 +1686,6 @@ CFW_COLD static int cv_roundrect(cfw_vwork *w, uint32_t *n, int32_t x, int32_t y
     return ok & cv_edge(w, n, px, py, sx, sy);
 }
 
-/* A rotated primitive: contours filled even-odd, or stroked edge by edge.
- * A shape whose contours would not fit the workspace draws nothing. With
- * `box` set, the box it would cover instead. */
 static void cv_shape_draw(const cfw_raster *r, cfw_vwork *w, const cfw_shape *s, int32_t angle, int32_t px, int32_t py,
                           cfw_rect *box)
 {
@@ -1933,35 +1752,31 @@ static void cv_shape_draw(const cfw_raster *r, cfw_vwork *w, const cfw_shape *s,
 }
 
 
-/* --- retained objects (g2flash modes 37-41, G1-sized) --------------------
- * Objects are small descriptors in the second RAM region; pixels come from
- * assets, the font engine or shape records. SHOW composes an ordered list of
- * object ids into a cleared frame and pushes it. */
 #define CFW_OBJ_MAX    96u
-#define CFW_OBJ_MAGIC  0x354a424fu  /* "OBJ5" */
+#define CFW_OBJ_MAGIC  0x354a424fu
 enum { CFW_OBJ_IMAGE = 0, CFW_OBJ_TEXT = 1, CFW_OBJ_RECT = 2, CFW_OBJ_SHAPES = 3, CFW_OBJ_SHAPE = 4, CFW_OBJ_PATH = 5 };
 
 typedef struct {
     uint16_t id, version;
-    uint8_t  kind, flags;      /* flags: bit 0 visible */
-    int16_t  p[CFW_SHAPE_PARAMS]; /* kind 4: shape parameters; kinds 0-3: p[0] x, p[1] y, p[2] w, p[3] h */
-    uint16_t asset;            /* image or string asset id, or shapes asset id */
-    uint8_t  level, font;      /* grey level (kind 4: colour) / text font */
-    uint8_t  lines, type;      /* text lines / kind 4 record type */
-    uint8_t  width, pad;       /* kind 4 stroke width */
-    int16_t  angle, px, py;    /* kinds 4 and 5: rotation in Q4 degrees about the pivot (canvas pixels) */
-} cfw_obj;                     /* 36 bytes */
+    uint8_t  kind, flags;
+    int16_t  p[CFW_SHAPE_PARAMS];
+    uint16_t asset;
+    uint8_t  level, font;
+    uint8_t  lines, type;
+    uint8_t  width, pad;
+    int16_t  angle, px, py;
+} cfw_obj;
 
 typedef struct {
     uint32_t magic;
     uint16_t count;
-    uint16_t revision;         /* bumps on every mutation */
-    uint16_t shown[CFW_OBJ_MAX];  /* current SHOW list */
+    uint16_t revision;
+    uint16_t shown[CFW_OBJ_MAX];
     uint16_t shown_count;
-    uint8_t  direct;           /* a direct draw since the last SHOW or HIDE */
+    uint8_t  direct;
     uint8_t  dirty_full;
-    cfw_rect dirty;            /* canvas the scene changed in since the last SHOW or HIDE */
-} cfw_objs;                    /* 8 + 192 + 4 + 16 = 220 bytes, then the objects */
+    cfw_rect dirty;
+} cfw_objs;
 
 __attribute__((noinline)) static cfw_objs *cfw_objects(void)
 {
@@ -2008,7 +1823,6 @@ static cfw_anims *cfw_animation(void)
     return a;
 }
 
-/* The running tween of an object, if any. */
 static cfw_anim *cfw_anim_find(cfw_anims *a, uint16_t id)
 {
     for (uint32_t i = 0; i < a->count; i++) {
@@ -2034,7 +1848,6 @@ CFW_COLD static void cfw_anim_clear(void)
     a->active = 0;
 }
 
-/* The tween values of an object: p0..p7, then level, then width. */
 static int16_t cfw_obj_value(const cfw_obj *obj, uint32_t k)
 {
     switch (k) {
@@ -2059,7 +1872,6 @@ static void cfw_obj_set_value(cfw_obj *obj, uint32_t k, int32_t v)
     }
 }
 
-/* Values a tween may change for this object (OBJ_ANIM mask bits). */
 static uint32_t cfw_obj_tween_mask(const cfw_obj *obj)
 {
     switch (obj->kind) {
@@ -2083,10 +1895,6 @@ static void cfw_obj_shape(const cfw_obj *obj, cfw_shape *s)
     }
 }
 
-/* [id:u16][version:u16][kind][flags] then, for kinds 0-3 and 5,
- * [x:i16][y:i16][w:u16][h:u16][asset:u16][level][font][lines] (19 bytes in
- * all; kind 5: w is the Q8 scale) or, for kind 4, one 20-byte SHAPES record
- * (26 bytes in all). A PUT resets the rotation. */
 static void cfw_scene_touch(cfw_objs *o, const cfw_obj *obj);
 
 CFW_COLD static int cfw_obj_shown(const cfw_objs *o, uint16_t id)
@@ -2164,9 +1972,6 @@ CFW_COLD static uint8_t cfw_obj_put(const uint8_t *p, uint32_t n)
     return CFW_OK;
 }
 
-/* Bounding box of an object for dirty-rect flushes; returns 0 when unknown.
- * Rotated shapes and paths are measured on the edges they are drawn from, so
- * this runs under the LCD lock like the renderers that share the workspace. */
 static int cfw_obj_bbox(const cfw_obj *obj, cfw_rect *r)
 {
     int x0 = obj->p[0], y0 = obj->p[1], w = obj->p[2], h = obj->p[3];
@@ -2221,8 +2026,6 @@ static void cfw_rect_union(cfw_rect *acc, const cfw_rect *r)
     acc->h = y1 - acc->y0;
 }
 
-/* Add where `obj` draws now to the scene's pending change; an unknown box
- * (or no object) makes the next dirty SHOW push the whole canvas. */
 CFW_COLD static void cfw_scene_touch(cfw_objs *o, const cfw_obj *obj)
 {
     cfw_rect box;
@@ -2234,8 +2037,6 @@ CFW_COLD static void cfw_scene_touch(cfw_objs *o, const cfw_obj *obj)
 }
 
 
-/* Draw one object into the band being composed (no flush): every renderer
- * writes only canvas rows [clip_y0, clip_y1). */
 static uint8_t cfw_obj_render(const cfw_obj *obj)
 {
     uint8_t buf[16];
@@ -2254,11 +2055,6 @@ static uint8_t cfw_obj_render(const cfw_obj *obj)
         return cfw_draw_image(c, a, obj->p[0], obj->p[1], obj->level);
     }
     case CFW_OBJ_TEXT: {
-        /* A glide interpolates the box on the glasses, so it can sit on an
-         * odd column or partly off the canvas between frames: widen it to
-         * whole byte columns and clip it to the frame (G1CFW/43); what is
-         * clipped away draws nothing, as the G2 clips its text. Rows above
-         * or below the band go to the text row table's scratch row. */
         int x0 = obj->p[0] & ~1, y0 = obj->p[1];
         int x1 = (obj->p[0] + obj->p[2] + 1) & ~1, y1 = y0 + obj->p[3] - 1;
         if (x0 < 0) x0 = 0;
@@ -2276,8 +2072,6 @@ static uint8_t cfw_obj_render(const cfw_obj *obj)
         buf[12] = obj->lines ? obj->lines : 1;
         uint8_t status = cfw_asset_text(buf, 13);
         if (status == CFW_OK && (obj->level & 0xF) < 15) {
-            /* The stock drawer only knows full brightness: scale the box's
-             * pixels by the object's level so text can fade like a shape. */
             uint32_t level = obj->level & 0xF;
             int r0 = y0 > cy0 ? y0 : cy0, r1 = y1 + 1 < cy1 ? y1 + 1 : cy1;
             for (int row = r0; row < r1; row++) {
@@ -2320,14 +2114,13 @@ static uint8_t cfw_obj_render(const cfw_obj *obj)
         return CFW_OK;
     }
     case CFW_OBJ_SHAPES: {
-        /* A shapes asset: kind 2 (string) bytes holding [count][records]. */
         cfw_ctx *c = cfw_context();
         cfw_asset *a = c->arena ? cfw_asset_find(c, obj->asset) : 0;
         if (!a || a->kind != CFW_ASSET_STRING || a->bytes < 1) {
             return CFW_NO_ASSET;
         }
         uint8_t hdr_and_body[2 + CFW_TEXT_MAX];
-        hdr_and_body[0] = 0;  /* no flush */
+        hdr_and_body[0] = 0;
         const uint8_t *src = cfw_asset_bytes(c, a);
         for (uint32_t i = 0; i < a->bytes; i++) {
             hdr_and_body[1 + i] = src[i];
@@ -2341,11 +2134,6 @@ static uint8_t cfw_obj_render(const cfw_obj *obj)
 
 static uint8_t cfw_obj_present(const cfw_rect *dirty);
 
-/* Compose canvas rows [y0, y1) of the SHOW list into the buffer, whose row 0
- * holds canvas row `base` meanwhile (y0 >= base, y1 - base <= 200), and push
- * columns `cols` of those rows when `cols` is set. Leaves band 0 with the
- * window clip; the window is valid again only after a whole 0..199 pass.
- * Returns the first render status, else the push status. */
 static uint8_t cfw_compose(int32_t base, int32_t y0, int32_t y1, const cfw_rect *cols)
 {
     cfw_objs *o = cfw_objects();
@@ -2356,7 +2144,6 @@ static uint8_t cfw_compose(int32_t base, int32_t y0, int32_t y1, const cfw_rect 
     an->clip_y0 = (uint16_t)y0;
     an->clip_y1 = (uint16_t)y1;
     uint8_t *rows = cfw_row(panel, (uint32_t)y0, 0), *end = rows + (uint32_t)(y1 - y0) * FW_FRAME_STRIDE;
-    /* The stock buffer starts 5 bytes into its heap block: align before the word stores. */
     while (((uintptr_t)rows & 3u) && rows < end) *rows++ = 0;
     for (; end - rows >= 4; rows += 4) *(cfw_word *)rows = 0;
     while (rows < end) *rows++ = 0;
@@ -2384,8 +2171,6 @@ static uint8_t cfw_compose(int32_t base, int32_t y0, int32_t y1, const cfw_rect 
     return status;
 }
 
-/* Direct draws land in canvas rows 0..199 of the buffer: re-compose them
- * from the objects when a lower band has been through the buffer since. */
 CFW_COLD static void cfw_window(void)
 {
     if (!cfw_animation()->window) {
@@ -2393,7 +2178,6 @@ CFW_COLD static void cfw_window(void)
     }
 }
 
-/* Push canvas rows: 0..199 from the buffer as drawn, the rest re-composed. */
 CFW_COLD static uint8_t cfw_push(const cfw_rect *r)
 {
     uint8_t status = CFW_OK;
@@ -2412,8 +2196,6 @@ CFW_COLD static uint8_t cfw_push(const cfw_rect *r)
     return status;
 }
 
-/* What a SHOW or HIDE pushes: with CFW_FLAG_DIRTY only the pending change,
- * otherwise the whole canvas. Either way the pending change is spent. */
 CFW_COLD static uint8_t cfw_scene_present(cfw_objs *o, uint8_t flags)
 {
     cfw_rect r = o->dirty;
@@ -2427,11 +2209,6 @@ CFW_COLD static uint8_t cfw_scene_present(cfw_objs *o, uint8_t flags)
     return cfw_obj_present(part ? &r : 0);
 }
 
-/* [flags][count][ids:u16...]: the listed objects, in order, become the
- * scene. flags bit 1 composes and pushes the whole canvas, or with bit 2
- * only the boxes of what changed since the last SHOW or HIDE; without bit 1
- * only the window is composed, for direct draws and a FLUSH to follow. The
- * canvas is always composed from cleared rows (flags bit 0 is implied). */
 CFW_COLD static uint8_t cfw_obj_show(const uint8_t *p, uint32_t n)
 {
     cfw_objs *o = cfw_objects();
@@ -2448,8 +2225,6 @@ CFW_COLD static uint8_t cfw_obj_show(const uint8_t *p, uint32_t n)
             return CFW_NO_OBJECT;
         }
     }
-    /* A slot whose id changed (arrival, departure or a move in the paint
-     * order) changes both objects' pixels. */
     for (uint32_t i = 0; i < count || i < o->shown_count; i++) {
         uint16_t id = i < count ? rd16(p + 2 + 2 * i) : 0;
         if (i < o->shown_count && (i >= count || o->shown[i] != id)) {
@@ -2469,9 +2244,6 @@ CFW_COLD static uint8_t cfw_obj_show(const uint8_t *p, uint32_t n)
     return cfw_scene_present(o, flags);
 }
 
-/* Blank the canvas, forget the SHOW list and stop every tween (objects
- * stay). flags bit 1 (the default) pushes the blank canvas, with bit 2 only
- * where something was shown. */
 CFW_COLD static uint8_t cfw_obj_hide(const uint8_t *p, uint32_t n)
 {
     cfw_objs *o = cfw_objects();
@@ -2485,16 +2257,12 @@ CFW_COLD static uint8_t cfw_obj_hide(const uint8_t *p, uint32_t n)
     return cfw_scene_present(o, flags);
 }
 
-/* Reply body: [revision:u16][count][shown][id,version pairs of the first 4 shown]. */
 CFW_COLD static void cfw_obj_state(const uint8_t *p, uint32_t n_in)
 {
     cfw_objs *o = cfw_objects();
     uint8_t body[4 + 4 * 4];
     uint32_t n = 4;
     if (n_in >= 3 && p[0] == 0xFF) {
-        /* [FF][since:u16]: the changes after revision `since`, oldest first,
-         * two per reply: [revision:u16][count][kind, id:u16, version:u16...].
-         * count FF: `since` is older than the journal, read the pages. */
         cfw_journal *j = cfw_journal_state();
         uint16_t since = rd16(p + 1);
         body[0] = (uint8_t)j->revision; body[1] = (uint8_t)(j->revision >> 8);
@@ -2526,8 +2294,6 @@ CFW_COLD static void cfw_obj_state(const uint8_t *p, uint32_t n_in)
         return;
     }
     if (n_in >= 1) {
-        /* [page]: four (id, version) pairs of the object table from index page * 4,
-         * whether shown or not. Reply body [page][pairs]. */
         uint32_t page = p[0];
         n = 1;
         body[0] = (uint8_t)page;
@@ -2552,9 +2318,6 @@ CFW_COLD static void cfw_obj_state(const uint8_t *p, uint32_t n_in)
 
 static uint8_t cfw_obj_present(const cfw_rect *dirty);
 
-/* [op][id:u16]: op 0 drops every object, op 1 drops one object; op 2 freezes
- * and op 3 finishes the tweens of one object, or of every object when the id
- * is 0xFFFF or absent. */
 CFW_COLD static uint8_t cfw_obj_control(const uint8_t *p, uint32_t n)
 {
     cfw_objs *o = cfw_objects();
@@ -2618,7 +2381,7 @@ CFW_COLD static uint8_t cfw_obj_control(const uint8_t *p, uint32_t n)
             uint8_t *d = (uint8_t *)q;
             const uint8_t *src = (const uint8_t *)(q + 1);
             for (uint32_t i = 0; i < sizeof *q; i++) {
-                d[i] = src[i];  /* byte copy: no memcpy in the blob */
+                d[i] = src[i];
             }
         }
         o->count--;
@@ -2629,7 +2392,6 @@ CFW_COLD static uint8_t cfw_obj_control(const uint8_t *p, uint32_t n)
     return CFW_BAD_COMMAND;
 }
 
-/* One axis of a cubic bezier from (0,0) to (1,1), Q10: 3(1-t)^2 t p1 + 3(1-t) t^2 p2 + t^3. */
 static int32_t cfw_ease_axis(int32_t t, int32_t p1, int32_t p2)
 {
     int32_t mt = 1024 - t;
@@ -2639,8 +2401,6 @@ static int32_t cfw_ease_axis(int32_t t, int32_t p1, int32_t p2)
     return (a * p1 + b * p2 + (c << 10)) >> 10;
 }
 
-/* Progress along a CSS cubic-bezier(x1, y1, x2, y2) at time u (Q10): solve
- * x(t) = u by bisection, then take y(t). */
 static int32_t cfw_ease_curve(int32_t u, const uint8_t *curve)
 {
     int32_t lo = 0, hi = 1024;
@@ -2651,7 +2411,6 @@ static int32_t cfw_ease_curve(int32_t u, const uint8_t *curve)
     return cfw_clamp(cfw_ease_axis((lo + hi) >> 1, curve[1] * 1024 / 255, curve[3] * 1024 / 255), 0, 1024);
 }
 
-/* Eased progress at linear progress `u` (0..1024); returns 0..1024. */
 static int32_t cfw_ease(const cfw_anim *g, int32_t u)
 {
     uint8_t easing = g->easing;
@@ -2661,23 +2420,19 @@ static int32_t cfw_ease(const cfw_anim *g, int32_t u)
     if (easing == CFW_EASE_CURVE) {
         return cfw_ease_curve(u, g->curve);
     }
-    if (easing == 1) {                        /* smoothstep: 3u^2 - 2u^3 */
+    if (easing == 1) {
         return (3 * u * u - 2 * u * u / 1024 * u) / 1024;
     }
-    if (easing == 2) {                        /* ease-out: 1 - (1-u)^2 */
+    if (easing == 2) {
         int32_t v = 1024 - u;
         return 1024 - v * v / 1024;
     }
-    if (easing == 3) {                        /* ease-in: u^2 */
+    if (easing == 3) {
         return u * u / 1024;
     }
     return u;
 }
 
-/* Re-compose and push canvas rows from the SHOW list: `dirty` (its rows,
- * whole width, are re-rendered; its columns pushed), or the whole canvas.
- * Up to 200 rows go through the buffer in one band; the whole canvas takes
- * rows 200..379 first and the window last, so direct draws find it valid. */
 _Static_assert(CFW_CANVAS_H > FW_FRAME_HEIGHT && CFW_CANVAS_H <= 2 * FW_FRAME_HEIGHT, "the canvas is at most two bands");
 static uint8_t cfw_obj_present(const cfw_rect *dirty)
 {
@@ -2686,7 +2441,7 @@ static uint8_t cfw_obj_present(const cfw_rect *dirty)
     int32_t y0 = (int32_t)r->y0, y1 = (int32_t)(r->y0 + r->h);
     if (y1 > (int32_t)CFW_CANVAS_H) y1 = CFW_CANVAS_H;
     if (r->w == 0 || y0 >= y1) {
-        return CFW_OK;                        /* nothing visible changed */
+        return CFW_OK;
     }
     uint8_t status;
     FW_LCD_LOCK(-1);
@@ -2703,7 +2458,6 @@ static uint8_t cfw_obj_present(const cfw_rect *dirty)
     return status;
 }
 
-/* Union an object's box into `dirty`, or flag a whole-frame push. */
 CFW_COLD static void cfw_anim_touch(const cfw_obj *obj, cfw_rect *dirty, int *full)
 {
     cfw_rect box;
@@ -2714,9 +2468,6 @@ CFW_COLD static void cfw_anim_touch(const cfw_obj *obj, cfw_rect *dirty, int *fu
     }
 }
 
-/* Move every tween to clock `now`; returns the number still in flight and
- * the union of the old and new boxes of what changed (w = 0 when nothing
- * did; *full set when a box is unknown). */
 static uint32_t cfw_anim_step(cfw_anims *a, uint32_t now, cfw_rect *dirty, int *full)
 {
     cfw_objs *o = cfw_objects();
@@ -2750,80 +2501,52 @@ static uint32_t cfw_anim_step(cfw_anims *a, uint32_t now, cfw_rect *dirty, int *
     return left;
 }
 
-/* --- touch input: gesture codes from touch_key_thread ---------------------
- * The stock helper that hands a gesture to key_event_thread is redirected
- * here, so every classified touch passes through the CFW. By default the
- * gesture still reaches the stock handler (dashboard, mic, sync to the other
- * temple). INPUT_CONTROL bit 0 reports each gesture to the host as an
- * unsolicited INPUT_EVENT; bit 1 keeps it from the stock handler. The state
- * lives in the second RAM region after the animation table. */
 typedef struct {
     uint32_t magic;
-    uint8_t  flags;         /* bits: 0 notify gestures, 1 swallow gestures, 2 notify stock events, 3 swallow stock events */
+    uint8_t  flags;
     uint8_t  last_code;
-    uint16_t count;         /* gestures seen since boot */
-    uint16_t stock_passed;  /* gestures handed to key_event_thread */
-    uint8_t  last_event;    /* last stock event code posted */
-    uint8_t  panel_autos;   /* panel switches made on wear events */
-    uint16_t events;        /* stock events seen since boot */
-    uint16_t events_sent;   /* stock events forwarded to the stock path */
-    uint8_t  last_mode;     /* last work mode asked of change_work_mode */
-    uint8_t  wear_on;       /* wear word at or above this: worn, panel on */
-    uint16_t mode_changes;  /* change_work_mode entries seen since boot */
-    uint16_t checks;        /* check_work_mode passes seen (one per 200 ms) */
-    uint16_t suspends_skipped; /* stock display suspends the CFW refused */
-    uint8_t  wear_off;      /* wear word at or below this: not worn, panel off */
-    uint8_t  push_ticks;    /* 200 ms passes left until the frame is pushed again after power-up */
-    uint8_t  off_ticks;     /* consecutive 200 ms passes that said taken off */
-    uint8_t  idle_ticks;    /* consecutive 200 ms passes with a blank canvas or no phone */
-    uint8_t  blanked;       /* the panel is off for that, not for the wearer */
+    uint16_t count;
+    uint16_t stock_passed;
+    uint8_t  last_event;
+    uint8_t  panel_autos;
+    uint16_t events;
+    uint16_t events_sent;
+    uint8_t  last_mode;
+    uint8_t  wear_on;
+    uint16_t mode_changes;
+    uint16_t checks;
+    uint16_t suspends_skipped;
+    uint8_t  wear_off;
+    uint8_t  push_ticks;
+    uint8_t  off_ticks;
+    uint8_t  idle_ticks;
+    uint8_t  blanked;
     uint8_t  held;
 } cfw_input;
-#define CFW_PUSH_TICKS 6u       /* pushes again 600 ms and 1.2 s after power-up */
-/* Taken off needs 20 s of unbroken passes before the panel goes off: the
- * wear word dips under wear_off on a head now and then. Case and deep
- * sleep switch it off at once. */
+#define CFW_PUSH_TICKS 6u
 #define CFW_OFF_TICKS 100u
-/* With INPUT_CONTROL bit 5 a worn panel also goes off once the canvas has
- * been blank for CFW_BLANK_TICKS passes, and any panel once the phone has
- * been gone for CFW_LINK_TICKS; the scene is dropped then too. */
 #define CFW_BLANK_TICKS 8u
 #define CFW_LINK_TICKS 150u
-#define CFW_INPUT_MAGIC 0x38504e49u  /* "INP8" */
-/* The stock classification (>= 0x33 worn, < 0x28 not worn) leaves a pair
- * lying unfolded on a table (47-50 here) in its dead band for ever; on a
- * head the word read 62-74, folded in the case 25. Defaults sit between
- * head and table, with hysteresis. */
+#define CFW_INPUT_MAGIC 0x38504e49u
+// external(Even G1 firmware): the stock thresholds leave glasses lying open on a table (47-50) in their dead band; on a head the value is 62-74, folded in the case 25.
 #define CFW_WEAR_ON_DEFAULT  56u
 #define CFW_WEAR_OFF_DEFAULT 53u
 #define CFW_INPUT_NOTIFY        0x01u
 #define CFW_INPUT_SWALLOW       0x02u
 #define CFW_INPUT_NOTIFY_EVENT  0x04u
 #define CFW_INPUT_SWALLOW_EVENT 0x08u
-#define CFW_INPUT_NO_AUTO_PANEL 0x10u   /* set: leave panel power to the host */
+#define CFW_INPUT_NO_AUTO_PANEL 0x10u
 #define CFW_INPUT_BLANK_OFF     0x20u
-#define CFW_INPUT_WAKE_ONCE     0x40u   /* no repeat pushes 600 ms and 1.2 s after power-up */
-#define CFW_INPUT_NO_WEAR       0x80u   /* stock wear detection off: always worn outside the case */
+#define CFW_INPUT_WAKE_ONCE     0x40u
+#define CFW_INPUT_NO_WEAR       0x80u
 #define CFW_INPUT_FLAGS (CFW_INPUT_NOTIFY | CFW_INPUT_SWALLOW | CFW_INPUT_NOTIFY_EVENT | CFW_INPUT_SWALLOW_EVENT | \
                          CFW_INPUT_NO_AUTO_PANEL | CFW_INPUT_BLANK_OFF | CFW_INPUT_WAKE_ONCE | CFW_INPUT_NO_WEAR)
 enum { CFW_EVENT_TOUCH = 0, CFW_EVENT_STOCK = 1 };
 enum { CFW_STOCK_WORN = 6, CFW_STOCK_TAKEN_OFF = 7, CFW_STOCK_IN_CASE_OPEN = 8, CFW_STOCK_IN_CASE_CLOSED = 0x0b };
 
-/* With the stock refresh pipeline stubbed nothing asks for the panel when
- * the glasses are put on, so the CFW switches it: on through the panel's
- * own callback (the stock resume path refuses while docked) followed by a
- * push of the frame buffer, which survives the power cycle while the panel
- * comes up blank; off again 20 s after it is taken off, or at once when
- * cased. Fed by the stock events while a central is connected, by every
- * work-mode change and by the 200 ms checker passes. */
+// external(Even G1 firmware): the resume path refuses while docked, and the panel comes up blank after a power cycle.
 static cfw_input *cfw_input_state(void);
 
-/* Restore the stock init-time clear without erasing the retained host frame.
- * Eight physical rows per transaction fit the depth-shift scratch region.
- * The LCD mutex owns that scratch across both uses. No powered flag or view
- * state is required: panel_init calls this BEFORE marking the panel ready.
- * Raw writes address physical (0,y), with the stock 02/address/FF header and
- * trailing dummy byte; the viewport's column/row offsets do not apply. */
 #define CFW_CLEAR_ROWS 8u
 #define CFW_CLEAR_BYTES (5u + CFW_CLEAR_ROWS * FW_FRAME_STRIDE + 1u)
 _Static_assert(CFW_CLEAR_BYTES <= FW_CFW_RAM3_SIZE, "panel clear packet must fit scratch RAM");
@@ -2844,12 +2567,9 @@ CFW_COLD static void cfw_clear_panel_memory(void)
 CFW_COLD static void cfw_panel_sync(void)
 {
     FW_PANEL_COMMAND(0x97);
-    FW_PANEL_WAIT_MS(1);  /* cache must not be written during pixel-latch reload */
+    FW_PANEL_WAIT_MS(1);
 }
 
-/* Replaces stock 0x80d76, called inside panel_init before its LED enable.
- * Leave output disabled; stock finishes its initialization and enables it
- * only after the entire physical cache and pixel latch contain black. */
 CFW_COLD int cfw_panel_init_clear(void)
 {
     FW_LCD_LOCK(-1);
@@ -2860,12 +2580,7 @@ CFW_COLD int cfw_panel_init_clear(void)
     return 0;
 }
 
-/* Keep LEDs disabled throughout clear + redraw. The old row-by-row margin
- * clear ran after enable and used the shifted viewport origin, exposing
- * uninitialized memory and leaving physical edge strips untouched. The
- * canvas is re-composed from the shown objects (direct draws are not kept
- * across a power cycle), so this runs on the BLE worker or the display
- * thread only: other threads ask for it with cfw_repush_later. */
+// external(Even G1 firmware): panel memory is uninitialized after power-on, so the LEDs stay off until it has been cleared and redrawn.
 CFW_COLD static uint8_t cfw_repush(uint8_t *panel)
 {
     FW_LCD_LOCK(-1);
@@ -2876,9 +2591,6 @@ CFW_COLD static uint8_t cfw_repush(uint8_t *panel)
     FW_PANEL_COMMAND(0xa9);
     cfw_clear_panel_memory();
     uint8_t status = cfw_obj_present(0);
-    /* Includes the completely clipped viewport case: latch the black cache
-     * before enabling output, even when nothing was transferred. A render
-     * error still shows the rest of the canvas. */
     cfw_panel_sync();
     if (status != CFW_PANEL_OFF) {
         FW_PANEL_COMMAND(0xa3);
@@ -2888,9 +2600,7 @@ CFW_COLD static uint8_t cfw_repush(uint8_t *panel)
     return status;
 }
 
-/* Start the display-thread tick unless one is running; a tick that has not
- * run for a second lost its message (the stock queue drops when full) and
- * is restarted. Call with the LCD lock held. */
+// external(Even G1 firmware): the message queue drops when full, so a tick that has not run for a second is restarted.
 CFW_COLD static void cfw_kick(cfw_anims *a)
 {
     uint32_t now = cfw_clock();
@@ -2901,8 +2611,6 @@ CFW_COLD static void cfw_kick(cfw_anims *a)
     }
 }
 
-/* A whole-canvas push from a thread whose stack is not known to take the
- * font engine (wear and work-mode threads): the display thread does it. */
 CFW_COLD static void cfw_repush_later(void)
 {
     cfw_anims *a = cfw_animation();
@@ -2912,8 +2620,6 @@ CFW_COLD static void cfw_repush_later(void)
     FW_LCD_UNLOCK();
 }
 
-/* Retry the retained frame on the 600 ms and 1.2 s ticks for units that do
- * not accept the first post-wake draw. Each retry stays dark until complete. */
 CFW_COLD static void cfw_panel_up(uint8_t *panel, int now)
 {
     if (now) {
@@ -2931,12 +2637,7 @@ CFW_COLD static void cfw_auto_panel(cfw_input *in, int on)
     on = on && !in->held;
     int powered = *(int *)(panel + FW_PANEL_POWERED) != 0;
     if (on && !powered) {
-        /* Resume callback first (what the stock silent-mode exit uses); it
-         * refuses on these units, so the power-on path follows with the
-         * brightness write. Both end in panel_init, whose whole-frame
-         * clear is replaced with cfw_panel_init_clear so panel memory is
-         * black before LED enable and the host frame survives. cfw_panel_up
-         * then restores that frame with output disabled until complete. */
+        // external(Even G1 firmware): the resume callback refuses on these units, so the power-on path follows it.
         FW_PANEL_CB_OF(panel, FW_PANEL_CB_RESUME)(panel);
         if (*(int *)(panel + FW_PANEL_POWERED) == 0) {
             FW_PANEL_CB_OF(panel, FW_PANEL_CB_ON)(panel);
@@ -2970,7 +2671,6 @@ CFW_COLD static cfw_input *cfw_input_state(void)
     return in;
 }
 
-/* Runs on touch_key_thread in place of the stock signal helper. */
 CFW_COLD int cfw_touch_event(void)
 {
     cfw_input *in = cfw_input_state();
@@ -2990,10 +2690,6 @@ CFW_COLD int cfw_touch_event(void)
 
 static int cfw_idle(cfw_input *in);
 
-/* Runs in place of the stock event poster (see fw_abi.h). `code` is the
- * stock event; the two other register arguments are unused by the stock
- * body except as scratch. Re-implements the stock behaviour after noting
- * the event, unless the host asked for stock events to be swallowed. */
 CFW_COLD int cfw_stock_event(uint32_t code, uint32_t p2, uint32_t p3)
 {
     (void)p2; (void)p3;
@@ -3001,8 +2697,6 @@ CFW_COLD int cfw_stock_event(uint32_t code, uint32_t p2, uint32_t p3)
     in->events++;
     in->last_event = (uint8_t)code;
     if (!(in->flags & CFW_INPUT_NO_AUTO_PANEL)) {
-        /* Taken off is left to the 200 ms passes, which see the low word
-         * or mode 4 behind it and wait out CFW_OFF_TICKS. */
         if (code == CFW_STOCK_WORN) {
             in->off_ticks = 0;
             if (!cfw_idle(in)) cfw_auto_panel(in, 1);
@@ -3019,7 +2713,7 @@ CFW_COLD int cfw_stock_event(uint32_t code, uint32_t p2, uint32_t p3)
     }
     uint8_t *ctx = FW_GET_CTX();
     if (code - 0xF0u <= 2u && *FW_EVENT_PENDING != 0xFF) {
-        return 0;   /* a special-range event is still queued: stock drops this one */
+        return 0;
     }
     *FW_EVENT_PENDING = (uint8_t)code;
     in->events_sent++;
@@ -3034,7 +2728,6 @@ CFW_COLD int cfw_stock_event(uint32_t code, uint32_t p2, uint32_t p3)
     return 0;
 }
 
-/* [flags] -> reply body [flags]. */
 CFW_COLD static void cfw_input_control(const uint8_t *p, uint32_t n)
 {
     cfw_input *in = cfw_input_state();
@@ -3044,7 +2737,6 @@ CFW_COLD static void cfw_input_control(const uint8_t *p, uint32_t n)
     }
     in->flags = p[0];
     if (n == 3) {
-        /* [flags][wear_on][wear_off]: the CFW's own wear thresholds, on > off. */
         in->wear_on = p[1];
         in->wear_off = p[2];
     }
@@ -3052,9 +2744,6 @@ CFW_COLD static void cfw_input_control(const uint8_t *p, uint32_t n)
     cfw_reply(CFW_INPUT_CONTROL, CFW_OK, body, sizeof body);
 }
 
-/* Reply body: [flags][last_code][count:u16][stock_passed:u16][last_event][events:u16][events_sent:u16]
- * [panel_autos][work_mode][last_mode][mode_changes][checks][suspends_skipped] (low bytes of
- * the three counters: replies are capped at 20 bytes). */
 CFW_COLD static void cfw_input_report(void)
 {
     cfw_input *in = cfw_input_state();
@@ -3068,16 +2757,6 @@ CFW_COLD static void cfw_input_report(void)
     cfw_reply(CFW_INPUT_STATE, CFW_OK, body, sizeof body);
 }
 
-/* Runs at the entry of the stock change_work_mode (fw_abi.h) with the
- * requested mode, on whichever thread asked for the change, and on every
- * 200 ms checker pass (`tick`). The work mode follows the wear sensor
- * whether or not a central is connected, while the event poster above is
- * only fed while one is, so this is what keeps the panel in step with
- * wearing: on for 2 (normal run) and 3 (normal standby, worn without a
- * stock page), off after CFW_OFF_TICKS passes of 4 (taken off) or a low
- * word, off at once for 5 and 6 (in the case) and 8 (deep sleep). 0, 1, 7
- * and 9 are left to the stock body. Only the passes count towards the
- * wait; anything but taken off starts it over. */
 CFW_COLD static int cfw_blank(cfw_input *in)
 {
     cfw_objs *o = cfw_objects();
@@ -3104,10 +2783,6 @@ CFW_COLD static void cfw_panel_for_mode(cfw_input *in, uint32_t mode, int tick)
     }
     int off = mode == 4;
     if (mode == 2 || mode == 3) {
-        /* Stock says worn, but its dead band is wide (fw_abi.h): classify
-         * the radio-link word with the CFW thresholds. 0 means no
-         * statistics yet (first seconds after boot): trust the mode. A
-         * panel the idle switch turned off comes back in the dead band. */
         uint32_t word = FW_WEAR_WORD();
         off = word != 0 && word <= in->wear_off;
         if (cfw_idle(in)) {
@@ -3151,11 +2826,6 @@ CFW_COLD int cfw_work_mode(uint32_t mode)
     return 0;
 }
 
-/* Runs at the entry of check_work_mode, once per 200 ms pass of the
- * low-speed thread, keeps the wear-detection setting on and reconciles
- * panel power with the current mode: the stock firmware also switches the
- * panel without a mode change (its display-off path suspends it in normal
- * standby), and this puts it back. */
 static void cfw_link_tick(cfw_input *in);
 
 CFW_COLD int cfw_work_mode_tick(void)
@@ -3165,9 +2835,6 @@ CFW_COLD int cfw_work_mode_tick(void)
     in->checks++;
     cfw_link_tick(in);
     if (!(in->flags & CFW_INPUT_NO_AUTO_PANEL)) {
-        /* With the wear-detection setting off the IPC handler reports
-         * "worn" regardless of the radio link (fw_abi.h): the panel can
-         * only follow the wearer while it is on. */
         state[FW_STATE_WEAR_DETECT] = !(in->flags & CFW_INPUT_NO_WEAR);
     }
     cfw_panel_for_mode(in, state[FW_STATE_WORK_MODE], 1);
@@ -3180,11 +2847,7 @@ CFW_COLD int cfw_work_mode_tick(void)
     return 0;
 }
 
-/* Runs at the entry of global_system_suspend (fw_abi.h). While the CFW
- * manages the panel the stock suspend is refused outright (returns 1, the
- * detour then returns 0 to the caller): the stock display-off path would
- * otherwise cut the panel in normal standby, and the resume that pairs
- * with it is a no-op when nothing was suspended. */
+// external(Even G1 firmware): the display-off path suspends the panel in normal standby, and the paired resume is a no-op when nothing was suspended.
 CFW_COLD int cfw_suspend_gate(uint8_t *state)
 {
     (void)state;
@@ -3197,9 +2860,6 @@ CFW_COLD int cfw_suspend_gate(uint8_t *state)
 }
 
 #ifdef __thumb__
-/* Detour target for the first four bytes of change_work_mode: repeats the
- * two displaced instructions, calls cfw_work_mode with the mode still in
- * r0 (r4 keeps it for the stock body), and resumes at the third. */
 #define CFW_STR_(x) #x
 #define CFW_STR(x) CFW_STR_(x)
 __attribute__((naked)) void cfw_work_mode_entry(void)
@@ -3214,8 +2874,6 @@ __attribute__((naked)) void cfw_work_mode_entry(void)
         "bx r12\n\t");
 }
 
-/* Detour target for check_work_mode: repeats the displaced push.w, keeps
- * the three register arguments across the call, resumes at the mov r4, r0. */
 __attribute__((naked)) void cfw_work_mode_tick_entry(void)
 {
     __asm__ volatile(
@@ -3228,8 +2886,6 @@ __attribute__((naked)) void cfw_work_mode_tick_entry(void)
         "bx r12\n\t");
 }
 
-/* Detour target for global_system_suspend: repeats the displaced push and
- * byte load, returns 0 when the gate refuses, else resumes at mov r4, r0. */
 __attribute__((naked)) void cfw_suspend_entry(void)
 {
     __asm__ volatile(
@@ -3261,10 +2917,6 @@ CFW_COLD static cfw_view *cfw_view_state(void)
     return v;
 }
 
-/* [op][dx:i16][dy:i16]: op 0 sets the offsets, blanks the panel outside the
- * new canvas and pushes the whole frame (bit 1, the old explicit push, is
- * accepted); op 1 queries. Reply body:
- * [dx:i16][dy:i16][stock_col:i16][stock_row:i16][height_gear][depth_gear][flushes:u16]. */
 CFW_COLD static void cfw_view_cmd(const uint8_t *p, uint32_t n)
 {
     cfw_view *v = cfw_view_state();
@@ -3284,9 +2936,6 @@ CFW_COLD static void cfw_view_cmd(const uint8_t *p, uint32_t n)
         v->dx = (int16_t)dx;
         v->dy = (int16_t)dy;
         if (*(int *)(panel + FW_PANEL_POWERED) != 0) {
-            /* The rows the canvas just left keep whatever was pushed there
-             * (and a connecting host inherits the stock boot screens), so
-             * blank everything outside the new canvas and push the frame. */
             status = cfw_repush(panel);
         }
     }
@@ -3297,17 +2946,16 @@ CFW_COLD static void cfw_view_cmd(const uint8_t *p, uint32_t n)
     cfw_reply(CFW_VIEW, status, body, sizeof body);
 }
 
-/* --- IMU streaming: attitude samples sent from the display-thread tick ------ */
 typedef struct {
     uint32_t magic;
     uint8_t  active;
     uint8_t  period_ms;
-    uint16_t remaining;        /* samples left, 0xFFFF = until stopped */
+    uint16_t remaining;
     uint16_t seq;
     uint16_t pad;
     uint32_t sent;
 } cfw_imu;
-#define CFW_IMU_MAGIC 0x31554d49u  /* "IMU1" */
+#define CFW_IMU_MAGIC 0x31554d49u
 
 CFW_COLD static cfw_imu *cfw_imu_state(void)
 {
@@ -3323,7 +2971,6 @@ CFW_COLD static cfw_imu *cfw_imu_state(void)
     return m;
 }
 
-/* One IMU_SAMPLE notification: [seq:u16][word0:i32][word1:i32][pitch:i32]. */
 CFW_COLD static void cfw_imu_sample(cfw_imu *m)
 {
     uint8_t body[14];
@@ -3344,9 +2991,6 @@ CFW_COLD static void cfw_imu_sample(cfw_imu *m)
     }
 }
 
-/* [period_ms][count:u16]: start streaming `count` samples (0 stops, 0xFFFF
- * runs until stopped) every `period_ms` (10-250) on the display-thread tick.
- * Reply body: [active][period_ms][remaining:u16][sent:u32]. */
 CFW_COLD static void cfw_imu_control(const uint8_t *p, uint32_t n)
 {
     cfw_imu *m = cfw_imu_state();
@@ -3375,11 +3019,6 @@ CFW_COLD static void cfw_imu_control(const uint8_t *p, uint32_t n)
     cfw_reply(CFW_IMU_CONTROL, CFW_OK, body, sizeof body);
 }
 
-/* --- microphone: the stock PDM -> LC3 -> F1 capture session ----------------
- * [op]: 1 start, 0 stop, 2 query. Start arms a capture session on the main
- * thread the way the phone's open-mic command does; the session streams
- * [F1][seq][200 bytes LC3] notifications to the connected central until
- * stopped, or until the 200 ms pass finds no central. Reply body [recording][starts:u16][stops:u16][mode][armed]. */
 typedef struct {
     uint32_t magic;
     uint8_t  recording;
@@ -3388,36 +3027,24 @@ typedef struct {
     uint16_t stops;
     uint16_t pad;
 } cfw_mic;
-#define CFW_MIC_MAGIC 0x3243494du  /* "MIC2" */
+#define CFW_MIC_MAGIC 0x3243494du
 
-/* --- ANCS relay: the iOS notifications the stock client fetches ------------
- * The stock ANCS client runs on the temple whose state byte 0 reads 2. Its
- * request thread fetches each notification into a record (fw_abi.h) and
- * calls recv_ble_data, which applied the Even app's whitelist and posted
- * the stock popup; both of its GATT handlers also discarded every event
- * while one of the AI-family screens, the CFW's 0x10 among them, was up.
- * The CFW replaces that consumer (target hooks "ancs") and compares the
- * gate against 0xff instead of 0x10 (raw "ancs"): while the host holds the
- * lease a record goes to the phone as ANCS_RECORD notifications in the G2
- * relay's record format (SOURCE, APP, then the attributes the stock
- * requests; the phone fills in 4, 6 and 7 empty); without one it is dropped, so the
- * stock popup never draws over the scene. Actions (op 4) are refused. */
 typedef struct {
     uint32_t magic;
-    uint32_t lease_until;   /* tick the lease ends at; 0 = no lease */
-    uint16_t sent;          /* records queued for the BLE work thread, which forwards them (cfw_rx) */
-    uint16_t drops;         /* notifications dropped for want of a lease */
-    uint16_t notifications; /* records taken from the stock queue since boot */
+    uint32_t lease_until;
+    uint16_t sent;
+    uint16_t drops;
+    uint16_t notifications;
     uint8_t  send_errors;
-    uint8_t  kicks;         /* bit 0 security requested, bit 1 discovery started, since boot */
+    uint8_t  kicks;
 } cfw_ancs;
-#define CFW_ANCS_MAGIC 0x31434e41u  /* "ANC1" */
+#define CFW_ANCS_MAGIC 0x31434e41u
 #define CFW_ANCS_LEASE_TICKS (90u * 32768u)
-#define CFW_ANCS_MSG_MAX 150u       /* one ANCS_RECORD notification, F0 36 00 included */
-#define CFW_ANCS_HEAD 7u            /* F0 36 00 'A' 'N' version kind */
-#define CFW_ANCS_ATTR_FIXED 9u      /* uid, attribute id, total, offset */
+#define CFW_ANCS_MSG_MAX 150u
+#define CFW_ANCS_HEAD 7u
+#define CFW_ANCS_ATTR_FIXED 9u
 #define CFW_ANCS_CHUNK (CFW_ANCS_MSG_MAX - CFW_ANCS_HEAD - CFW_ANCS_ATTR_FIXED)
-#define CFW_ANCS_APP_FIXED 5u       /* total, offset, id length */
+#define CFW_ANCS_APP_FIXED 5u
 enum { CFW_ANCS_OP_ENABLE = 1, CFW_ANCS_OP_DISABLE = 2, CFW_ANCS_OP_QUERY = 3, CFW_ANCS_OP_ACTION = 4,
        CFW_ANCS_OP_RENEW = 5 };
 enum { CFW_ANCS_SOURCE = 1, CFW_ANCS_ATTR = 2, CFW_ANCS_APP = 3, CFW_ANCS_STATUS = 4 };
@@ -3443,15 +3070,11 @@ CFW_COLD static cfw_mic *cfw_mic_state(void)
 
 CFW_COLD static void cfw_mic_stop(cfw_mic *m)
 {
-    *FW_MIC_MODE = 1;          /* the session loop exits on its next block */
+    *FW_MIC_MODE = 1;
     m->stops++;
     m->recording = 0;
 }
 
-/* Each 200 ms pass: a capture without a phone stops at once; the idle count
- * runs while the canvas is blank or the phone is gone, and a phone gone for
- * CFW_LINK_TICKS also drops the scene, which the phone defines again when it
- * reconnects. */
 CFW_COLD static void cfw_link_tick(cfw_input *in)
 {
     cfw_mic *m = cfw_mic_state();
@@ -3489,8 +3112,8 @@ CFW_COLD static void cfw_mic_control(const uint8_t *p, uint32_t n)
         return;
     }
     if (p[0] == 1) {
-        *FW_MIC_TO_FLASH = 0;      /* chunks go to BLE, not the quick-note recorder */
-        *FW_MIC_MODE = 0;          /* stream while capturing */
+        *FW_MIC_TO_FLASH = 0;
+        *FW_MIC_MODE = 0;
         if (!(state[FW_STATE_MIC_ARM] & 4)) {
             state[FW_STATE_MIC_ARM] |= 4;
             FW_K_SEM_GIVE(state + FW_STATE_MAIN_SEM);
@@ -3519,8 +3142,6 @@ CFW_COLD static cfw_ancs *cfw_ancs_state(void)
     return a;
 }
 
-/* An expired lease must be cleared (2^31 ticks on it reads live again), but
- * not over one the BLE worker re-armed meanwhile. */
 CFW_COLD __attribute__((noinline)) static int cfw_ancs_enabled(cfw_ancs *a, uint32_t now)
 {
     uint32_t until = a->lease_until;
@@ -3560,7 +3181,6 @@ CFW_COLD static uint32_t cfw_ancs_strlen(const uint8_t *s, uint32_t max)
     return n;
 }
 
-/* ATTR [uid:u32][id][total:u16][offset:u16][chunk]; a long attribute goes out in chunks. */
 CFW_COLD static void cfw_ancs_attr(cfw_ancs *a, const uint8_t *uid, uint8_t id, const uint8_t *text, uint32_t max)
 {
     uint32_t total = text ? cfw_ancs_strlen(text, max) : 0, offset = 0;
@@ -3586,12 +3206,10 @@ CFW_COLD static void cfw_ancs_attr(cfw_ancs *a, const uint8_t *uid, uint8_t id, 
     } while (offset < total);
 }
 
-/* Runs in place of the stock recv_ble_data on the ANCS request thread, once
- * a fetched record is queued. */
 CFW_COLD int cfw_ancs_recv(uint8_t *client)
 {
     (void)client;
-    uint8_t rec[FW_ANCS_RECORD_BYTES];   /* dequeue_ancs fills all of it */
+    uint8_t rec[FW_ANCS_RECORD_BYTES];
     if (FW_DEQUEUE_ANCS(rec) != 0) {
         return 0;
     }
@@ -3603,8 +3221,6 @@ CFW_COLD int cfw_ancs_recv(uint8_t *client)
     }
     const volatile uint8_t *entry = FW_ANCS_UID_ENTRY;
     uint8_t event = rec[FW_ANCS_REC_EVENT];
-    /* The stock producer zeroes the record and writes its uid only for a removal;
-     * the uid, flags and category live in the uid-queue entry the thread is working on. */
     const volatile uint8_t *uid = event < 2 ? entry : rec + FW_ANCS_REC_UID;
     uint8_t source[8] = { event, 0, 0, 0, uid[0], uid[1], uid[2], uid[3] };
     if (entry[0] == source[4] && entry[1] == source[5] && entry[2] == source[6] && entry[3] == source[7]) {
@@ -3614,13 +3230,11 @@ CFW_COLD int cfw_ancs_recv(uint8_t *client)
     }
     cfw_ancs_send(a, CFW_ANCS_SOURCE, source, sizeof source);
     if (event >= 2) {
-        return 0;   /* removed: the uid is all there is */
+        return 0;
     }
     const uint8_t *id = rec + FW_ANCS_REC_APP_ID, *name = rec + FW_ANCS_REC_APP_NAME;
     uint32_t id_len = cfw_ancs_strlen(id, FW_ANCS_SHORT_FIELD), name_len = cfw_ancs_strlen(name, FW_ANCS_SHORT_FIELD);
     if (name_len) {
-        /* APP [total:u16][offset:u16][id_len][id][name], ahead of the attributes so the phone
-         * knows the name by the time they complete the notification. */
         uint8_t body[CFW_ANCS_APP_FIXED + 2 * FW_ANCS_SHORT_FIELD];
         body[0] = (uint8_t)name_len;
         body[1] = 0;
@@ -3651,13 +3265,6 @@ CFW_COLD int cfw_ancs_recv(uint8_t *client)
     return 0;
 }
 
-/* [op] -> reply body: the STATUS record ['A','N',1,4][enabled][side][drops:u16][sent:u16][send_errors].
- * ENABLE arms or extends the lease, RENEW extends a live one, DISABLE drops it, QUERY only answers. */
-/* The stock client is subscribed only after discover_gattp on a link at
- * security level 2, and the stock asks for that level only from its
- * dispatch thread behind flags the Even app sets (fw_abi.h). Each lease arm
- * does whichever step is missing on the temple that runs the client; the
- * host re-arms every 45 s, so a refused request is retried. */
 CFW_COLD static void cfw_ancs_kick(cfw_ancs *a)
 {
     void *conn = FW_ANCS_CONN();
@@ -3665,8 +3272,7 @@ CFW_COLD static void cfw_ancs_kick(cfw_ancs *a)
         return;
     }
     if (FW_CONN_GET_SECURITY(conn) < 2) {
-        /* ancs_security_changed re-requests after a failure on its own and
-         * reboots after ten in a row: never add a request to that run. */
+        // external(Even G1 firmware): ancs_security_changed re-requests after each failure and reboots after ten in a row, so no request may be added to that run.
         if (!*FW_ANCS_SECURITY_FAILS) {
             a->kicks |= 1;
             FW_CONN_SET_SECURITY(conn, 2);
@@ -3709,12 +3315,6 @@ CFW_COLD static void cfw_ancs_control(const uint8_t *p, uint32_t n)
     cfw_reply(CFW_ANCS_CONTROL, CFW_OK, body, sizeof body);
 }
 
-/* Called on the display thread in place of the stock refresh handler. One
- * tick: an owed whole-canvas push, an IMU sample, the tweens moved to the
- * current clock and the changed rows pushed. The tick then sleeps what is
- * left of the period (at least CFW_TICK_REST ms, so the threads below run)
- * and queues the next one; a slow frame skips ahead instead of slowing the
- * glide. */
 #define CFW_TICK_REST 2u
 CFW_COLD int cfw_display_tick(uint8_t *state, uint32_t screen, uint32_t p3, uint32_t mode)
 {
@@ -3764,7 +3364,6 @@ CFW_COLD int cfw_display_tick(uint8_t *state, uint32_t screen, uint32_t p3, uint
     return 0;
 }
 
-/* Reply body: [active][period_ms][ticks:u32][full_pushes:u32][frame_ms:u16]. */
 CFW_COLD static void cfw_anim_state(void)
 {
     cfw_anims *a = cfw_animation();
@@ -3790,19 +3389,11 @@ CFW_COLD static uint32_t cfw_popcount(uint32_t v)
     return n;
 }
 
-/* Bytes of one entry: header, one i16 per mask bit, a 4-byte curve when the
- * easing byte asks for one. */
 CFW_COLD static uint32_t cfw_anim_entry_len(const uint8_t *e)
 {
     return 6 + 2 * cfw_popcount(rd16(e + 2)) + (e[5] == CFW_EASE_CURVE ? 4u : 0u);
 }
 
-/* [period_ms][count][entries]: entry [id:u16][mask:u16][frames][easing] then
- * one i16 target per set mask bit (bits 0-7 p0..p7, 8 level, 9 width,
- * 10-12 rotation) and, for easing 0x80, the CSS cubic-bezier control bytes.
- * Tweens start from the object's current values and merge into the running
- * set by id; frames 0 applies the targets at once. The display thread
- * renders the frames. */
 CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
 {
     cfw_anims *a = cfw_animation();
@@ -3842,9 +3433,6 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
     if (p[0] >= 1) {
         a->period_ms = p[0];
     }
-    /* One frame period in clock units. A glide is `frames` of them and is
-     * taken to have started one period ago, so the tick this OBJ_ANIM
-     * queues shows the first step at once rather than an unchanged frame. */
     uint32_t unit = a->period_ms * 128u / 125u, now = cfw_clock();
     if (!unit) unit = 1;
     cfw_rect snapped = { 0, 0, 0, 0 };
@@ -3885,8 +3473,6 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
                     int16_t to = rd16s(v);
                     v += 2;
                     if (k >= CFW_ANIM_GLIDES) {
-                        /* The pivot is where the object turns, not a value
-                         * to glide: it moves at once. */
                         cfw_obj_set_value(obj, k, to);
                     } else {
                         g->to[k] = to;
@@ -3917,13 +3503,9 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
     return CFW_OK;
 }
 
-/* Commands that draw straight into the buffer's canvas rows 0..199. */
 #define CFW_DIRECT_CMDS ((1u << CFW_BLIT) | (1u << CFW_FILL) | (1u << CFW_FLUSH) | (1u << CFW_TEXT) | \
                          (1u << CFW_ASSET_DRAW) | (1u << CFW_ASSET_TEXT) | (1u << CFW_SHAPES))
 
-/* Run one command record (same bodies as the packet commands). Callers hold
- * the LCD lock, which keeps the display-thread tick out of the scene. */
-/* An asset's bytes are part of every shown object drawn from it. */
 CFW_COLD static void cfw_scene_touch_asset(cfw_objs *o, const uint8_t *p, uint32_t n)
 {
     for (uint32_t i = 0; n >= 2 && i < o->shown_count; i++) {
@@ -3968,8 +3550,6 @@ CFW_COLD static uint8_t cfw_run_record(uint8_t cmd, const uint8_t *p, uint32_t n
     }
 }
 
-/* A message is a list of records: [cmd:u8][len:u16][payload]. Returns the
- * status of the first failing record and its index in *done. */
 CFW_COLD static uint8_t cfw_run_message(const uint8_t *m, uint32_t n, uint8_t *done)
 {
     uint32_t pos = 0;
@@ -3987,8 +3567,6 @@ CFW_COLD static uint8_t cfw_run_message(const uint8_t *m, uint32_t n, uint8_t *d
         }
         uint8_t status = cfw_run_record(cmd, m + pos, len);
         if (status == CFW_PANEL_OFF) {
-            /* The pixels are in the frame buffer and go out with the whole
-             * frame when the panel comes on: keep running the message. */
             deferred = 1;
         } else if (status != CFW_OK) {
             return status;
@@ -4001,14 +3579,9 @@ CFW_COLD static uint8_t cfw_run_message(const uint8_t *m, uint32_t n, uint8_t *d
 
 #define CFW_STREAM_FIRST 0x01u
 #define CFW_STREAM_LAST  0x02u
-#define CFW_STREAM_ONCE  0x04u   /* on the LAST packet: a repeat of the message that ran last is acknowledged, not re-run */
-#define CFW_STREAM_LZ4   0x08u   /* on the FIRST packet: the message is [raw:u16] and one LZ4 block of the records */
+#define CFW_STREAM_ONCE  0x04u
+#define CFW_STREAM_LZ4   0x08u
 
-/* Decode one LZ4 block from [ip, iend) into out[0, cap): every read and
- * write is bounds checked and a match may only reach back into what was
- * written. The caller places the block at the end of the buffer it decodes
- * into, so the output runs up behind the input (LZ4's in-place margin).
- * Returns the bytes written, or -1 for a malformed block. */
 static int32_t cfw_lz4(const uint8_t *ip, const uint8_t *iend, uint8_t *out, uint32_t cap)
 {
     uint8_t *op = out, *oend = out + cap;
@@ -4024,7 +3597,7 @@ static int32_t cfw_lz4(const uint8_t *ip, const uint8_t *iend, uint8_t *out, uin
         }
         if (lit > (uint32_t)(iend - ip) || lit > (uint32_t)(oend - op)) return -1;
         while (lit--) *op++ = *ip++;
-        if (ip == iend) return (int32_t)(op - out);   /* the last sequence is literals only */
+        if (ip == iend) return (int32_t)(op - out);
         if (iend - ip < 2) return -1;
         uint32_t off = ip[0] | (uint32_t)ip[1] << 8, len = (token & 15u) + 4u;
         ip += 2;
@@ -4042,8 +3615,6 @@ static int32_t cfw_lz4(const uint8_t *ip, const uint8_t *iend, uint8_t *out, uin
     }
 }
 
-/* STREAM packet: [seq][flags][data]. FIRST data starts with [total:u16][crc:u16].
- * Only the LAST packet (or an error) is answered: [status][seq][records done]. */
 CFW_COLD static void cfw_stream(const uint8_t *p, uint32_t n)
 {
     cfw_ctx *c = cfw_context();
@@ -4082,7 +3653,6 @@ CFW_COLD static void cfw_stream(const uint8_t *p, uint32_t n)
         if (len > (uint32_t)(c->msg_total - c->msg_len)) {
             status = CFW_TOO_BIG;
         } else {
-            /* A compressed message is assembled at the end of the buffer so it can be decoded in place. */
             uint8_t *dst = buf + (c->msg_lz4 ? CFW_MSG_MAX - c->msg_total : 0) + c->msg_len;
             for (uint32_t i = 0; i < len; i++) {
                 dst[i] = data[i];
@@ -4092,7 +3662,7 @@ CFW_COLD static void cfw_stream(const uint8_t *p, uint32_t n)
         }
     }
     if (status == CFW_OK && !(flags & CFW_STREAM_LAST)) {
-        return;  /* more packets follow; no reply keeps the link pipelined */
+        return;
     }
     if (status == CFW_OK) {
         c->msg_active = 0;
@@ -4101,15 +3671,11 @@ CFW_COLD static void cfw_stream(const uint8_t *p, uint32_t n)
         } else if (cfw_crc16(buf + (c->msg_lz4 ? CFW_MSG_MAX - c->msg_total : 0), c->msg_len) != c->msg_crc) {
             status = CFW_BAD_CRC;
         } else if ((flags & CFW_STREAM_ONCE) && c->done_valid && c->done_total == c->msg_total && c->done_crc == c->msg_crc) {
-            /* The host lost our reply and sent the message again: answer as
-             * before without restarting its glides (g2flash's request ids). */
             status = c->done_status;
             body[1] = c->done_records;
         } else {
             uint32_t run = c->msg_len;
             if (c->msg_lz4) {
-                /* [raw:u16][block]: the decoded records must leave LZ4's in-place
-                 * margin, (block >> 8) + 32 bytes, below the block's start. */
                 const uint8_t *m = buf + CFW_MSG_MAX - c->msg_total;
                 uint32_t block = c->msg_total >= 2 ? c->msg_total - 2u : 0u;
                 run = c->msg_total >= 3 ? rd16(m) : 0u;
@@ -4135,7 +3701,7 @@ CFW_COLD static void cfw_stream(const uint8_t *p, uint32_t n)
     if (status != CFW_OK) {
         c->msg_active = 0;
         if (status != CFW_PANEL_OFF) {
-            c->stream_errors++;   /* a deferred message ran in full */
+            c->stream_errors++;
         }
     }
     c->last_status = status;
@@ -4161,8 +3727,6 @@ CFW_COLD static void cfw_stats(void)
     cfw_reply(CFW_STATS, CFW_OK, body, sizeof body);
 }
 
-/* [addr:u32][len]: read up to 16 bytes of memory (diagnostics for RAM
- * reclaim decisions). Reply body: the bytes. */
 CFW_COLD static void cfw_peek(const uint8_t *p, uint32_t n)
 {
     if (n < 5) {
@@ -4196,7 +3760,7 @@ CFW_COLD static void cfw_ping(void)
 CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
 {
     if (len >= 1 && cfw_stock_writes_our_ram(data, len)) {
-        cfw_context()->stock_swallowed++;  /* the stock flow would write our RAM */
+        cfw_context()->stock_swallowed++;
         return 0;
     }
     if (len < 1 || data[0] != CFW_SID) {
@@ -4273,9 +3837,6 @@ CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
         cfw_ancs_control(data + 2, len - 2);
         break;
     case CFW_ANCS_RECORD: {
-        /* The phone never sends records: these are the relay's own, queued by
-         * the ANCS thread on the stock inbound queue (enqueue_bt_data feeds
-         * this dispatcher, not the link). Hand them to the phone as they are. */
         fw_send_fn send = FW_SEND_OF(FW_GET_CTX());
         send(data, len);
         break;
@@ -4284,5 +3845,5 @@ CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
         cfw_reply(data[1], CFW_BAD_COMMAND, 0, 0);
         break;
     }
-    return 0;  /* consumed; never reaches the stock dispatcher */
+    return 0;
 }

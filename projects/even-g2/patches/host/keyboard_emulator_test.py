@@ -108,7 +108,7 @@ class KeyboardMachine:
 
     def open(self, h, c):
         self.opens.append((c.args[:2], self.read(c.args[2], 6), c.args[3]))
-        return 3  # synthetic phone=1, ring=2, keyboard=3
+        return 3
 
     def request(self, h, c):
         assert c.stack_words[0] == 0
@@ -141,7 +141,6 @@ class KeyboardMachine:
         self.pump()
 
     def drain(self):
-        # At most 32 fragments; do not advance time/create heartbeat traffic.
         for _ in range(9):
             self.tick()
 
@@ -163,7 +162,6 @@ class KeyboardMachine:
 
     def connected(self, encrypted=True):
         self.control(1)
-        # Two occupied CCBs leave the third slot for the keyboard.
         for i in range(2):
             self.h.uc.mem_write(0x20073c30 + i * 0x30 + 0x16, b"\x01")
         self.control(4, b"\x01\x06\x05\x04\x03\x02\x01")
@@ -207,13 +205,13 @@ def pairing_and_routing(m):
     assert any(p[3] == 4 and p[12:14] == b"\x35\x00" and p[24:] == struct.pack("<I", 123456) for p in m.packets)
     m.control(12, bytes.fromhex("012500"), epoch=1)
     m.drain()
-    assert m.packets[-1][12:14] == b"\x07\x00"  # encryption required
+    assert m.packets[-1][12:14] == b"\x07\x00"
     m.event(0x2c)
     m.watch()
     m.att(conn=1)
     m.att(conn=2)
     m.event(0x27, conn=2)
-    m.event(0x34)  # global ECC event must reach stock
+    m.event(0x34)
     assert m.stock_dispatches == 4
     m.att()
     m.drain()
@@ -229,9 +227,8 @@ def io_capability(m):
         ccb = m.buf(bytes(0x3d) + bytes([conn]))
         preserved = {UC_ARM_REG_R4: 0x44444444, UC_ARM_REG_R5: ccb,
                      UC_ARM_REG_R6: 0x66666666, UC_ARM_REG_R12: 0x12121212}
-        # call_address initializes XPSR, so seed APSR at the first instruction.
         entry = m.symbols["keyboard_io_cap_entry"]
-        flags = 0xa8000000  # N, C and sticky Q
+        flags = 0xa8000000
         hook = m.h.uc.hook_add(UC_HOOK_CODE, lambda uc, a, size, data:
                               uc.reg_write(UC_ARM_REG_XPSR, flags | (1 << 24)),
                               begin=entry, end=entry)
@@ -308,7 +305,7 @@ def fragments_overflow_and_oom(m):
     m.drain()
     status = [p for p in m.packets if p[3] == 1][-1]
     assert status[25:28] == bytes(3) and int.from_bytes(status[30:34], "little") == 3
-    m.att(conn=3)  # closed connId is no longer keyboard-owned
+    m.att(conn=3)
     assert m.stock_dispatches == 1
 
 
@@ -404,8 +401,6 @@ def main():
     assert layout.appended_bytes[:len(compiled)] == compiled, "build symbols do not match committed image"
     symbols = {f["name"]: layout.injection_address + f["offset"] for f in build["functions"]}
     executable = image[layout.executable_container_offset:layout.injection_container_offset + len(layout.appended_bytes)]
-    # Verify all five actual patch sites, including B.W entries which the
-    # upstream canonical manifest symbol-name parser does not recognize.
     sites = {0x4caa60: "keyboard_dm_alloc_entry", 0x4caab0: "keyboard_att_alloc_entry",
              0x60093e: "keyboard_io_cap_entry", 0x601298: "keyboard_io_cap_entry",
              0x4cc1ec: "keyboard_dispatch_entry"}

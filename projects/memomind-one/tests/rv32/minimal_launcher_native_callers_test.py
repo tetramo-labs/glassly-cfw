@@ -22,8 +22,6 @@ class Machine(FlashMachine):
   for p in range(0x0200f000,0x02016000,4096):
    if p not in existing:self.uc.mem_map(p,4096,G.u.UC_PROT_READ|G.u.UC_PROT_WRITE)
   self.uc.mem_write(0x0200fc7c,BODY[0x0439a38c-BODY_BASE:0x0439a3c8-BODY_BASE])
-  # Deliberately poison the old root/header object pointers. No path may read
-  # or forward them to LVGL after the cold-boot lifecycle replacement.
   self.uc.mem_write(0x0200fc40,struct.pack('<II',0xdeadbeef,0xdeaddead))
   for a,v in [(0x02011ce8,0x0200fc7c),(0x02011cec,0x0200fc7c),(0x02011650,0),(0x020155fc,0x0200fc7c)]:self.uc.mem_write(a,struct.pack('<I',v))
   self.uc.mem_write(0x0200fcb0,b'\x01');self.uc.mem_write(0x02011cf0,b'\x01')

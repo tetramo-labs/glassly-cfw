@@ -20,7 +20,7 @@ def capture(payload, entry, arguments=(), chip_id=None):
     uc.mem_map(0x1018000, 0x12000)
     uc.mem_write(0x1018000, payload)
     uc.mem_map(0x20000, 0x10000)
-    uc.mem_map(0xe000e000, 0x1000)  # Synthetic NVIC register page.
+    uc.mem_map(0xe000e000, 0x1000)
     for address, data in reconstruct(payload)[1].items():
         uc.mem_write(address, data)
     if chip_id is not None:

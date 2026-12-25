@@ -1,21 +1,4 @@
 #!/usr/bin/env bun
-// The g2flash demos' vector-suite.ts (revision 38 SVG paths and rotation on
-// the object cache) on a RayNeo iO through the Mac harness's bridge socket.
-// The steps are vector-cases.ts verbatim (the G2 fixtures, 576-wide
-// coordinates; the RayNeo canvas is 540×220, so the lower rows of a few
-// fixtures fall off the panel). The Bad Apple video playback of the original
-// is not ported. Every step must be APPLIED by every lens; the pixel probes
-// are host-side (tools/host/run_vector_tests.sh checks the firmware's own
-// rasterizer against them).
-//
-//     rayneo-io bridge                        # first, in another terminal
-//     bun vector-suite.ts                     # every step, 700 ms apart
-//     bun vector-suite.ts --list
-//     bun vector-suite.ts --dry-run           # encode only
-//     bun vector-suite.ts --dump FILE         # the g2flash dump format
-//     G2_PORT=7310 bun vector-suite.ts
-//
-// Needs the glassly-rayneo-cfw firmware, revision 6 or later.
 import { vectorCases, type VectorStep } from "./vector-cases";
 import { CacheLink, CfwTransport, RayNeoBridge } from "./rayneo-transport";
 import { u32 as i32, u16 } from "./vector-protocol";
@@ -67,7 +50,7 @@ const transport = new CfwTransport(bridge, 8000);
 const link = new CacheLink(transport, 3, ident.maxChunk);
 let failed = 0, sent = 0, worst = 0;
 try {
-  await link.reset();   /* one session epoch for both lenses; the fixtures' own reset step is skipped */
+  await link.reset();
   console.log(`reset: epoch ${link.epoch}, store ${link.storeKiB} KiB`);
   for (const step of steps as VectorStep[]) {
     if (step.name === "reset") continue;

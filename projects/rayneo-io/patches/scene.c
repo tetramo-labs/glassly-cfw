@@ -1,16 +1,3 @@
-/* Retained object cache (modes RESET/PUT/SHOW/HIDE) and the per-lens L8 render.
- *
- * Ported from the G2 Glassly CFW object cache. Revision 5 keeps one scene per
- * lens (cfw_lens, G2 parity: the phone sends each lens its own SHOW once any
- * element has depth; while flat, one SHOW targets both). Assets (images,
- * fonts, strings) live in the shared store, objects and the active set are
- * per lens. Each lens renders into its own 540x220 L8 canvas with 16 gray
- * levels; disp.c converts the canvases to the LCDC's 4-bit eye buffers on the
- * display thread. Text is drawn from the builtin bitmap font (font_builtin.h:
- * SF Pro 20 px, proportional, kerned, Latin-1; TEXT(15) and TEXT_INLINE(17))
- * or a cached font asset (TEXT_CACHED(16)); no LVGL object is involved
- * anywhere here.
- */
 #include "cfw.h"
 #include "font_builtin.h"
 
@@ -20,8 +7,6 @@ static int16_t rds16(const uint8_t *p) { return (int16_t)rd16(p); }
 
 #include "cache_txn.c"
 
-/* ---- store allocator (granule bitmap, first fit; assets and inline strings
- * are freed when evicted, as in the G2 scene.c) ----------------------------- */
 static uint32_t store_granules(uint32_t len) { return (len + STORE_GRANULE - 1u) / STORE_GRANULE; }
 static int store_bit(const customCfwContext *ctx, uint32_t g) { return (ctx->store_map[g >> 3] >> (g & 7u)) & 1u; }
 static void store_mark(customCfwContext *ctx, uint32_t g0, uint32_t n, int set) {
@@ -57,7 +42,6 @@ static void store_clear(customCfwContext *ctx) {
     ctx->store_used = 0;
 }
 
-/* Renderers keep the complete version while its replacement uploads. */
 static cfw_asset *asset_find(customCfwContext *ctx, uint32_t id) {
     cfw_asset *pending = 0;
     for (unsigned i = 0; i < CACHE_ASSETS; i++) {
@@ -79,9 +63,6 @@ cfw_object *object_find(cfw_lens *L, uint32_t id) {
     return 0;
 }
 
-/* ---- journal (G2 scene.c): one ring per lens of the definitions,
- * completions, evictions and drops the phone's mirror of that lens must
- * learn about. Assets are shared, so an asset event lands in both rings. ---- */
 static void journal_note_lens(cfw_lens *L, uint8_t kind, uint32_t id, uint32_t version) {
     uint32_t slot = (L->journal_head + L->journal_count) % CACHE_JOURNAL;
     if (L->journal_count == CACHE_JOURNAL) {
@@ -94,11 +75,10 @@ static void journal_note_lens(cfw_lens *L, uint8_t kind, uint32_t id, uint32_t v
     }
     cfw_journal_entry *e = &L->journal[slot];
     e->id = id;
-    e->version = version | ((uint32_t)kind << 31);   /* bit 31 = asset; versions are < 2^31 */
-    e->revision = L->revision + 1u;                   /* recorded under the revision being built */
+    e->version = version | ((uint32_t)kind << 31);
+    e->revision = L->revision + 1u;
     L->mutated = 1;
 }
-/* L = the lens of an object event; NULL = both lenses (an asset event). */
 static void journal_note(customCfwContext *ctx, cfw_lens *L, uint8_t kind, uint32_t id, uint32_t version) {
     if (L) { journal_note_lens(L, kind, id, version); return; }
     journal_note_lens(&ctx->lens[0], kind, id, version);
@@ -107,7 +87,6 @@ static void journal_note(customCfwContext *ctx, cfw_lens *L, uint8_t kind, uint3
 static cfw_lens *lens_of(customCfwContext *ctx, const cfw_object *o) {
     return (o >= ctx->lens[1].objects && o < ctx->lens[1].objects + CACHE_OBJECTS) ? &ctx->lens[1] : &ctx->lens[0];
 }
-/* After a message: every lens with notes moves to the next revision. */
 static void journal_commit(customCfwContext *ctx) {
     for (unsigned e = 0; e < 2; e++) {
         cfw_lens *L = &ctx->lens[e];
@@ -115,8 +94,6 @@ static void journal_commit(customCfwContext *ctx) {
     }
 }
 
-/* ---- eviction (G2 scene.c): unreferenced assets first, then the least
- * recently used object that is neither active nor pinned ------------------- */
 static void object_free(customCfwContext *ctx, cfw_object *o) {
     if (!txn_save_object(ctx, o)) return;
     if (o->id) journal_note(ctx, lens_of(ctx, o), JOURNAL_OBJECT, o->id, 0);
@@ -148,7 +125,6 @@ static int evict_asset(customCfwContext *ctx) {
     asset_free(ctx, &ctx->assets[best]);
     return 1;
 }
-/* Evict the LRU evictable object of lens L, or of either lens when L is NULL. */
 static int evict_object(customCfwContext *ctx, cfw_lens *L) {
     cfw_object *best = 0;
     for (unsigned e = 0; e < 2; e++) {
@@ -182,7 +158,6 @@ static cfw_asset *asset_slot(customCfwContext *ctx) {
         if (!evict_asset(ctx) && !evict_object(ctx, 0)) return 0;
     }
 }
-/* Store space, evicting unreferenced assets then LRU objects until it fits. */
 static uint32_t store_reserve(customCfwContext *ctx, uint32_t n) {
     for (;;) {
         uint32_t off = store_alloc(ctx, n);
@@ -205,8 +180,6 @@ static void lens_reset(cfw_lens *L) {
     L->mutated = 0;
 }
 
-/* RESET: the shared store and both lens scenes (a RESET targets a lens, but
- * the store is one; the phone resets both lenses together). */
 void cfw_scene_reset(customCfwContext *ctx, uint8_t cap) {
     (void)cap;
     cfw_anim_stop(ctx);
@@ -218,13 +191,12 @@ void cfw_scene_reset(customCfwContext *ctx, uint8_t cap) {
     ctx->cache_ready = 1;
 }
 
-/* ---- shape record -> object ------------------------------------------------ */
 static int shape_into(customCfwContext *ctx, cfw_object *o, const uint8_t *rec, uint32_t len) {
     if (len < 4) return 0;
     uint8_t type = rec[0];
     o->type = type;
     o->options = rec[2];
-    o->color = rec[2];              /* low nibble is the gray level */
+    o->color = rec[2];
     o->text_off = 0;
     o->text_len = 0;
     o->asset_id = o->font_id = 0;
@@ -253,15 +225,13 @@ static int shape_into(customCfwContext *ctx, cfw_object *o, const uint8_t *rec, 
         if ((uint32_t)13 + slen > len) return 0;
         if (slen) {
             uint32_t off = store_reserve(ctx, slen + 1u);
-            if (off == 0xffffffffu) return -1;     /* store full even after eviction */
+            if (off == 0xffffffffu) return -1;
             memcpy(ctx->store + off, rec + 13, slen);
             ctx->store[off + slen] = 0;
             o->text_off = off; o->text_len = slen;
         }
         o->p[0] = o->x; o->p[1] = o->y; o->p[2] = o->w; o->p[3] = o->h;
     } else if (type == SH_PATH) {
-        /* [18][flags][gray][rule][x][y][scale Q8][len][commands]: compile the
-         * commands into Q4 edges kept with the object in the store (vector.c) */
         if (len < 12) return 0;
         uint32_t clen = rd16(rec + 10);
         uint16_t scale = rd16(rec + 8);
@@ -287,11 +257,6 @@ static int shape_into(customCfwContext *ctx, cfw_object *o, const uint8_t *rec, 
     return 1;
 }
 
-/* ---- PUT entry ------------------------------------------------------------- */
-/* Byte length of one PUT entry (asset or object) at e, or 0 when it cannot be
- * sized within `avail`. Geometry records (types 1..13) are 4 + 8 i16 = 20 B
- * (G2CfwScene.Slot pads params to 8); IMAGE/TEXT 12, TEXT_CACHED 16,
- * TEXT_INLINE 13 + len, PATH 12 + count. */
 static uint32_t put_entry_len(const uint8_t *e, uint32_t avail) {
     if (avail < 1) return 0;
     if (e[0] == PUT_ASSET) {
@@ -310,8 +275,6 @@ static uint32_t put_entry_len(const uint8_t *e, uint32_t avail) {
     return 9u + rlen;
 }
 
-/* Scan one RLE image without allocating/decompressing it. A font contains
- * several such streams, so return the byte count through its last pixel. */
 static uint32_t asset_image_bytes(const uint8_t *p, uint32_t n) {
     if (n < 3 || !p[0] || !p[1]) return 0;
     uint32_t left = (uint32_t)p[0] * p[1], pos = 2;
@@ -356,8 +319,6 @@ static int put_entry(customCfwContext *ctx, cfw_lens *L, const uint8_t *e, uint3
         cfw_asset *a = asset_version(ctx, id, ver);
         if (a) {
             if (a->length != total || a->kind != akind) return ST_REFUSED;
-            /* A repeated chunk (the other lens or a retry) is a byte-identical
-             * no-op. It must never rewrite a complete asset or skip a hole. */
             if (offset < a->filled) {
                 if (dl > a->filled - offset || memcmp(ctx->store + a->offset + offset, e + 20, dl)) return ST_REFUSED;
                 a->pinned = 1;
@@ -366,8 +327,6 @@ static int put_entry(customCfwContext *ctx, cfw_lens *L, const uint8_t *e, uint3
             if (offset != a->filled || (a->state & 1)) return ST_REFUSED;
         } else {
             if (offset) return ST_REFUSED;
-            /* Preserve the displayed version, including under store pressure.
-             * An abandoned incomplete version may be replaced at offset zero. */
             for (unsigned i = 0; i < CACHE_ASSETS; i++) {
                 cfw_asset *old = &ctx->assets[i];
                 if (old->id != id) continue;
@@ -389,8 +348,6 @@ static int put_entry(customCfwContext *ctx, cfw_lens *L, const uint8_t *e, uint3
         if (a->filled == a->length) {
             if (!asset_content_valid(ctx->store + a->offset, a->length, a->kind)) { ctx->refuse_reason = REFUSE_ASSET; return ST_REFUSED; }
             a->state |= 1;
-            /* Publish only once the new version is whole. Objects resolve by
-             * id, so both eyes switch together at this commit. */
             for (unsigned i = 0; i < CACHE_ASSETS; i++) {
                 cfw_asset *old = &ctx->assets[i];
                 if (old != a && old->id == id) asset_free(ctx, old);
@@ -410,16 +367,15 @@ static int put_entry(customCfwContext *ctx, cfw_lens *L, const uint8_t *e, uint3
         uint8_t was_active = o->active, was_pinned = o->pinned;
         if (o->text_len) store_free(ctx, o->text_off, (uint32_t)o->text_len + 1u);
         if (o->path_bytes) store_free(ctx, o->path_off, o->path_bytes);
-        cfw_zero(o, sizeof(*o));              /* a new version also resets its rotation */
+        cfw_zero(o, sizeof(*o));
         o->id = pid; o->version = ver;
         o->active = was_active;
-        o->pinned = 1;                        /* the store reserve below must not evict it */
+        o->pinned = 1;
         o->flags = OBJ_VISIBLE;
         o->last_use = ++ctx->use_clock;
         int shaped = shape_into(ctx, o, e + 9, len - 9);
         o->pinned = ctx->transaction ? 1 : was_pinned;
         if (shaped <= 0) {
-            /* the previous version is gone with it: the mirror must learn that */
             if (o->id && o->version != ver) journal_note(ctx, L, JOURNAL_OBJECT, o->id, 0);
             else if (o->id) journal_note(ctx, L, JOURNAL_OBJECT, o->id, 0);
             o->id = 0;
@@ -431,11 +387,6 @@ static int put_entry(customCfwContext *ctx, cfw_lens *L, const uint8_t *e, uint3
     return ST_REFUSED;
 }
 
-/* ---- STATE (mode 40) ------------------------------------------------------- */
-/* [40][epoch][revision u32][page u16]: UNCHANGED when the phone's mirror is at
- * this lens's revision, DELTA with the journal entries after it when they fit
- * one reply, else SNAPSHOT page `page` of every resident object and complete
- * asset. Queries never touch recency. The reply's request word is the page. */
 static void scene_state(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, uint8_t *status, uint8_t *extra, uint8_t *extra_len) {
     uint16_t epoch = rd16(msg + 1);
     uint32_t revision = rd32(msg + 3);
@@ -465,7 +416,6 @@ static void scene_state(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
             }
         }
     }
-    /* snapshot page: this lens's objects by index, then complete assets */
     uint32_t per = (REPLY_EXTRA_MAX - 5u) / 13u;
     uint32_t total = 0, skip = (uint32_t)page * per, n = 0;
     uint8_t *q = extra + 5;
@@ -497,14 +447,9 @@ static void scene_state(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, 
     *status = ST_SNAPSHOT;
 }
 
-/* ---- message dispatch ------------------------------------------------------ */
 static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, uint32_t len,
                                uint8_t *status, uint16_t *request, int first, uint8_t *extra, uint8_t *extra_len);
 
-/* One lens's view of a message. `first` is set for the first targeted lens of
- * a record, so shared state (store, epoch) is touched once per record. The
- * journal revisions advance once the message has been applied, so the
- * REPLY (link.c) carries the revision that includes it. */
 int cfw_scene_message(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, uint32_t len,
                       uint8_t *status, uint16_t *request, int first, uint8_t *extra, uint8_t *extra_len) {
     ctx->refuse_reason = 0;
@@ -519,12 +464,10 @@ int cfw_scene_message(customCfwContext *ctx, cfw_lens *L, const uint8_t *msg, ui
     int applied = handled && *status == ST_APPLIED;
     if (ctx->transaction) {
         txn_end(ctx, applied);
-        if (!applied && *status == ST_CAPACITY && *extra_len) extra[0] = 0; /* evictions rolled back */
+        if (!applied && *status == ST_CAPACITY && *extra_len) extra[0] = 0;
     }
     if (applied && msg[0] != MSG_STATE && !duplicate) {
         if (msg[0] != MSG_PUT) L->scene_serial++;
-        /* A PUT changes what a lens draws only through what it journals (a
-         * definition, a completed or evicted asset, in both lenses for assets). */
         for (unsigned e = 0; e < 2; e++) if (ctx->lens[e].mutated) ctx->lens[e].scene_serial++;
     }
     if (handled && *status == ST_REFUSED && *extra_len == 0 && ctx->refuse_reason) { extra[0] = ctx->refuse_reason; *extra_len = 1; }
@@ -554,7 +497,7 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
 
     if (mode == MSG_STATE) {
         if (len < 9) return 0;
-        *request = rd16(msg + 7);                /* the page, echoed as the G2 does */
+        *request = rd16(msg + 7);
         scene_state(ctx, L, msg, status, extra, extra_len);
         return 1;
     }
@@ -568,7 +511,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
                 cfw_scene_hide(ctx, &ctx->lens[0]);
                 cfw_scene_hide(ctx, &ctx->lens[1]);
             }
-            /* [evicted][store KiB u16]: the phone sizes its asset mirror from this */
             extra[0] = 0; cfw_put16(extra + 1, (uint16_t)(ctx->store_bytes / 1024u)); *extra_len = 3;
             return 1;
         }
@@ -601,12 +543,9 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
     }
     if (epoch != ctx->stream.epoch) { *status = ST_STALE; return 1; }
 
-    /* a retried SHOW/HIDE never runs its motion twice */
     if ((mode == MSG_SHOW || mode == MSG_HIDE) && L->last_show_valid && L->last_show_request == *request) return 1;
 
     if (mode == MSG_PUT) {
-        /* one entry per PUT message on RayNeo (<= 8192 B); an asset PUT applied
-         * for the second lens finds the asset already stored and is a no-op */
         if (!blen) { *status = ST_REFUSED; return 1; }
         if (blen) { uint8_t r = (uint8_t)put_entry(ctx, L, body, blen); if (r != ST_APPLIED) *status = r; }
         if (*status == ST_APPLIED || *status == ST_CAPACITY) { extra[0] = (uint8_t)(ctx->evicted > 255u ? 255u : ctx->evicted); *extra_len = 1; }
@@ -629,11 +568,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
         if (blen < 3) { *status = ST_REFUSED; return 1; }
         uint8_t flags = body[0], bg = (uint8_t)(body[1] & 0x0f), puts = body[2];
         uint32_t off = 3;
-        /* inline PUT entries carried in the SHOW, back to back with no length
-         * prefix (G2CfwScene.showPayload); each entry's size follows from its
-         * kind and record type. Size them first to find the reference list,
-         * and pin every referenced resident object so no inline put can evict
-         * what this SHOW is about to display (G2 scene.c). */
         uint32_t puts_end = off;
         for (uint8_t i = 0; i < puts && puts_end < blen; i++) {
             uint32_t elen = put_entry_len(body + puts_end, blen - puts_end);
@@ -664,7 +598,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
             return 1;
         }
         off = puts_end + 2;
-        /* resolve the references; missing ones are listed and the scene is unchanged */
         uint16_t next[CACHE_OBJECTS];
         uint32_t missing = 0;
         extra[0] = 0; extra[1] = 0;
@@ -675,7 +608,7 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
             cfw_object *o = object_find(L, id);
             if (!o || o->version != ver) {
                 if (2u + 4u * (missing + 1u) <= REPLY_EXTRA_MAX) { cfw_put32(extra + 2 + 4 * missing, id); missing++; }
-                else extra[1] = 1;              /* more than fit */
+                else extra[1] = 1;
                 continue;
             }
             next[i] = (uint16_t)(o - L->objects);
@@ -686,7 +619,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
             *status = ST_MISSING;
             return 1;
         }
-        /* the paths the scene would show share one edge budget per lens */
         uint32_t edges = 0;
         for (uint16_t i = 0; i < count; i++) {
             const cfw_object *o = &L->objects[next[i]];
@@ -698,7 +630,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
                 if (o->type == SH_PATH && o->path_bytes) edges += ((const cfw_path *)(const void *)(ctx->store + o->path_off))->count;
             }
         if (edges > PATH_SCENE_EDGES) { *status = ST_REFUSED; ctx->refuse_reason = REFUSE_EDGES; return 1; }
-        /* ops: syntax, then targets against the incoming active set */
         uint32_t ops = off;
         for (uint32_t pos = ops; pos < blen;) {
             uint32_t n = cfw_op_len(body + pos, blen - pos);
@@ -713,7 +644,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
             uint8_t reason = 0;
             uint8_t r = cfw_op_check(ctx, L, body + pos, &reason);
             if (r != ST_APPLIED) {
-                /* undo the active marks: the displayed scene is unchanged */
                 if (!(flags & SHOW_FLAG_KEEP)) {
                     for (uint16_t i = 0; i < count; i++) L->objects[next[i]].active = 0;
                     for (uint32_t i = 0; i < L->active_count; i++) L->objects[L->active_list[i]].active = 1;
@@ -724,14 +654,12 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
             }
         }
         if (!(flags & SHOW_FLAG_KEEP)) {
-            /* departing objects freeze; the new list is in paint order */
             for (uint32_t i = 0; i < L->active_count; i++) {
                 cfw_object *o = &L->objects[L->active_list[i]];
                 if (!o->active) o->frames = 0, o->frame = 0;
             }
             for (uint16_t i = 0; i < count; i++) L->active_list[i] = next[i];
             L->active_count = count;
-            /* shown objects and their assets are the most recently used */
             uint32_t now = ++ctx->use_clock;
             for (uint16_t i = 0; i < count; i++) {
                 cfw_object *o = &L->objects[next[i]];
@@ -752,13 +680,6 @@ static int scene_message_apply(customCfwContext *ctx, cfw_lens *L, const uint8_t
     return 0;
 }
 
-/* ---- rendering into the lens canvas (ctx->canvas_buf) ---------------------- */
-/* Texture draw options (the G2 texture_cache.c): the record's color byte is
- * [inverse 0x20][transparent 0x10][ink 0..15]. The 4-bit LUT scales the
- * 0..15 source range into 0..ink (15 = identity), inverse reverses the
- * completed ramp; transparency tests the source value before the LUT, so
- * source 0 is skipped even for an inverse ramp. A color tween on an image or
- * text therefore fades it. */
 #define TEX_OPT_TRANSPARENT 0x10u
 #define TEX_OPT_INVERSE     0x20u
 static void make_lut(uint8_t options, uint8_t *lut) {
@@ -769,25 +690,14 @@ static void make_lut(uint8_t options, uint8_t *lut) {
     }
 }
 
-/* Right and bottom drawing limits (exclusive): the canvas, narrowed by a
- * TEXT_INLINE box [x][y][w][h] on each axis whose size is > 0. The box never
- * clips left or top (the G2's shapes.c rule). */
 static void text_clip(int x, int y, int w, int h, int *right, int *bottom) {
     *right = w > 0 && x + w < CFW_W ? x + w : CFW_W;
     *bottom = h > 0 && y + h < CFW_H ? y + h : CFW_H;
 }
 
-/* Blit a 4bpp pixel stream of iw*ih pixels, rows unpadded, through the LUT,
- * clipped to [0, right) x [0, bottom) (right <= CFW_W, bottom <= CFW_H).
- * `hi_first`: the first pixel of each byte is the high nibble; the builtin
- * font's raw rows are low nibble first (gen_font.py; even glyph widths keep
- * rows byte-aligned). Until revision 7 this read every stream low nibble first
- * and padded rows: cached images drew with each pixel pair swapped and odd
- * widths drifted a pixel per row. */
 static void blit_rows(customCfwContext *ctx, const uint8_t *px, uint32_t iw, uint32_t ih, int hi_first,
                       int x, int y, const uint8_t *lut, int transparent, int right, int bottom) {
     if (!ctx->canvas_buf || !iw || !ih) return;
-    /* clip once: rows [j0, j1) and columns [i0, i1) of the image land inside the limits */
     int j0 = y < 0 ? -y : 0, j1 = (int)ih;
     if (y + j1 > bottom) j1 = bottom - y;
     int i0 = x < 0 ? -x : 0, i1 = (int)iw;
@@ -799,13 +709,13 @@ static void blit_rows(customCfwContext *ctx, const uint8_t *px, uint32_t iw, uin
         uint8_t *dst = ctx->canvas_buf + (uint32_t)(y + j) * CFW_W + (uint32_t)(x + i0);
         uint32_t n = (uint32_t)j * iw + (uint32_t)i0;
         int i = i0;
-        if (n & 1u) {                               /* odd start: one pixel, then byte-aligned pairs */
+        if (n & 1u) {
             uint8_t g = hi_first ? (px[n >> 1] & 0x0f) : (px[n >> 1] >> 4);
             if (!transparent || g) *dst = ink[g];
             i++; n++; dst++;
         }
         const uint8_t *src = px + (n >> 1);
-        for (; i + 1 < i1; i += 2, dst += 2, src++) {   /* two pixels per byte; a blank byte of a glyph costs one test */
+        for (; i + 1 < i1; i += 2, dst += 2, src++) {
             uint8_t b = *src;
             if (transparent && !b) continue;
             uint8_t g0 = hi_first ? (b >> 4) : (b & 0x0f), g1 = hi_first ? (b & 0x0f) : (b >> 4);
@@ -819,19 +729,11 @@ static void blit_rows(customCfwContext *ctx, const uint8_t *px, uint32_t iw, uin
     }
 }
 
-/* Blit one cached image `[w u8][h u8][4bpp RLE]` of exactly `len` bytes at
- * (x, y), clipped as blit_rows: the RLE covers w*h pixels, runs crossing rows
- * with no row padding (G2CfwTextureCache), and each run is written straight
- * into the canvas through the LUT. Returns the image width, 0 when the stream
- * is not exactly one image; it may have drawn part of it by then, so callers
- * pass only assets asset_content_valid accepted or a glyph asset_image_bytes
- * measured. */
 static uint32_t blit_image(customCfwContext *ctx, const uint8_t *img, uint32_t len, int x, int y,
                            const uint8_t *lut, int transparent, int right, int bottom) {
     if (len < 3 || !ctx->canvas_buf) return 0;
     uint32_t iw = img[0], ih = img[1];
     if (!iw || !ih) return 0;
-    /* visible columns [i0, i1) and rows [j0, j1) of the image */
     int i0 = x < 0 ? -x : 0, i1 = right - x, j0 = y < 0 ? -y : 0, j1 = bottom - y;
     if (i1 > (int)iw) i1 = (int)iw;
     if (j1 > (int)ih) j1 = (int)ih;
@@ -873,16 +775,6 @@ static void draw_image(customCfwContext *ctx, cfw_object *o) {
     blit_image(ctx, ctx->store + a->offset, a->length, o->p[0], o->p[1], lut, (o->color & TEX_OPT_TRANSPARENT) != 0, CFW_W, CFW_H);
 }
 
-/* Draw `n` bytes of `str` glyph by glyph with a font table. A cached font
- * (G2 texture_cache.h) is `[96 x u32 offsets][RLE glyph images]` for ASCII
- * 32..127, the glyphs back to back, x advancing by the image width. The
- * builtin font (font_builtin.h, `raw`) is
- * `[224 x u32 offsets][kerning pairs][glyph [w][h][adv][raw rows]]`
- * for Latin-1 0x20..0xFF: the string's UTF-8 two-byte sequences decode to
- * Latin-1, any other non-ASCII character draws '?', x advances by the glyph's
- * advance plus the face's pair kerning, as the G2's stock font does. Bytes
- * 1..31 are explicit kerning (x += byte - 11). Pixels are clipped to
- * [0, right) x [0, bottom). 1 when drawn, 0 on a bad table. */
 #define FONT_TABLE_CHARS 96u
 
 uint8_t cfw_font_line_height(void) { return (uint8_t)FONT_BUILTIN_HEIGHT; }
@@ -900,9 +792,6 @@ static int builtin_kern(uint32_t a, uint32_t b) {
     return 0;
 }
 
-/* The next character of a builtin-font string as a Latin-1 code, `*i` moved
- * past its UTF-8 bytes; a sequence outside Latin-1 (or a stray continuation
- * byte) is '?'. */
 static uint32_t builtin_next(const uint8_t *str, uint32_t n, uint32_t *i) {
     uint32_t ch = str[(*i)++];
     if (ch < 0x80u) return ch;
@@ -911,7 +800,6 @@ static uint32_t builtin_next(const uint8_t *str, uint32_t n, uint32_t *i) {
     if ((ch == 0xC2u || ch == 0xC3u) && *i < n && (str[*i] & 0xC0u) == 0x80u) {
         code = ((ch & 0x1Fu) << 6) | (str[*i] & 0x3Fu);
     } else if (extra == 2u && *i + 1 < n && (str[*i] & 0xC0u) == 0x80u && (str[*i + 1] & 0xC0u) == 0x80u) {
-        /* three-byte sequences: the font's extra glyphs (curly quotes, dashes, ...) sit after the Latin-1 slots */
         uint32_t cp = ((ch & 0x0Fu) << 12) | ((str[*i] & 0x3Fu) << 6) | (str[*i + 1] & 0x3Fu);
         for (uint32_t k = 0; k < FONT_BUILTIN_EXTRA_COUNT; k++)
             if (font_builtin_extra[k] == cp) { code = 32u + FONT_BUILTIN_LATIN1_CHARS + k; break; }
@@ -932,12 +820,12 @@ static int draw_font_text(customCfwContext *ctx, const uint8_t *font, uint32_t f
         if (ch <= 31u) { x += (int)ch - 11; prev = 0; continue; }
         if (ch >= 32u + chars) ch = '?';
         uint32_t off = rd32(font + (ch - 32u) * 4u);
-        if (off == 0 && ch != '?') { ch = '?'; off = rd32(font + (ch - 32u) * 4u); }   /* no glyph (0x80..0x9F) */
+        if (off == 0 && ch != '?') { ch = '?'; off = rd32(font + (ch - 32u) * 4u); }
         if (off == 0 || off > flen - 3u) return 0;
         uint32_t w = font[off], h = font[off + 1];
         if (raw) {
             uint32_t rowbytes = (w + 1u) / 2u;
-            if (off + 3u + rowbytes * h > flen || (w & 1u)) return 0;   /* raw rows: byte-aligned, low nibble first */
+            if (off + 3u + rowbytes * h > flen || (w & 1u)) return 0;
             if (prev) x += builtin_kern(prev, ch);
             blit_rows(ctx, font + off + 3, w, h, 0, x, y, lut, transparent, right, bottom);
             x += (int)font[off + 2];
@@ -1010,7 +898,6 @@ static void render_object(customCfwContext *ctx, cfw_object *o) {
     }
 }
 
-/* Objects before the first animating one, in z order: the static layer. */
 static uint16_t static_prefix(const cfw_lens *L) {
     for (uint16_t k = 0; k < L->active_count; k++) {
         const cfw_object *o = &L->objects[L->active_list[k]];
@@ -1019,9 +906,6 @@ static uint16_t static_prefix(const cfw_lens *L) {
     return L->active_count;
 }
 
-/* Flat pages have identical per-eye scenes. Reuse the finished other eye
- * instead of rasterizing every glyph/shape twice. Compare actual draw state,
- * not ids/versions: two equal definitions may be at different tween phases. */
 static int scene_same(customCfwContext *ctx, const cfw_lens *a, const cfw_lens *b) {
     if (!b->canvas || !b->canvas_valid || b->raster || b->canvas_serial != b->scene_serial ||
         a->bg != b->bg || a->active_count != b->active_count) return 0;
@@ -1054,7 +938,7 @@ static void scene_render_canvas(customCfwContext *ctx, cfw_lens *L) {
     } else {
         memset(L->canvas, (uint8_t)(L->bg * 17u), (uint32_t)CFW_W * CFW_H);
         for (uint16_t k = 0; k < prefix; k++) render_object(ctx, &L->objects[L->active_list[k]]);
-        if (L->base && prefix < L->active_count) {   /* something animates on top: worth keeping */
+        if (L->base && prefix < L->active_count) {
             memcpy(L->base, L->canvas, (uint32_t)CFW_W * CFW_H);
             L->base_valid = 1;
             L->base_count = prefix;
@@ -1080,11 +964,6 @@ void cfw_scene_render(customCfwContext *ctx, cfw_lens *L) {
     cfw_page_present(ctx);
 }
 
-/* ---- immediate draws for the raster family (raster.c) ---------------------- */
-/* A raster message takes the canvas over from the scene, as on the G2
- * (scene.c raster takeover): animations freeze, the active list empties (the
- * objects stay cached), a pending tag reports, and nothing re-renders the
- * canvas until the next SHOW/HIDE. */
 void cfw_scene_takeover(customCfwContext *ctx, cfw_lens *L) {
     cfw_anim_freeze_all(L);
     for (uint32_t i = 0; i < L->active_count; i++) L->objects[L->active_list[i]].active = 0;
@@ -1096,8 +975,6 @@ void cfw_scene_takeover(customCfwContext *ctx, cfw_lens *L) {
     L->scene_serial++;
 }
 
-/* Byte length of one shape record at rec (mode 36 lists them back to back),
- * 0 when it cannot be sized within `avail`; PATH is not allowed there. */
 int cfw_scene_record_len(const uint8_t *rec, uint32_t avail) {
     if (avail < 1) return 0;
     uint8_t type = rec[0];
@@ -1110,7 +987,6 @@ int cfw_scene_record_len(const uint8_t *rec, uint32_t avail) {
     return rlen <= avail ? (int)rlen : 0;
 }
 
-/* The record's assets must be resident and complete before anything draws. */
 int cfw_scene_record_check(customCfwContext *ctx, const uint8_t *rec, uint32_t len) {
     if (cfw_scene_record_len(rec, len) != (int)len) return 0;
     uint8_t type = rec[0];
@@ -1129,7 +1005,6 @@ void cfw_scene_record_draw(customCfwContext *ctx, cfw_lens *L, const uint8_t *re
     if (!L->canvas) return;
     ctx->canvas_buf = L->canvas;
     if (rec[0] == SH_TEXT_INLINE) {
-        /* straight from the record: no store round trip */
         uint8_t lut[16];
         int x = rds16(rec + 4), y = rds16(rec + 6), right, bottom;
         make_lut(rec[2], lut);
@@ -1144,7 +1019,6 @@ void cfw_scene_record_draw(customCfwContext *ctx, cfw_lens *L, const uint8_t *re
     ctx->canvas_buf = 0;
 }
 
-/* Mode 19: an image asset at (x, y) with the texture options. 0 = no such asset. */
 int cfw_scene_draw_image_asset(customCfwContext *ctx, cfw_lens *L, uint32_t asset, int x, int y, uint8_t opt) {
     cfw_asset *a = asset_find(ctx, asset);
     if (!a || !(a->state & 1) || a->kind != ASSET_IMAGE || a->length < 2 || !L->canvas) return 0;
@@ -1157,8 +1031,6 @@ int cfw_scene_draw_image_asset(customCfwContext *ctx, cfw_lens *L, uint32_t asse
     return w != 0;
 }
 
-/* Modes 15 and 20: `n` bytes of text with a font asset (0 = the builtin
- * font) at (x, y). 0 = no such font or a glyph the font lacks. */
 int cfw_scene_draw_string(customCfwContext *ctx, cfw_lens *L, uint32_t font, int x, int y, uint8_t opt, const uint8_t *str, uint32_t n) {
     if (!L->canvas) return 0;
     uint8_t lut[16];

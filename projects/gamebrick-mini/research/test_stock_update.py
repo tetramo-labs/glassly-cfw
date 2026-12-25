@@ -38,7 +38,6 @@ with contextlib.redirect_stdout(io.StringIO()):
     for mode in ('install','restore'):
         wrong=NOR(corrupt);fails(lambda:program_image(wrong,original,target,mode));assert not wrong.erased
     bad=NOR(original,bad_erase=True);fails(lambda:program_image(bad,original,target,'install'));assert bad.pages==0
-    # Live path: runtime storage may differ from the backup; everything else must match.
     import random;rng=random.Random(7);drift=bytearray(original)
     for _,s,l,_ in STORAGE:drift[s:s+l]=rng.randbytes(l)
     live=NOR(drift);saved={}
@@ -60,7 +59,6 @@ with contextlib.redirect_stdout(io.StringIO()):
     mutated=NOR(original)
     fails(lambda:program_image(mutated,original,target,'install',save_before=lambda _: (_ for _ in ()).throw(RuntimeError('Backup storage unavailable'))))
     assert not mutated.erased
-# Validation must reject before even calling the native USB API.
 class NeverUSB:
     def __getattr__(self,name):raise AssertionError('USB should not be reached')
 t=Transport(NeverUSB(),sectors)

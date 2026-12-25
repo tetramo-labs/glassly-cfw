@@ -1,15 +1,10 @@
-// RFCOMM channels to a paired Bluetooth Classic device on macOS (IOBluetooth), for the MemoMind One flasher.
-// Every call must come from the process's main thread: channel callbacks arrive on the main run loop, which the
-// waits below pump, as the research tool's MacRFCOMMTransport did for the hardware-verified installs.
-// mm_open returns a handle > 0 or -1; mm_read returns the byte count, 0 on timeout, -1 once the channel failed;
-// mm_write returns 0 or -1. After -1, mm_error describes the failure.
+// external(macOS): IOBluetooth delivers channel callbacks on the main run loop, so every call must come from the main thread.
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <Foundation/Foundation.h>
 #import <IOBluetooth/IOBluetooth.h>
 
 static char errorText[1024];
-// Sessions are never released: IOBluetooth does not retain channel delegates, and a timed-out open or write can
-// still call back later.
+// external(macOS): IOBluetooth does not retain channel delegates, and a timed-out open or write can still call back, so sessions are never released.
 static NSMutableArray *sessions;
 
 static const NSUInteger ReceiveLimit = 1 << 20;
@@ -129,8 +124,6 @@ static int writeDevices(NSArray *devices, char *out, int capacity) {
   return (int)bytes.length;
 }
 
-// Lines of "address<TAB>name<TAB>class-of-device\n" for the paired-device cache. Reads local records only; no scan,
-// no connection. A Bluetooth LE pairing has class 0.
 int mm_paired(char *out, int capacity) {
   @autoreleasepool {
     errorText[0] = 0;
@@ -164,11 +157,8 @@ int mm_paired(char *out, int capacity) {
 }
 @end
 
-// Never released either: IOBluetooth does not retain inquiry delegates.
 static NSMutableArray *inquiries;
 
-// A Bluetooth Classic inquiry of `seconds` with name requests, in the same lines as mm_paired. No connection
-// is made and nothing is paired.
 int mm_inquiry(char *out, int capacity, int seconds) {
   @autoreleasepool {
     errorText[0] = 0;
@@ -181,8 +171,6 @@ int mm_inquiry(char *out, int capacity, int seconds) {
     inquiry.updateNewDeviceNames = YES;
     IOReturn status = [inquiry start];
     if (status != kIOReturnSuccess) return fail([NSString stringWithFormat:@"Bluetooth search could not start (0x%08x)", status]);
-    // With name requests the inquiry keeps running until every name is resolved or given up, so stop it
-    // ourselves once the inquiry length has passed and report what it found.
     if (!pump(now() + inquiry.inquiryLength + 8, ^{ return delegate.complete; })) {
       [inquiry stop];
       pump(now() + 5, ^{ return delegate.complete; });
@@ -191,8 +179,6 @@ int mm_inquiry(char *out, int capacity, int seconds) {
   }
 }
 
-// Opens the RFCOMM channel of the device's SDP record for uuid16 (cached record first, else a fresh query),
-// or channelID directly when it is 1...30.
 int mm_open(const char *address, int uuid16, int channelID, int timeoutMs) {
   @autoreleasepool {
     errorText[0] = 0;
@@ -225,7 +211,6 @@ int mm_open(const char *address, int uuid16, int channelID, int timeoutMs) {
           session.sdpPending = NO;
           return fail([NSString stringWithFormat:@"SDP query could not start (0x%08x)", status]);
         }
-        // The research Mac saw a fresh query fill the cache without ever calling its completion.
         if (!pump(deadline, ^{ return (BOOL)(!session.sdpPending || [device getServiceRecordForUUID:uuid]); })) {
           [session failWith:@"SDP query timed out"];
           return fail(@"SDP query timed out; are the glasses switched on and close?");
@@ -268,8 +253,6 @@ const char *mm_source(int handle) {
   return session ? session.source.UTF8String : "";
 }
 
-// Sends data in MTU-sized writes, each awaited. Any failure closes the channel: the glasses may already hold part
-// of the data, so the caller must not resend.
 int mm_write(int handle, const char *data, int length, int timeoutMs) {
   @autoreleasepool {
     errorText[0] = 0;
@@ -323,7 +306,6 @@ int mm_read(int handle, char *out, int capacity, int timeoutMs) {
   }
 }
 
-// Closes this channel only; the baseband link, which the other service's channel may share, stays up.
 void mm_close(int handle) {
   @autoreleasepool {
     MMSession *session = lookup(handle);

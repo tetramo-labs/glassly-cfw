@@ -13,7 +13,6 @@ SOURCE = ROOT/"captures/firmware/ota-1.0.3.127-glassly-text.bin"
 
 
 def synthetic_blob(size=80):
-    # Container fixture only, not an executable graphics runtime.
     blob = bytearray(b"\x01\x00"*(size//2))
     if size >= 68:
         blob[64:68] = g.DISPLACED_LOAD

@@ -1,5 +1,3 @@
-/* Test-only original G2 host adapter. Source revision/hashes checked by runner.
- * Includes the pinned upstream host stubs, never firmware entry points. */
 #define main g2_unused_host_suite_main
 #include G2_REFERENCE_SOURCE
 #undef main

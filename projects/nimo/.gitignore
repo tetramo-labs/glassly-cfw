@@ -1,4 +1,3 @@
-# Vendor firmware, captures, extracted images, toolchains and build output stay local.
 captures/
 analysis/extracted/
 analysis/ghidra/

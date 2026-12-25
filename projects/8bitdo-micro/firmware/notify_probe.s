@@ -12,7 +12,6 @@
 .Lclear_idle:
 .org 0x12e50
 .Lecho:
-    // Matched FF13 event: r5 handle, r6 handle+value length, old sp+36 value.
     push {r4,r5,r6,r7,lr}
     sub sp, #28
     bl .Lclear_idle

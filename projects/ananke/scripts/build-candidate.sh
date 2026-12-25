@@ -1,5 +1,4 @@
 #!/bin/sh
-# Offline only: no USB access, writer, or install command.
 set -eu
 cd "$(dirname "$0")/.."
 sh scripts/check-firmware-component.sh

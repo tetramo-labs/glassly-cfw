@@ -1,12 +1,7 @@
 import Foundation
 import CoreBluetooth
 
-// Local, bounded GATT diagnostic. Only an explicitly selected peripheral can
-// be connected. Modes that write FF13 values are explicit: keepalive, echo,
-// buttons (A1 start after subscription; A0 stop before disconnect).
 struct ButtonDecoder {
-    // YC3121 Zero 2 user-confirmed ordered tap capture, 2026-11-05.
-    // docs/evidence/buttons-probe-mapping.json; never import other devices' masks.
     static let mapping: [(UInt32, String)] = [
         (0x2000, "A"), (0x1000, "B"), (0x0010, "X"), (0x0020, "Y"),
         (0x0200, "Up"), (0x0100, "Down"), (0x0080, "Left"), (0x0040, "Right"),
@@ -176,8 +171,6 @@ final class Probe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard !finished, target == nil else { return }
         let localName = ad[CBAdvertisementDataLocalNameKey] as? String ?? ""
         let cachedName = peripheral.name ?? ""
-        // Startup passes "80EL" plus NUL padding to command 04, independently
-        // of the USB/classic model-name pointer. This is a candidate, not ID proof.
         let names = [localName, cachedName].map { $0.trimmingCharacters(in: .controlCharacters) }
         let candidate = names.contains {
             $0 == "80EL" || $0.lowercased().replacingOccurrences(of: " ", with: "").contains("zero2")

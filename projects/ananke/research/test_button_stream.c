@@ -47,7 +47,6 @@ int main(void) {
     assert(poll(&s, 0xffffffffu) == 1);
     assert(keys(packet_count - 1) == 0xffffffffu);
 
-    /* Backpressure retains press followed by release, including an unsent baseline. */
     reset(&s);
     blocked = 1;
     assert(poll(&s, 0) == -1);
@@ -59,7 +58,6 @@ int main(void) {
     assert(keys(0) == 0 && keys(1) == 0x80000001u && keys(2) == 0);
     assert(packets[0][3] == AG_FLAG_BASELINE && packets[1][3] == 0);
 
-    /* Overflow drops old transitions, explicitly flags loss and retains the final release. */
     reset(&s);
     blocked = 1;
     for (i = 0; i < 40; i++) assert(poll(&s, i + 1) == -1);
@@ -71,7 +69,6 @@ int main(void) {
     assert(keys(AG_QUEUE_CAPACITY - 1) == 0);
     assert(poll(&s, 0) == 0);
 
-    /* CCC off/on, epoch changes and reused connection handles discard stale presses. */
     reset(&s);
     blocked = 1;
     assert(poll(&s, 1) == -1);

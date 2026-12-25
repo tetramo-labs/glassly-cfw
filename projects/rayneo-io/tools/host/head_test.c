@@ -10,7 +10,7 @@ customCfwContext *cfw_ctx_peek(void) { return active; }
 static int rebonding, stock_wakes;
 static void test_handle(void *handler, const void *arg) {
     assert(handler == &context); stock_calls++;
-    if (rebonding) return; /* reproduces the stock early return that defeated v12 */
+    if (rebonding) return;
     const TIONativeMessage *message = arg;
     if (message && message->reserved == 2) stock_wakes++;
 }
@@ -82,7 +82,7 @@ int main(void) {
     active = &context;
     deliver(2); assert(stock_calls == 2 && pushes == 0);
     rebonding = 1; int wakes = stock_wakes;
-    context.queried = 1; /* page remains closed: looking up must still open it */
+    context.queried = 1;
     deliver(2);
     assert(pushes == 1 && flushes == 1);
     const uint8_t up[] = {7, 12, 2, 0x78, 0x56, 0x34, 0x12};
@@ -90,13 +90,13 @@ int main(void) {
     deliver(1); assert(pushes == 2 && packet[1] == 15 && flushes == 2);
     deliver(0); deliver(3);
     assert(stock_calls == 6 && pushes == 2 && flushes == 2);
-    context.uplink_tail = UPLINK_QUEUE - 2; /* protect reply reserve */
+    context.uplink_tail = UPLINK_QUEUE - 2;
     deliver(2); assert(stock_calls == 7 && pushes == 2 && flushes == 3);
     assert(stock_wakes == wakes && context.head_events == 3 && context.head_direction == 2);
     TIONativeMessage wrong = {0}; wrong.id = 0x1c; wrong.reserved = 2;
     cfw_head_hook(&context, &wrong); cfw_head_hook(&context, NULL);
     assert(stock_calls == 9 && pushes == 2 && context.head_events == 3);
-    prefs[0x2f] = 73; /* crown must survive head configuration */
+    prefs[0x2f] = 73;
     cfw_head_angle(&context, 45); assert(context.head_config_status == 1 && prefs[0x2d] == 1 && prefs[0x2e] == 45 && writes == 2 && applies == 1);
     assert(context.head_armed && (context.sensor_users & SENSOR_HEAD) && acquired == 1);
     cfw_head_angle(&context, 45); assert(writes == 2 && applies == 2);

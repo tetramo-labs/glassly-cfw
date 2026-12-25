@@ -66,7 +66,6 @@ def apply_patch(source, manifest):
     output = repack(source, {i: bytes(body) for i, body in bodies.items()})
     require(sha(output) == expected_output, "Rebuilt output differs from pinned output SHA-256")
     rebuilt, rebuilt_streams = unpack_ota(output)
-    # Independently account for every decompressed byte, including untouched images.
     for i in range(7):
         expected = bytes(bodies[i]) if i in bodies else streams[i]["raw"][32:]
         require(rebuilt_streams[i]["raw"][32:] == expected, "Unexpected reconstructed body change")

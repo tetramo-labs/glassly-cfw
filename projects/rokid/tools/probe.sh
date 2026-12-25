@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Read-only snapshot of Rokid Glasses state for the Glassly launcher route.
-# Usage: tools/probe.sh [adb serial]   Writes probes/<timestamp>/ next to this script.
 set -uo pipefail
 
 serial="${1:-}"

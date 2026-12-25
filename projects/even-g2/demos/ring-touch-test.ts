@@ -1,6 +1,4 @@
 #!/usr/bin/env bun
-// Live acceptance test: event 14 is ring finger-down, NOT long-press (9).
-// bun ring-touch-test.ts [--timeout 120] [--count 3]
 import { G2Session, buildCreateStartUpPageContainer, buildShutDown, querySettings } from "g2-kit/ble";
 import { startHeartbeat } from "g2-kit/ui";
 import { findLenDelimField, queryGlasslyCfw } from "./glassly-cfw";
@@ -35,8 +33,6 @@ async function main(): Promise<number> {
   const lease = async (op: 5 | 6) => {
     for (const arm of ["L", "R"] as const) {
       const m = nextMagic();
-      // Settings replies are master/right-only. The left write still acquires
-      // its independent lease, which is needed when the ring connects there.
       const ack = await session.sendPb(9, framebufferLease(op, m), m, { arm, ackTimeoutMs: arm === "L" ? 200 : 5000 });
       if (arm === "R" && !ack)
         throw new Error(`${arm}: lease ${op} not acknowledged`);
@@ -61,8 +57,6 @@ async function main(): Promise<number> {
       const tick = validRi ? new DataView(ri.buffer, ri.byteOffset, ri.byteLength).getUint32(8, true) : undefined;
       const type = Number(ev.eventType);
       console.log(`${new Date().toISOString()} ${ev.kind} ${names[type] ?? type} type=${type} source=${source ?? "n/a"}${validRi ? ` wire=${ri[4]} aux=${ri[5]} speed=${ri[6]} tick=${tick}` : ""} pb=${Buffer.from(frame.pb).toString("hex")}`);
-      // Older event-14 firmware leaves source unspecified; the event ID itself
-      // is ring-specific. New RI reports must also agree on wire type 10.
       if (ready && ev.kind === "sys-event" && type === 14 && (source === 0 || source === 2) &&
           (!ri || (validRi && ri[4] === 10)) && (tick === undefined || !seenTicks.has(tick))) {
         if (tick !== undefined) seenTicks.add(tick);

@@ -33,7 +33,6 @@ def main():
              '-fsanitize=address,undefined', 'tests/test_boot_reader.c',
              '-framework', 'IOKit', '-framework', 'CoreFoundation',
              '-o', str(build / 'test_boot_reader')])
-        # Parser-only test includes the tool but never invokes its device code.
         subprocess.run([str(build / 'test_boot_reader')], cwd=ROOT, check=True,
                        capture_output=True, text=True)
         print('Boot response CRC/address/length/status parser checks passed (no hardware access)')

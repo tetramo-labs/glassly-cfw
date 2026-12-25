@@ -54,8 +54,6 @@ def check_container(data):
         packed = data[offset:offset + packed_size]
         require(packed[:5] == bytes.fromhex('5d00800000'), f'stream {index} LZMA profile')
         require(struct.unpack_from('<Q', packed, 5)[0] == size, f'stream {index} LZMA length')
-        # Raw LZMA1 with the header's own properties: older liblzma builds reject .lzma streams that carry
-        # both the size field and an end marker, as these do.
         props, dict_size = packed[0], int.from_bytes(packed[1:5], 'little')
         require(props < 225, f'stream {index} LZMA properties')
         pb, rest = divmod(props, 45)
@@ -66,8 +64,6 @@ def check_container(data):
             raw = decoder.decompress(packed[13:], max_length=size)
         except lzma.LZMAError as e:
             raise FlashError(f'Bundled MemoMind firmware stream {index} does not decompress: {e}') from e
-        # The declared size terminates each stream (most carry no end marker); the container's CRC32s and the
-        # pinned image hash cover integrity.
         require(len(raw) == size and not decoder.unused_data, f'stream {index} end boundary')
         if index:
             words = struct.unpack_from('<8I', raw)

@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// struct.pack fixtures checked by verbatim pinned G2mode8 dispatch; child calls mocked.
-// SourceSHA256 94722d8cace415d9e6edb160e282ea654befca75d6d376499d7aa1c627e3d3f6
-// Evidence analysis/bundle-swift-20261102/reference.json
 enum BundleReferenceVectors {
     static let cases: [(name: String, children: [String], wire: String)] = [
         ("empty", [], "0800"),

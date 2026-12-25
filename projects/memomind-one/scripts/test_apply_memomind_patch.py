@@ -15,7 +15,6 @@ class PatchTests(unittest.TestCase):
         cls.source = STOCK.read_bytes()
         _, cls.streams = unpack_ota(cls.source)
         body = cls.streams[3]["raw"][32:]
-        # Deliberately meaningless, in-memory byte edit: never emitted or flashed.
         changed = bytes([body[0] ^ 1]) + body[1:]
         cls.expected = repack(cls.source, {3: changed})
         cls.manifest = {"format": "memomind-body-patch-v1", "source_sha256": sha(cls.source),

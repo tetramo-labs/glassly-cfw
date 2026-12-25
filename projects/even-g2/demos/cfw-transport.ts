@@ -1,15 +1,3 @@
-// SID-0xf0 message-stream transport for the demos (GLASSLYCFW/31, g2flash
-// patches/message_transport.c). Custom payloads no longer ride an EvenHub
-// image container: each payload is one record in a stream of packets written
-// to the LEFT arm, the options byte selects both lenses (the right lens is
-// reached over the frame bridge) and each lens answers with an ACK or NACK
-// notification through the left arm. `send_message_probe.py --dry-run` in the
-// repository root prints the same packets for the same input.
-//
-// Each record is deflated on its own (zlib finishing with a SYNC_FLUSH, never
-// Z_FINISH) and flagged RESET_CONTEXT, so the glasses start a fresh inflater
-// per message; the phone apps keep one context across messages instead, but
-// the demos favour simplicity over the per-message init cost.
 import { deflateSync, constants } from "node:zlib";
 import type { G2Session } from "g2-kit/ble";
 import { sendFrames } from "g2-kit/ble";
@@ -21,7 +9,6 @@ const FLAG_COMPRESSED = 4;
 const FLAG_RESET_CONTEXT = 8;
 const PACKET_RESET = 0x80;
 const PACKET_END = 0x40;
-/** Stream bytes per packet: the firmware caps a packet at 252, the demos' BLE writes at 232 payload bytes. */
 const CHUNK = 229;
 
 export function crc16(bytes: Uint8Array): number {
@@ -33,7 +20,6 @@ export function crc16(bytes: Uint8Array): number {
   return crc;
 }
 
-/** One stream record: `[flags][len:u16][crc16 of the plain message][body]`. */
 export function record(message: Uint8Array, targets = LENS_BOTH): Uint8Array {
   if (message.length > 0xffff) throw new Error(`message of ${message.length} bytes exceeds the 65535-byte record limit`);
   const crc = crc16(message);
@@ -46,7 +32,6 @@ export function record(message: Uint8Array, targets = LENS_BOTH): Uint8Array {
   return out;
 }
 
-/** Split a stream into `[aa 21 seq len+2 1 1 f0 0][options][chunk][crc16 LE]` packets. */
 export function packets(stream: Uint8Array, sequence: number, targets = LENS_BOTH, chunk = CHUNK): Uint8Array[] {
   const out: Uint8Array[] = [];
   let offset = 0, index = 0;
@@ -69,10 +54,8 @@ export function packets(stream: Uint8Array, sequence: number, targets = LENS_BOT
 }
 
 export interface Ack { success: boolean; streamId: number; ordinal: number; lens: number; size: number; crc: number }
-/** Kind-5 object-cache reply (GLASSLYCFW/38): sent by each lens before its ACK. */
 export interface CacheReplyFrame { streamId: number; ordinal: number; lens: number; reply: Reply }
 
-/** Parse a raw notify frame into the ACK/NACK it carries, or null. */
 export function parseAckFrame(raw: Uint8Array): Ack | null {
   if (raw.length < 19 || raw[0] !== 0xaa || raw[3] + 8 !== raw.length || raw[6] !== CFW_SID) return null;
   const body = raw.subarray(8, raw.length - 2);
@@ -83,7 +66,6 @@ export function parseAckFrame(raw: Uint8Array): Ack | null {
     size: body[5] | (body[6] << 8), crc: body[7] | (body[8] << 8) };
 }
 
-/** Parse a raw notify frame into the cache reply it carries, or null. */
 export function parseReplyFrame(raw: Uint8Array): CacheReplyFrame | null {
   if (raw.length < 15 || raw[0] !== 0xaa || raw[3] + 8 !== raw.length || raw[6] !== CFW_SID) return null;
   const body = raw.subarray(8, raw.length - 2);
@@ -94,7 +76,6 @@ export function parseReplyFrame(raw: Uint8Array): CacheReplyFrame | null {
   return reply ? { streamId: body[1], ordinal: body[2] | (body[3] << 8), lens: body[4], reply } : null;
 }
 
-/** ACK-gated sender: one stream per payload, both lenses must ack. */
 export class CfwTransport {
   private sequence = Math.floor(Math.random() * 256);
   private waiter: ((ack: Ack) => void) | undefined;
@@ -109,13 +90,10 @@ export class CfwTransport {
     });
   }
 
-  /** Outcome of the last send: which lenses acked, which NACKed, or a timeout. */
   lastOutcome = "";
-  /** Cache replies (kind 5) of the last send, by lens (1 = left, 2 = right). */
   lastReplies = new Map<number, Reply>();
   private currentStream = -1;
 
-  /** Resolves true when every targeted lens acked, false on NACK or timeout (see lastOutcome). */
   async send(payload: Uint8Array, targets = LENS_BOTH): Promise<boolean> {
     const streamId = this.sequence;
     const frames = packets(record(payload, targets), streamId, targets);
@@ -158,23 +136,14 @@ export class StaleEpochError extends Error {
   constructor(public readonly lens: number, public readonly epoch: number) { super(`lens ${lens === 1 ? "L" : "R"} is at cache epoch ${epoch}`); }
 }
 
-/**
- * Object-cache session over the transport: owns the epoch both lenses share,
- * fills it into every cache message and turns replies into results. A RESET
- * hands the phone-chosen epoch to both lenses; any lens that later answers
- * STALE (its cache was lost with the lease or rebooted) raises StaleEpochError
- * so the caller can reset and rebuild.
- */
 export class CacheLink {
   epoch = 0;
-  /** Smallest asset store among the lenses, in KiB, learned from the RESET replies. */
   storeKiB = 0;
   private request = 1;
   constructor(private readonly transport: CfwTransport, public targets = LENS_BOTH) {}
 
   nextRequest(): number { const r = this.request; this.request = this.request >= 0xffff ? 1 : this.request + 1; return r; }
 
-  /** Empty both caches and adopt one fresh session epoch. */
   async reset(): Promise<void> {
     this.epoch = 1 + Math.floor(Math.random() * 0xfffe);
     const replies = await this.send(control.reset(this.nextRequest(), CHUNK + 10), { expectEpoch: false });
@@ -182,12 +151,6 @@ export class CacheLink {
     this.storeKiB = Math.min(...[...replies.values()].map((r) => r.storeKiB ?? 0));
   }
 
-  /**
-   * Send one message. Cache messages get the session epoch and must be answered
-   * APPLIED/UNCHANGED/DELTA/SNAPSHOT by both lenses; a STALE reply throws
-   * StaleEpochError, any other status throws with the reply text. Non-cache
-   * messages are passed through.
-   */
   async send(message: Uint8Array, o: { expectEpoch?: boolean; allow?: number[] } = {}): Promise<Map<number, Reply>> {
     const cache = isCacheMessage(message);
     const wire = cache ? withEpoch(message, this.epoch, this.nextRequest()) : message;

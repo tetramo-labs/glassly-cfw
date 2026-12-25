@@ -86,7 +86,6 @@ def main():
                 preserved={p['expression'].replace('memo_immediate(', 'cfw_shapes_immediate(') for p in ported}
                 geometric_lines={383,389,390,391,392,393,395,397,399,401,410,413,415,422}
                 selected=[p for p in row['assertions'] if p['line'] in geometric_lines and p['expression'] in preserved]
-                # Header CHECK macro must not count; exactly fourteen original sites are retained.
                 if len(selected)!=14:raise RuntimeError('Geometric predicate identity changed')
                 row['ported_assertion_sites']=[p['line'] for p in selected]
                 row['test_groups'][0].update(status='unimplemented',ported_assertion_sites=14,
@@ -269,9 +268,6 @@ def main():
             rows[-1]['status']='unimplemented'
             rows[-1]['scope']='offline asset/fixture generation pipeline preserved; MemoMind scene/session replay implemented; live transport and native integration verification remain incomplete'
             rows[-1]['dependencies']=['Bun/dependency tree','GIF or prepared SVG video corpus','ffmpeg/Potrace for preparation','Native MemoMind live scene/device verification']
-    # Preserve every original row/predicate and its technical port status. Scope is
-    # independent: keyboard/HOGP accessory support was explicitly excluded by the
-    # user on 2026-11-01. Mixed settings/routing tests remain required unchanged.
     keyboard_files={'patches/host/keyboard_host_test.c',
                     'patches/host/keyboard_emulator_test.py',
                     'demos/keyboard.test.ts','demos/keyboard.ts'}

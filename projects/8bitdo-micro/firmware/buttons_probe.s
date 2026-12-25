@@ -2,7 +2,6 @@
 .cpu cortex-m0
 .thumb
 .text
-// Micro-derived hooks and symbols; only hooks/count/tail are copied.
 .org 0x1930
     bl .Lcontrol
 .org 0x1b06
@@ -42,7 +41,6 @@
     bl .Lstock_connect
     pop {r4,pc}
 .Lcontrol:
-    // Matched FF13 write. A1 starts a new session, A0 stops. Other values ignored.
     push {r4,lr}
     bl .Lclear_idle
     cmp r6, #3
@@ -61,7 +59,6 @@
 .Lcontrol_done:
     pop {r4,pc}
 .Lpoll:
-    // Timer owner, ahead of OEM input congestion gates. 48-byte local frame.
     push {r4,r5,r6,r7,lr}
     sub sp, #28
     str r0, [sp, #24]
@@ -79,7 +76,6 @@
     bl .Lclear_idle
     bl .Lcancel_watchdog
     bl .Lgpio
-    // Whole-mask, two-consecutive-sample qualification; no millisecond claim.
     ldr r1, [r4]
     str r0, [r4]
     cmp r0, r1
@@ -122,7 +118,7 @@
     ldr r0, [r0]
     movs r1, #64
     tst r0, r1
-    beq .Ldone             // Retain queue until command-09 zero-status ACK.
+    beq .Ldone
     movs r0, #0
     strb r0, [r4, #13]
     ldrb r0, [r4, #10]
@@ -139,7 +135,7 @@
     cmp r0, #0
     bne .Lrestore
     bl .Lcapacity
-    cmp r0, #13            // IPC header 3 + handle 2 + packet 8; reserve one.
+    cmp r0, #13
     bls .Lrestore
     ldr r0, .Ldescriptor
     str r0, [sp]
@@ -149,12 +145,12 @@
     ldrh r0, [r0]
     ldr r1, .Ltag
     orrs r0, r1
-    str r0, [sp, #8]       // handle LE16, 47 05
-    ldrh r0, [r4, #10]     // Sequence and flags.
+    str r0, [sp, #8]
+    ldrh r0, [r4, #10]
     ldrb r1, [r4, #8]
     lsls r1, r1, #2
     adds r1, #16
-    ldr r1, [r4, r1]       // Complete Micro 32-bit raw mask.
+    ldr r1, [r4, r1]
     mov r2, r1
     lsls r1, r1, #16
     orrs r0, r1
@@ -162,7 +158,7 @@
     str r0, [r4, #80]
     lsrs r2, r2, #16
     str r2, [sp, #16]
-    str r2, [r4, #84]      // Retain full in-flight record until ACK/reset.
+    str r2, [r4, #84]
     ldr r5, .Lack
     ldr r0, [r5]
     movs r1, #64
@@ -186,7 +182,7 @@
     msr primask, r7
 .Ldone:
     ldr r0, [sp, #24]
-    bl .Lstock_input       // Preserve OEM reports and its return/idle policy.
+    bl .Lstock_input
     add sp, #28
     pop {r4,r5,r6,r7,pc}
 .balign 4

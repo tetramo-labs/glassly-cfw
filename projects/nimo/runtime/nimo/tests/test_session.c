@@ -1,8 +1,3 @@
-/* The real router handler, UI-task jobs, scene session and portable scene
- * core against host stand-ins for the stock functions: acquire, scene
- * messages and the rows each present flushes, per-eye filtering, the pump
- * timer, release and the transfer checksum. Prints the identity JSON and the
- * checksum reply for the runner to check independently. MIT. */
 #include "host_stock.h"
 #include <assert.h>
 #include <setjmp.h>
@@ -27,7 +22,6 @@ static host_reply *command(uint32_t key, const uint8_t *payload, uint32_t len)
 
 static nimo_session *session(void) { return NIMO_RAM->session; }
 
-/* Scene message with the session's epoch and a fresh request id (modes 37..41). */
 static host_reply *scene(uint8_t *msg, uint32_t len)
 {
     if (msg[0] >= 37 && msg[0] <= 41 && len >= 5 && session()) {
@@ -56,7 +50,6 @@ static void acquire(void)
     host_reply *r = command(KEY_ACQUIRE, 0, 0);
     assert(r->key == KEY_ACQUIRE && r->len == 4 && r->data[0] == STATUS_OK && r->data[1] == 0);
     assert(NIMO_RAM->owned == 1 && session() && host.timer_live);
-    /* the canvas is the stock buffer the indices no longer name */
     assert(NIMO_RAM->pinned && nimo_host_fb_front == nimo_host_fb_back && nimo_host_fb_back == NIMO_RAM->back);
     assert(session()->shadow == nimo_host_fb[NIMO_RAM->back ^ 1u]);
 }
@@ -75,7 +68,6 @@ static void reset_scene(void)
     assert(cache_status(scene(m, sizeof m)) == 0);
 }
 
-/* PUT one filled rectangle object. */
 static void put_rect(uint32_t id, int x, int y, int w, int h, unsigned color)
 {
     uint8_t m[34] = { 37 };
@@ -87,7 +79,6 @@ static void put_rect(uint32_t id, int x, int y, int w, int h, unsigned color)
     assert(cache_status(scene(m, sizeof m)) == 0);
 }
 
-/* SHOW the listed objects (version 1) with PRESENT|TAG and lens bits. */
 static host_reply *show(const uint32_t *ids, unsigned count, uint8_t lens_bits)
 {
     uint8_t m[64] = { 38 };
@@ -110,8 +101,6 @@ static void expect_flush(unsigned index, uint32_t row0, uint32_t nrows)
     }
 }
 
-/* A present's rows cover [lo, hi) with at most the renderer's few rows of
- * bounding margin on either side. */
 static void expect_rows(unsigned index, uint32_t lo, uint32_t hi)
 {
     assert(index < host.flush_count);
@@ -182,7 +171,7 @@ static void test_not_owned(void)
     uint8_t m[6] = { 41, 0, 0, 0, 0, 0 };
     host_reply *r = scene(m, sizeof m);
     assert(r->len == 1 && r->data[0] == STATUS_NOT_OWNED && host.allocations == 0 && NIMO_RAM->jobs == 0);
-    r = command(KEY_RELEASE, 0, 0); /* release without a lease is harmless */
+    r = command(KEY_RELEASE, 0, 0);
     assert(r->data[0] == STATUS_OK && host.repaints == 1 && host.invalidates == 1);
     static uint8_t big[NIMO_MAX_PAYLOAD + 1];
     big[0] = 41;
@@ -210,13 +199,11 @@ static void test_lifecycle(int left)
     uint32_t one[1] = { 1 };
     unsigned replies = host.reply_count;
     show(one, 1, 0);
-    expect_flush(1, 0, NIMO_PANEL_H); /* a new cache's first render redraws everything */
+    expect_flush(1, 0, NIMO_PANEL_H);
     assert(pixel(host.panel, 6, 6) == 7 && pixel(host.panel, 4, 6) == 0 && panel_matches_shadow());
-    /* the settled notice follows the scene reply */
     assert(host.reply_count == replies + 2 && last()->key == KEY_SETTLED && last()->len == 3);
     assert((last()->data[1] | last()->data[2] << 8) == request_id);
 
-    /* GLIDE 100 px over 10 frames: the pump timer renders, presents and settles */
     uint8_t g[24] = { 38 };
     g[5] = 7;
     g[10] = 4; w32(g + 11, 1); w16(g + 15, 100); w16(g + 17, 0); g[19] = 10;
@@ -234,7 +221,6 @@ static void test_lifecycle(int left)
     assert(pixel(host.panel, 106, 6) == 7 && pixel(host.panel, 6, 6) == 0 && panel_matches_shadow());
     assert(last()->key == KEY_SETTLED);
 
-    /* immediate geometry (mode 36) presents the whole canvas */
     uint8_t raw[22] = { 36, 1, 3, 1, 15, 0 };
     w16(raw + 6, 300); w16(raw + 8, 200); w16(raw + 10, 4); w16(raw + 12, 4);
     flushes = host.flush_count;
@@ -243,7 +229,6 @@ static void test_lifecycle(int left)
     expect_flush(flushes, 0, NIMO_PANEL_H);
     assert(pixel(host.panel, 301, 201) == 15);
 
-    /* a malformed message is refused without touching the panel */
     uint8_t junk[3] = { 99, 1, 2 };
     flushes = host.flush_count;
     r = scene(junk, sizeof junk);
@@ -259,8 +244,6 @@ static void test_lifecycle(int left)
            left ? "left" : "right");
 }
 
-/* A SHOW naming the other eye renders but waits; this eye's next present
- * sends the union, so the panel ends exactly on this eye's scene. */
 static void test_show_eye(int left)
 {
     host_reset(left);
@@ -283,11 +266,9 @@ static void test_show_eye(int left)
     show(one, 1, mine);
     expect_rows(flushes, 5, 60);
     assert(pixel(host.panel, 12, 6) == 9 && pixel(host.panel, 12, 52) == 0 && panel_matches_shadow());
-    /* both-eye SHOW reaches this panel directly */
     show(two, 1, 0);
     expect_rows(flushes + 1, 5, 60);
     assert(pixel(host.panel, 12, 6) == 0 && pixel(host.panel, 12, 52) == 12 && panel_matches_shadow());
-    /* a refused flush leaves its rows pending for the next present */
     host.flush_rc = 1;
     show(one, 1, mine);
     assert(NIMO_RAM->flush_errors == 1);
@@ -303,8 +284,6 @@ static void test_show_eye(int left)
            left ? "left" : "right");
 }
 
-/* Objects whose id has bit 31 belong to one eye (bit 30 right): each arm draws
- * only its own, with no second render pass. */
 static void test_eye_objects(int left)
 {
     host_reset(left);
@@ -320,7 +299,6 @@ static void test_eye_objects(int left)
     assert(pixel(host.panel, 42, 102) == (left ? 5u : 0u));
     assert(pixel(host.panel, 62, 122) == (left ? 0u : 6u));
     assert(pixel(host.panel, 82, 142) == 4 && panel_matches_shadow());
-    /* dropping the shared object redraws only its rows; tagged ones stay filtered */
     uint32_t tagged[2] = { 0x80000001u, 0xC0000002u };
     unsigned flushes = host.flush_count;
     show(tagged, 2, 0);
@@ -346,14 +324,12 @@ static void test_queue_and_memory(void)
     r = command(KEY_SCENE, m, sizeof m);
     assert(r->data[0] == STATUS_BUSY && host.allocations == live && NIMO_RAM->jobs == 0);
     host.queue_fail = 0;
-    /* at most NIMO_MAX_JOBS scene messages wait for the UI task */
     unsigned before = host.reply_count;
     for (unsigned i = 0; i < NIMO_MAX_JOBS; i++) assert(glassly_command(GLASSLY_CMD, KEY_SCENE, m, sizeof m) == 1);
     assert(host.reply_count == before && NIMO_RAM->jobs == NIMO_MAX_JOBS);
     assert(glassly_command(GLASSLY_CMD, KEY_SCENE, m, sizeof m) == 1);
     assert(host.reply_count == before + 1 && last()->data[0] == STATUS_BUSY);
     assert(host_run_ui() == NIMO_MAX_JOBS && NIMO_RAM->jobs == 0 && host.reply_count == before + 1 + NIMO_MAX_JOBS);
-    /* scene allocations keep the reserved headroom: a tiny heap refuses the store */
     release();
     host.heap_capacity = sizeof(nimo_session) + NIMO_JOB_HEADROOM + 4096;
     acquire();
@@ -361,7 +337,6 @@ static void test_queue_and_memory(void)
     r = scene(reset, sizeof reset);
     assert(cache_status(r) == 3 && session()->scene.denied_allocations);
     release();
-    /* every allocation failure point during acquire is clean */
     host.heap_capacity = 400u * 1024u;
     for (unsigned fail = 1; fail <= 1; fail++) {
         host.alloc_attempts = 0;
@@ -374,7 +349,6 @@ static void test_queue_and_memory(void)
     host.heap_capacity = sizeof(nimo_session) + NIMO_JOB_HEADROOM - 1;
     assert(command(KEY_ACQUIRE, 0, 0)->data[0] == STATUS_NO_MEMORY && host.allocations == 0);
     assert(!NIMO_RAM->owned && !NIMO_RAM->pinned && nimo_host_fb_front == NIMO_RAM->front);
-    /* indices the stock code never keeps: refuse without touching them */
     host.heap_capacity = 400u * 1024u;
     nimo_host_fb_back = 2;
     assert(command(KEY_ACQUIRE, 0, 0)->data[0] == STATUS_INVALID && !NIMO_RAM->owned && host.allocations == 0);
@@ -383,9 +357,6 @@ static void test_queue_and_memory(void)
     printf("queue and memory: busy queue, job limit, store headroom, acquire allocation failures passed\n");
 }
 
-/* The lease borrows the stock buffer the indices do not name: stock writes to
- * the back buffer leave the canvas alone, release gives the stock image back,
- * and indices moved by anything are pinned again on the next pump tick. */
 static void test_borrowed_canvas(int flipped)
 {
     host_reset(1);
@@ -400,17 +371,15 @@ static void test_borrowed_canvas(int flipped)
     uint32_t ids[1] = { 1 };
     show(ids, 1, 0);
     assert(pixel(nimo_host_fb[0], 12, 12) == 9 && panel_matches_shadow());
-    memset(nimo_host_fb[1], 0x77, NIMO_FRAME_BYTES); /* LVGL drawing into the back buffer */
+    memset(nimo_host_fb[1], 0x77, NIMO_FRAME_BYTES);
     host.now += 10;
     host_timer_tick();
     assert(pixel(nimo_host_fb[0], 12, 12) == 9 && pixel(nimo_host_fb[0], 100, 100) == 0 && NIMO_RAM->repins == 0);
-    /* canvas checksum: this arm's canvas, as zlib computes it */
     host_reply *r = command(KEY_CANVAS, 0, 0);
     uint32_t crc = reference_crc(nimo_host_fb[0], NIMO_FRAME_BYTES);
     assert(r->key == KEY_CANVAS && r->len == 6 && r->data[0] == STATUS_OK && r->data[5] == 1);
     assert(((uint32_t)r->data[1] | (uint32_t)r->data[2] << 8 | (uint32_t)r->data[3] << 16 |
             (uint32_t)r->data[4] << 24) == crc);
-    /* a stray flip: the next tick pins the indices again and resends the canvas */
     unsigned flushes = host.flush_count;
     nimo_host_fb_front = 1;
     nimo_host_fb_back = 0;
@@ -428,8 +397,6 @@ static void test_borrowed_canvas(int flipped)
            flipped ? "flipped" : "unflipped");
 }
 
-/* Touch messages while owned reach the phone (key 0x26) and, on the master,
- * no stock screen; a level set during the lease gives way to the wearer's. */
 static void test_input_and_brightness(void)
 {
     host_reset(1);
@@ -449,8 +416,6 @@ static void test_input_and_brightness(void)
     assert(glassly_input(0x88, tap, sizeof tap) == 0 && host.reply_count == before);
     host.master = 1;
     assert(NIMO_RAM->inputs == 4);
-    /* brightness: stock auto steps pass until the phone sets a level, then
-     * wait for the release, which brings the wearer's level (20 here) back */
     static const uint8_t step[16] = { 9 };
     assert(glassly_input(NIMO_MSG_AUTO_BRIGHTNESS, step, sizeof step) == 0);
     uint8_t level[1] = { 3 };
@@ -462,12 +427,10 @@ static void test_input_and_brightness(void)
     unsigned calls = host.brightness_calls;
     release();
     assert(host.brightness_calls == calls + 1 && nimo_host_panel_brightness == 20 && NIMO_RAM->brightness == 3);
-    /* no 0x23 during a lease: release leaves the level alone */
     acquire();
     calls = host.brightness_calls;
     release();
     assert(host.brightness_calls == calls);
-    /* outside a lease 0x23 is the phone's to keep */
     assert(command(KEY_BRIGHTNESS, level, 1)->data[0] == STATUS_OK);
     acquire();
     release();
@@ -512,9 +475,6 @@ static void expect_text(const char *text, const char *part)
     }
 }
 
-/* Breadcrumbs survive a reset (host_reboot keeps them, power-on fills them
- * with noise); the first command of a boot reports the previous boot's open
- * lane. The job count goes through the critical section, never an AMO. */
 static void test_breadcrumbs(void)
 {
     host_reset(1);
@@ -541,10 +501,8 @@ static void test_breadcrumbs(void)
              "\"key\":32,\"mode\":36,\"len\":22,\"open\":2}", seq);
     expect_text(text, want);
     printf("BREADCRUMBS %s\n", text);
-    /* that boot ended at rest */
     host_reboot(1);
     expect_text(status_text(), "\"boot\":3,\"last_crash\":null");
-    /* a reset in the draw test's present */
     host.reset_in_flush = &reset;
     if (!setjmp(reset)) {
         uint8_t pattern[1] = { 2 };
@@ -556,8 +514,6 @@ static void test_breadcrumbs(void)
     text = status_text();
     expect_text(text, "\"last_crash\":{\"lane\":\"ui\",\"stage\":\"present\"");
     expect_text(text, "\"key\":16,\"mode\":0,\"len\":1,\"open\":2}");
-    /* widest status JSON (every number at 10 digits, the router lane open at
-     * its longest stage name) still fits the reply buffer */
     for (uint32_t *p = &NIMO_RAM->commands; p <= &NIMO_RAM->pump_ticks; p++) *p = 0xFFFFFFFFu;
     NIMO_RAM->commands = 0xFFFFFFFEu;
     NIMO_RAM->gate_skips = 0xFFFFFFFFu;
@@ -589,8 +545,6 @@ static size_t load(const char *dir, const char *name, uint8_t *out, size_t cap)
     return n;
 }
 
-/* The scripts/scene_packets.py files replay as the hardware steps send them:
- * raw files, fixed epoch, no reply-driven rewriting. */
 static host_reply *replay_status(const char *dir, const char *name, unsigned status)
 {
     static uint8_t data[NIMO_MAX_PAYLOAD];
@@ -619,7 +573,6 @@ static void test_demo_scenes(const char *dir, int left)
 {
     host_reset(left);
     acquire();
-    /* the mode-36 demo frame: border, diagonals and circles over the whole canvas */
     unsigned before = host.flush_count;
     replay(dir, "demo-geometry.bin");
     expect_flush(before, 0, NIMO_PANEL_H);
@@ -644,7 +597,6 @@ static void test_demo_scenes(const char *dir, int left)
     else assert(host.flush_count == flushes && pixel(host.panel, 270, 100) == 11 && pixel(host.panel, 9, 140) == 0);
     replay(dir, "scene-show-both.bin");
     assert(pixel(host.panel, 9, 140) == 15 && pixel(host.panel, 270, 100) == 11 && panel_matches_shadow());
-    /* built-in text in the host face: the frame and the lines replace the scene */
     replay(dir, "scene-text.bin");
     unsigned ink = 0;
     for (unsigned y = 32; y < 50; y++)
@@ -662,8 +614,6 @@ static void test_demo_scenes(const char *dir, int left)
 }
 
 
-/* Notification relay: the lease, the whitelist answer, the records a completed
- * notification becomes and the drop without a lease. */
 static void test_ancs_relay(void)
 {
     host_reset(0);
@@ -686,7 +636,6 @@ static void test_ancs_relay(void)
     assert(glassly_ancs_leased() == 1 && NIMO_RAM->ancs_allowed == 1);
     before = host.reply_count;
     assert(glassly_ancs_intake(intake) == 1);
-    /* SOURCE, then eight attributes; the 260-byte message cap makes three chunks of it. */
     assert(host.reply_count - before == 1 + 7 + 3);
     host_reply *src = &host.replies[before];
     assert(src->cmd == GLASSLY_CMD && src->key == KEY_ANCS_RECORD && src->len == 13);
@@ -839,9 +788,6 @@ static void put_pixel(uint8_t *fb, int x, int y, unsigned v)
     *p = x & 1 ? (uint8_t)((*p & 0xF0u) | v) : (uint8_t)((*p & 0x0Fu) | (v << 4));
 }
 
-/* Independent render of a built-in text record with the host face: glyph
- * bottoms sit base_line px above the line's bottom, clipped to [0, right) x
- * [0, bottom). Handles ASCII, pen bytes and two-byte UTF-8. */
 static void ref_text(uint8_t *fb, int x, int y, unsigned options, const char *s, int right, int bottom)
 {
     const nimo_font *f = &nimo_host_text_font;
@@ -899,8 +845,6 @@ static void expect_canvas_is_ref(void)
     assert(0);
 }
 
-/* GLASSLYCFW/12: mode 15 and TEXT_INLINE shapes in the stock face (a stand-in
- * here), all or nothing per string, clipped, presenting only the glyph rows. */
 static void test_builtin_text(void)
 {
     host_reset(1);
@@ -915,8 +859,6 @@ static void test_builtin_text(void)
     expect_canvas_is_ref();
     assert(host.flush_count == flushes + 1 && host.flushes[flushes].row0 >= 20 &&
            host.flushes[flushes].row0 + host.flushes[flushes].nrows <= 20 + 18 && panel_matches_shadow());
-    /* 'A' (0x41) is 13 px tall with ofs_x 1, so its box starts at (11, 20 + 18 - 3 - 13);
-     * its first pixels are (0 * 7 + 0x41) % 16 and (1 * 7 + 0x41) % 16. */
     assert(pixel(session()->shadow, 11, 22) == 1 && pixel(session()->shadow, 12, 22) == 8);
     assert(pixel(session()->shadow, 10, 22) == 0 && pixel(session()->shadow, 11, 21) == 0);
 
@@ -936,7 +878,6 @@ static void test_builtin_text(void)
     expect_canvas_is_ref();
     assert(panel_matches_shadow() && NIMO_RAM->scene_failures == 0);
 
-    /* Refused whole: a character the face lacks, malformed UTF-8, a NUL, a bad length. */
     static const char *const refused[] = { "caf\xc3\xa9", "ab\xc3", "\xe0\x80\x80", "\xc0\xaf", "\xed\xa0\x80" };
     flushes = host.flush_count;
     for (unsigned i = 0; i < sizeof refused / sizeof refused[0]; i++)
@@ -950,7 +891,6 @@ static void test_builtin_text(void)
     assert(scene(m, n)->data[0] == STATUS_INVALID);
     expect_canvas_is_ref();
     assert(host.flush_count == flushes && NIMO_RAM->scene_failures == 9);
-    /* 255 bytes, mostly off the right edge */
     char longest[256];
     memset(longest, 'm', 255);
     longest[255] = 0;
@@ -958,7 +898,6 @@ static void test_builtin_text(void)
     ref_text(text_ref, 0, 240, 0x1F, longest, NIMO_PANEL_W, NIMO_PANEL_H);
     expect_canvas_is_ref();
 
-    /* A bundle segment presents the rows its text touched. */
     uint8_t b[64] = { 8, 1 };
     n = text_line(b + 4, 400, 100, 0x1F, "Hi", 2);
     w16(b + 2, n);
@@ -969,7 +908,6 @@ static void test_builtin_text(void)
     assert(host.flush_count == flushes + 1 && host.flushes[flushes].row0 >= 100 &&
            host.flushes[flushes].row0 + host.flushes[flushes].nrows <= 118 && panel_matches_shadow());
 
-    /* Retained TEXT_INLINE objects: [17][flags][options][0][x][y][w][h][len][bytes], clipped to w/h. */
     reset_scene();
     uint8_t put[80] = { 37 };
     uint32_t at = 5;
@@ -1010,7 +948,6 @@ static host_reply *light_control(const uint8_t *payload, uint32_t len, unsigned 
     return r;
 }
 
-/* A 0x2C request on an arm whose reply the test does not read (the slave sends none). */
 static void light_request(const uint8_t *payload, uint32_t len)
 {
     assert(glassly_command(GLASSLY_CMD, KEY_LIGHT_CONTROL, payload, len) == 1);
@@ -1021,7 +958,6 @@ static void test_v13_light(void)
     static const uint8_t start500[] = { 1, 0xF4, 0x01 }, start50[] = { 1, 50, 0 }, start9000[] = { 1, 0x28, 0x23 };
     static const uint8_t stop[] = { 0 }, bad_op[] = { 2 }, short_start[] = { 1, 0xF4 };
 
-    /* The left arm, here the slave: it samples and hands each reading to the master. */
     host_reset(1);
     host.master = 0;
     light_request(start500, sizeof start500);
@@ -1052,7 +988,6 @@ static void test_v13_light(void)
     assert(host.peer_count == 1 && NIMO_RAM->light_failures == 2 && NIMO_RAM->light_samples == 1);
     host.peer_error = 0;
 
-    /* A new interval replaces the timer; the stock taking the sensor away is undone on the next tick. */
     light_request(start50, sizeof start50);
     host_run_ui();
     assert(host.light_timer_live && host.light_timer_period == 200 && host.light_timers_created == 2 &&
@@ -1069,14 +1004,12 @@ static void test_v13_light(void)
     assert(host.peer_count == 2 && host.peer[1].data[1] == 2 && host.peer[1].data[3] == 3 &&
            (host.peer[1].data[4] | host.peer[1].data[5] << 8) == 65000);
 
-    /* An expired lease stops at the next tick; the sensor stays on because the stock wants it. */
     host.now += NIMO_LIGHT_LEASE_MS + 1;
     host_light_tick();
     assert(host.peer_count == 2 && host.queue_count == 1);
     host_run_ui();
     assert(!host.light_timer_live && nimo_host_light_powered && host.light_power_off == 0 && !NIMO_RAM->light_forced);
 
-    /* A dropped lease powers off a sensor only the lease had on, unless the factory stream uses it. */
     nimo_host_light_wanted = 0;
     nimo_host_light_powered = 0;
     light_request(start500, sizeof start500);
@@ -1094,7 +1027,6 @@ static void test_v13_light(void)
     host_run_ui();
     assert(nimo_host_light_powered && host.light_power_off == 1);
 
-    /* A sensor that will not power counts a failure; a full UI queue leaves the timer to the next tick. */
     host.light_power_rc = 1;
     nimo_host_light_powered = 0;
     nimo_host_light_factory = 0;
@@ -1110,7 +1042,6 @@ static void test_v13_light(void)
     host_light_tick();
     assert(host_run_ui() == 1 && !host.light_timer_live);
 
-    /* The right arm, the master: no timer of its own; it sends what the left arm hands over. */
     host_reset(0);
     host_reply *r = light_control(start500, sizeof start500, 1, 500);
     assert(r->data[2] == 0 && host.queue_count == 0 && !host.light_timer_live);
@@ -1128,7 +1059,6 @@ static void test_v13_light(void)
     assert(command(KEY_LIGHT_CONTROL, short_start, sizeof short_start)->data[0] == STATUS_INVALID);
     assert(command(KEY_LIGHT_CONTROL, 0, 0)->data[0] == STATUS_INVALID);
 
-    /* A left arm that is the master sends its readings itself. */
     host_reset(1);
     r = light_control(start500, sizeof start500, 1, 500);
     assert(r->data[2] == 1);
@@ -1322,7 +1252,6 @@ static void test_panel_recovery(int left)
         assert(command(KEY_BRIGHTNESS, &level, 1)->data[0] == STATUS_OK);
     }
 
-    /* A partial SHOW during startup must eventually restore unchanged rows too. */
     unsigned before = host.flush_count;
     memset(host.panel, 0, sizeof host.panel);
     nimo_host_panel_up = 0;
@@ -1337,7 +1266,6 @@ static void test_panel_recovery(int left)
     host_timer_tick();
     assert(host.flush_count == before + 1);
 
-    /* The panel can also go down during the stock call itself. */
     before = host.flush_count;
     host.drop_panel_in_flush = 1;
     show(one, 1, 0);
@@ -1348,7 +1276,6 @@ static void test_panel_recovery(int left)
     expect_flush(before, 0, NIMO_PANEL_H);
     assert(panel_matches_shadow());
 
-    /* No scene traffic. Stock may decline wake until much later. */
     before = host.flush_count;
     memset(host.panel, 0, sizeof host.panel);
     nimo_host_panel_up = nimo_host_display_on = 0;

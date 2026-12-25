@@ -9,7 +9,6 @@ from inspect_buttons_probe import machine, call
 def verify():
     stock=load_stock()[2][0]
     uc=machine(stock)
-    # Initialize the actual stock input timer through its own registration routine.
     call(uc,0x10209d0)
     timer=bytes(uc.mem_read(0x219e4,24))
     assert struct.unpack_from('<I',timer,8)[0]==0x101c291
@@ -17,8 +16,6 @@ def verify():
     assert int.from_bytes(uc.mem_read(0x2063c,4),'little')==0x219e4
     period=uc.mem_read(0x205f4,1)[0]
     assert period==10
-    # Scope starts after the stock ISR has assembled a completion payload.
-    # Execute the real opcode jump table and status branch; no instruction stubs.
     cases=[]
     for status in (0,1,2,255):
         uc.mem_write(0x20029,struct.pack('<I',0x25000))

@@ -1,7 +1,3 @@
-/* Experimental binding to the hash-pinned Purple/Gray/Cream Yellow V0900.
- * Addresses are supplied by ananke_v0900.ld, independently traced in this app.
- * Never link this binding against a different application or another controller.
- */
 #include "button_stream.h"
 
 struct ag_binding {
@@ -34,20 +30,12 @@ static int send_packet(void *context, ag_u16 connection,
     if (length != AG_PACKET_SIZE || s->epoch != s->sending_epoch ||
         stock_connection != connection || !(stock_ccc_get(connection, 0x55) & 1))
         goto done;
-    /* Persistent staging also avoids passing a stack pointer to OEM code.
-     * Reuse still requires the traced ATT queue's synchronous-copy contract.
-     */
     for (unsigned i = 0; i < AG_PACKET_SIZE; ++i) s->packet[i] = packet[i];
-    /* The same bounded copying queue reached by the OEM AE42 wrapper. Avoid
-     * its error-logging wrapper while holding the OEM nested critical section.
-     */
     attempted = 1;
     result = stock_att_queue(connection, 0x54, s->packet, length, 0, 0);
 done:
     stock_critical_exit();
-    /* OEM dispatcher 0x1e16cfe calls this after queue insertion. The queue
-     * alone does not schedule transmission. Wake outside our critical section,
-     * including on backpressure so previously queued packets can drain. */
+    // external(Ananke firmware): inserting into the queue does not schedule a transmission; this wake does.
     if (attempted) stock_bt_wake();
     return result;
 }
@@ -79,6 +67,5 @@ ag_u16 ag_ccc_clear_hook(ag_u16 connection) {
     ag_u16 result = stock_ccc_clear(connection);
     ++ag_state.epoch;
     stock_critical_exit();
-    /* The OEM caller reuses r0 immediately after this call. */
     return result;
 }

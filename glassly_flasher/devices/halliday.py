@@ -21,7 +21,6 @@ from .halliday_ota import start_frame, finish_frame, stock_package
 
 HOST = "192.168.4.1"
 BUILD_2279 = "1.2.0.202610232100"
-# The official archive checksum passed to CmdOtaStop, in network byte order.
 STOCK_CRC = bytes.fromhex("6788fd80")
 
 
@@ -64,7 +63,6 @@ def device_info(frame):
 
 
 def verify_update(records):
-    # Bind each stage to the same glasses, and command acknowledgements to their request ID.
     peers = {}
     for peer, outbound, frame in records:
         if (len(frame) < 8 or frame[:2] != b"BF" or frame[3] != 0x14 or frame[5] != 0x14
@@ -202,7 +200,6 @@ def mac_endpoint(interface):
         return "mac_off_update_subnet"
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
         connection.settimeout(3)
-        # Darwin's IP_BOUND_IF is defined in netinet/in.h and absent in some Python builds.
         connection.setsockopt(socket.IPPROTO_IP, getattr(socket, "IP_BOUND_IF", 25), index)
         connection.bind((str(address), 0))
         try:

@@ -191,8 +191,6 @@ class GmStream:
                 key = (logical, *self.buffer[4:7])
                 if not 9 <= logical <= MAX_GM_LOGICAL:
                     raise ValueError("Invalid GM logical length")
-                # The native receiver echoes each accepted fragment's head in
-                # an independent empty9B ACK. It is not a response continuation.
                 if self.fragment_acks and logical == 9 and (head == 0xfa or 1 <= head < 0xf0):
                     if len(self.buffer) < 9:
                         break
@@ -245,7 +243,7 @@ def await_gm(transport, parser, event, service, command, timeout=10, unsolicited
         for message in parser.feed(transport.read(remaining)):
             if (message["event"], message["service"], message["command"]) == (event, service, command):
                 if not message["tlvs"]:
-                    continue  # Intermediate fragment ACK is not a final response.
+                    continue
                 matched = message
             elif unsolicited is not None:
                 unsolicited.append({"event": message["event"], "service": message["service"],
@@ -277,8 +275,6 @@ def request_gm(transport, parser, event, service, command, body=b'', timeout=10)
                 if (message['event'], message['service'], message['command']) != (event, service, command):
                     continue
                 if message['tlvs']:
-                    # Preserve native rejection for caller interpretation and
-                    # stop transmitting before touching any subsequent frame.
                     return message
                 if message['head'] != frame[0]:
                     raise BridgeError('GM fragment acknowledgment head mismatch')

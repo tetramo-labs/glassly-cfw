@@ -1,16 +1,3 @@
-/* Host check of vector.c + geom.c on a 540x220 L8 canvas: compiles a path
- * (hex command bytes, the wire format of PATH records), draws it, and
- * compares pixel probes; or rotates a geometry record. Writes a PGM when
- * VECTOR_PGM names a file. Built by tools/host/run_vector_tests.sh.
- *
- *   vector_test path <rule 0|1> <scaleQ8> <x> <y> <angleDeg*256> <px> <py> <hex> [x,y,gray]...
- *   vector_test shape <type> <width> <p0..p7 (8 ints)> <angleDeg*256> <px> <py> [x,y,gray]...
- *   vector_test fill-equivalence <trials>
- *
- * A probe passes when the canvas gray (0..15 after /17) matches; exit 1 on
- * the first mismatch, printing every probe. fill-equivalence fills random
- * contours and edge soups with cv_fill and with the all-edges scan it
- * replaced (revision 15) and requires identical canvases. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,7 +10,6 @@ void cfw_zero(void *p, uint32_t n) { memset(p, 0, n); }
 #include "geom.c"
 #include "vector.c"
 
-/* The revision 14 fill: every edge tested at every sub-row. */
 static void ref_fill(customCfwContext *ctx, cfw_vector_work *w, uint32_t n, uint8_t rule) {
     if (!n || !ctx->canvas_buf) return;
     int32_t ymin = w->edges[0].y0, ymax = ymin;
@@ -77,7 +63,7 @@ static int fill_equivalence(customCfwContext *ctx, uint8_t *canvas, int trials) 
     static uint8_t want[CFW_W * CFW_H];
     for (int t = 0; t < trials; t++) {
         uint32_t n = 0;
-        int soup = t % 3 == 2, snap = t % 4 == 1;   /* raw edges / coordinates on a coarse grid (many equal crossings) */
+        int soup = t % 3 == 2, snap = t % 4 == 1;
         int32_t span = t % 5 == 0 ? 40 : 700, cx = rnd(-100, 640), cy = rnd(-60, 280);
         uint32_t want_n = (uint32_t)rnd(1, PATH_MAX_EDGES);
         while (n < want_n) {

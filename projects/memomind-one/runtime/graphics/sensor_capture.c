@@ -1,8 +1,3 @@
-/* MIT. Capture ownership is independent of native sensor power, except for
- * the optional active light sampling (revision 14): a start with an interval
- * makes the CFW call the stock light read itself on the app task at that
- * cadence, forcing the sensor active through the stock settings callback while
- * auto-brightness has it suspended, and releasing that force with the arena. */
 #include "sensor_capture.h"
 #include "flash_canary.h"
 #define P mm_graphics_native
@@ -43,11 +38,8 @@ extern int mm_sensor_als_read(uint16_t *);
 #else
 #define MEMORY ((void *)(uintptr_t)(MM_CANARY_REGISTRY+208))
 #define NOW (((uint32_t (*)(void))(uintptr_t)0x0200f6e8u)())
-/* Stock light-manager flags: bit2 running, bit3 forced active (setting 5904). */
 #define ALS_FLAGS (*(volatile uint8_t *)(uintptr_t)0x02011628u)
-/* The stock settings listener for 5004/5904; changes RAM flags, persists nothing. */
 #define ALS_SETTING(key,value) (((void (*)(uint32_t,const uint8_t *))(uintptr_t)0x0422b620u)(key,value))
-/* The stock sample read; its patched prologue publishes a success here. */
 #define ALS_READ(out) (((int (*)(uint16_t *))(uintptr_t)0x0422b67au)(out))
 #endif
 static void put(uint8_t *p,uint32_t n){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(n>>(i*8));}
@@ -61,7 +53,6 @@ static void expire(owner *o,uint32_t t){
 }
 static arena *detach(owner *o){arena *p=o->data;o->data=0;o->active=0;o->valid=0;o->count=0;o->head=0;return p;}
 static void force_als(uint8_t on){ALS_SETTING(ALS_FORCE_SETTING,&on);}
-/* Outside the critical section: releasing the arena also releases its force. */
 static void dispose(arena *p){if(p){if(p->forced)force_als(0);P.free(p);}}
 static uint32_t schedule(uint32_t generation){
 #ifdef MM_SENSOR_TEST
@@ -92,8 +83,6 @@ void glassly_sensor_watch(const uint8_t *p,uint32_t n){
     glassly_canary_leave();dispose(old);
     if(active && schedule(generation))cancel_generation(o,generation);
 }
-/* The app-task sampling job: one stock light read per interval while the
- * generation is live with light active; the patched read publishes the sample. */
 void glassly_sensor_sample(const uint8_t *p,uint32_t n){
     if(!p || n!=8 || word(p)!=MAGIC)return;
     owner *o=get();if(!o)return;uint32_t generation=word(p+4),t=NOW,interval=0;
@@ -183,7 +172,6 @@ void glassly_sensor_command(uint32_t command,void *request,const uint8_t *event,
     if(P.request_bytes(request,&p,&n) && p && n>=4 && p[0]=='S' && p[1]=='C' && p[2]==1 && p[3]<=6 &&
        (n==(p[3]==1?5u:p[3]>=4?12u:4u) || (p[3]==1 && n==7u)) && (p[3]!=1 || (p[4]>=1 && p[4]<=3))){
         op=p[3];if(op==1)mask=p[4];if(op>=4){generation=word(p+4);ack=word(p+8);if(!generation)op=255;}
-        /* Start with an interval: active light sampling, so light must be in the mask. */
         if(op==1 && n==7){interval=p[5]|((uint32_t)p[6]<<8);if(!(mask&2) || !interval)op=255;
             else if(interval<INTERVAL_MIN)interval=INTERVAL_MIN;else if(interval>INTERVAL_MAX)interval=INTERVAL_MAX;}
     }
@@ -207,8 +195,6 @@ void glassly_sensor_command(uint32_t command,void *request,const uint8_t *event,
     else if(op==3)o->deadline=t+LEASE;
     glassly_canary_leave();dispose(old);dispose(fresh);
     if(generation && interval){
-        /* Suspended by auto-brightness off and not already forced: force it for
-         * this capture. The arena records the force so its release undoes it. */
         uint8_t flags=ALS_FLAGS;
         if(!(flags&4) && !(flags&8)){
             force_als(1);int kept=0;

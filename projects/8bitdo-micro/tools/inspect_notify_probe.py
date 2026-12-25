@@ -14,7 +14,6 @@ def verify():
     stock = load_stock()[2][0]
     uc = machine(data)
     regions = reconstruct(data)[1]
-    # Independently verify the stock sender prefixes the registered handle and uses command 09.
     sender = machine(stock)
     for address, content in reconstruct(stock)[1].items(): sender.mem_write(address, content)
     sender.mem_map(0xe000e000, 0x1000)
@@ -53,7 +52,7 @@ def verify():
         uc.mem_write(0x20020, struct.pack('<I',1))
         uc.mem_write(0x20648,struct.pack('<H',handle))
         uc.mem_write(0x20190,struct.pack('<I',0x12345678))
-        uc.mem_write(0x21edc, bytes(24))  # Stock watchdog inactive; timer-list mutation is not modeled here.
+        uc.mem_write(0x21edc, bytes(24))
         uc.mem_write(0x20034, struct.pack('<I',0x24000))
         uc.mem_write(0x24000, struct.pack('<4H',0x6000,0x601f,0x6000+read_cursor,0x6000+write_cursor))
         uc.mem_write(0xc6000, b'\xcc'*32)

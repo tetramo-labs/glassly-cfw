@@ -1,5 +1,3 @@
-/* Test-only G2 outer TPL framing, two-lens bridge and native-hook replacements.
- * Production transport.c has no these envelopes, identities or stock hooks. */
 static void *test_allocate(void *user,size_t n) {(void)user;return stub_malloc((uint32_t)n);}
 static void test_release(void *user,void *p) {(void)user;stub_free(p);}
 #include "host_zlib.h"
@@ -46,7 +44,7 @@ static uint32_t cfw_message_bridge_received(uint32_t sid,const uint8_t *p,uint32
     }
     if(p[0]==2){
         if(g_here!=origin)return 0;
-        if(n<3)return 11; /* harden upstream read of p[2] on a two-byte return */
+        if(n<3)return 11;
         if(p[2]==CFW_MESSAGE_REPLY){
             if(n<=CFW_REPLY_HDR_SIZE+2 || n>CFW_REPLY_MAX_SIZE+2)return 11;
             if(p[6]!=(origin^3))return 10;

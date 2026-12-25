@@ -1,4 +1,3 @@
-/* MIT. G2 settings_ext.c ownership policy, adapted to explicit state. */
 #ifndef MM_WAKE_H
 #define MM_WAKE_H
 #include <stdint.h>

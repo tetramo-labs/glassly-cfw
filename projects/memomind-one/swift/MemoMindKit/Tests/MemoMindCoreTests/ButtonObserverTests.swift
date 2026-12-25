@@ -89,8 +89,8 @@ final class ButtonObserverTests: XCTestCase {
         cases.append(snapshot(sequence: 9, rows: (1 ... 9).map { record(UInt32($0)) }))
         cases.append(snapshot(sequence: 1, rows: [record(1, 0xFFFF)]))
         var wrong = record(1); wrong["class"] = 3
-        cases.append(snapshot(sequence: 1, rows: [wrong]))                 // button id under the gesture class
-        cases.append(snapshot(sequence: 1, rows: [record(1, 2, cls: 3)]))   // gesture outside a buttons-only mask
+        cases.append(snapshot(sequence: 1, rows: [wrong]))
+        cases.append(snapshot(sequence: 1, rows: [record(1, 2, cls: 3)]))
         cases.append(snapshot(sequence: 1, rows: [record(1, 9, cls: 3)], mask: 3))
         for item in cases {
             XCTAssertThrowsError(try decode(JSONSerialization.data(withJSONObject: item)))
@@ -107,7 +107,7 @@ final class ButtonObserverTests: XCTestCase {
         _ = try client.subscribe(nonce: 0x1234_5678)
         XCTAssertThrowsError(try client.acknowledge(savedThrough: 1))
         XCTAssertEqual(try client.poll().records.count, 2)
-        XCTAssertEqual(try client.poll().records.count, 2) // no ACK until explicitly saved
+        XCTAssertEqual(try client.poll().records.count, 2)
         XCTAssertThrowsError(try client.acknowledge(savedThrough: 3))
         try client.acknowledge(savedThrough: 2)
         XCTAssertEqual(try client.poll().acknowledged, 2)

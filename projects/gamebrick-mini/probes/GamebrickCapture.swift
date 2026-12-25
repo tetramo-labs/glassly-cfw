@@ -1,6 +1,5 @@
 import Foundation
 
-/// Session evidence; input coverage requires isolated presses followed by release.
 struct GamebrickCapture {
     private(set) var packets = 0
     private(set) var invalidPackets = 0
@@ -36,7 +35,6 @@ struct GamebrickCapture {
         if gap || packet.overflow {
             isolatedPress = 0
         }
-        // A first/reconnected snapshot is state, not proof of a physical press.
         if !isBaseline, !gap, !packet.overflow {
             if held == 0, packet.buttons.nonzeroBitCount == 1 {
                 isolatedPress = packet.buttons

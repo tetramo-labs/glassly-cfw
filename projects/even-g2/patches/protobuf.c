@@ -1,9 +1,6 @@
 #include "protobuf.h"
 #include "memory.h"
 
-/* Minimal protobuf helpers for appending length-delimited extension fields to
- * an existing message. All capacity checks happen before the buffer is touched.
- */
 static unsigned pb_varint_size(unsigned value) {
     unsigned size = 1;
     while (value >= 0x80u) {
@@ -23,10 +20,6 @@ static unsigned pb_write_varint(unsigned char *p, unsigned value) {
     return size;
 }
 
-/* Return the new message length, or the original length if the field does not
- * fit. Returning the original length lets callers safely try another optional
- * field without ever constructing a partial protobuf record.
- */
 static unsigned pb_append_bytes_field(unsigned char *buf, unsigned len,
                                       unsigned capacity, unsigned field_number,
                                       const unsigned char *data, unsigned data_len) {

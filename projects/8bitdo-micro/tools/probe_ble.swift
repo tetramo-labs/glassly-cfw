@@ -1,8 +1,6 @@
 import Foundation
 import CoreBluetooth
 
-// Bounded Micro BLE diagnostics. Echo writes 31/a5/00/ff; buttons writes A1/A0.
-// Echo requires the separately flashed Micro notification probe; avoid vendor command 04.
 let args = Array(CommandLine.arguments.dropFirst())
 guard args.count == 3, ["scan", "inspect", "listen", "echo", "buttons"].contains(args[0]),
       let duration = Double(args[2]), duration.isFinite, (5...300).contains(duration),

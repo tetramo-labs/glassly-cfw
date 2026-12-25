@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Independent struct.pack fixtures checked by verbatim pinned G2 text parser.
-// SourceSHA256 e29998399ca11d19cc2ab90b5260a50aeff756475c9ad8752ffb58ae6c4c5fb0
-// Evidence: analysis/text-swift-20261102/reference.json
 enum TextReferenceVectors {
     static let cases: [(name: String, x: Int, y: Int, options: UInt8, bytes: String, wire: String)] = [
         ("empty", 0, 0, 15, "", "0f000000000f00"),

@@ -23,7 +23,6 @@ public struct DeviceIdentity: Codable, Equatable {
     }
 
     public static func decode(_ data: Data) throws -> DeviceIdentity {
-        // Official STRING values can include trailing NULs; no lossy UTF8 decoding.
         var bytes = Array(data)
         while bytes.last == 0 {
             bytes.removeLast()
@@ -32,22 +31,17 @@ public struct DeviceIdentity: Codable, Equatable {
     }
 }
 
-/// One normal RFCOMM session. Caller owns connection/lifetime and serializes access.
 public final class GMSession {
     public let transport: MemoMindTransport
     public let parser: GMStream
     public let timeout: TimeInterval
     public var unsolicited: ((GMMessage) -> Void)?
-    /// Replies to pipelined requests that arrived ahead of their turn, by event.
     var heldReplies: [UInt8: GMMessage] = [:]
     public init(transport: MemoMindTransport, timeout: TimeInterval = 15, legacyRepeatFA: Bool = true) {
         self.transport = transport; self.timeout = timeout
         parser = GMStream(legacyRepeatFA: legacyRepeatFA, fragmentACKs: true)
     }
 
-    /// `awaitResponse` for one of several requests in flight: `among` names their
-    /// events, and a reply to any of them is held for its own call instead of
-    /// going to `unsolicited`, so replies may arrive in any order.
     func awaitReply(event: UInt8, among: [UInt8], service: UInt8, command: UInt8,
                     responseFilter: ((GMMessage) throws -> Bool)? = nil) throws -> GMMessage {
         if let reply = heldReplies.removeValue(forKey: event) { return reply }
@@ -66,12 +60,6 @@ public final class GMSession {
         }
     }
 
-    /// An optional filter distinguishes the command reply from notifications
-    /// sharing its event/service/command. Rejected business messages go to
-    /// `unsolicited`; callers must validate their notification schema there.
-    /// With a filter, multiple accepted replies in one decoded read are an error.
-    /// Later packets are only observed by a subsequent read; this is not a drain
-    /// or a guarantee that every notification has arrived when the reply returns.
     public func awaitResponse(event: UInt8, service: UInt8, command: UInt8,
                               responseFilter: ((GMMessage) throws -> Bool)? = nil) throws -> GMMessage {
         let deadline = monotonicNow() + timeout
@@ -98,7 +86,6 @@ public final class GMSession {
         }
     }
 
-    /// Checked per-fragment ACKs; an early business rejection stops subsequent writes.
     public func request(event: UInt8, service: UInt8, command: UInt8, body: Data = Data(),
                         responseFilter: ((GMMessage) throws -> Bool)? = nil) throws -> GMMessage {
         try requireProtocol(timeout.isFinite && timeout > 0, "Invalid GM timeout")
@@ -143,8 +130,6 @@ public final class GMSession {
         return try DeviceIdentity.decode(strings[0].value)
     }
 
-    /// This changes transient updater state. It is not a read-only query.
-    /// Keep this normal connection open while opening the separate OTA service.
     public func notifyOTA() throws {
         let reply = try request(event: 0x15, service: 1, command: 0x1C, body: Data([8, 0, 0, 1, 1]))
         try requireProtocol(reply.tlvs == [GMTLV(kind: 6, value: Data([1]))], "Unsupported pre-OTA notification reply")

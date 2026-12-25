@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
-#
-# build_cfw.sh — one-shot build of the Glassly CFW OTA packages for RayNeo iO.
-#
-#   1. create a venv (./venv) and install the test/probe deps
-#   2. download + verify the pinned stock OTA archives into ./cache
-#   3. apply the committed patch sets (patches/cfw_patches*.json) to nuttx_ap.bin
-#   4. verify the patched AP hashes
-#   5. (if clang is present) regenerate the patch sets and check they still match
-#      the committed ones — a reproducibility check; never required
-#   6. repack the CFW and the stock OTA archives of both bases deterministically
-#   7. write build/pins.json and print every pinned hash
-#
-# The patch sets are committed as JSON and applied with pure-stdlib Python
-# (patches/apply_patches.py), so the pinned output is reproduced regardless of
-# whether a clang cross-compiler is installed. Running this twice produces
-# byte-identical archives (the repack is deterministic).
-#
-# WARNING: this only BUILDS images. Flashing custom firmware onto the glasses
-# is UNVERIFIED on hardware and can brick the device — read README.md/docs/SAFETY.md.
-#
-# Usage:
-#   ./build_cfw.sh                  # full build
-#   ./build_cfw.sh --skip-venv      # don't touch the venv
-#   ./build_cfw.sh --force-download # re-download the stock archives
-#   ./build_cfw.sh --update-patches # regenerate & OVERWRITE patches/cfw_patches*.json (needs clang)
 set -euo pipefail
 
-# ---- pinned config ----------------------------------------------------------
-# Every revision ships once per stock base (patches/bases.py): the plain package for
-# the updater of Strix OS 1.0.8.13 and CFW 21, "-legacy" for 1.0.4.12, 1.0.7.22 and CFW 20 or older.
+usage() {
+  cat <<'EOF'
+build_cfw.sh — one-shot build of the Glassly CFW OTA packages for RayNeo iO.
+
+  1. create a venv (./venv) and install the test/probe deps
+  2. download + verify the pinned stock OTA archives into ./cache
+  3. apply the committed patch sets (patches/cfw_patches*.json) to nuttx_ap.bin
+  4. verify the patched AP hashes
+  5. (if clang is present) regenerate the patch sets and check they still match
+     the committed ones — a reproducibility check; never required
+  6. repack the CFW and the stock OTA archives of both bases deterministically
+  7. write build/pins.json and print every pinned hash
+
+The patch sets are committed as JSON and applied with pure-stdlib Python
+(patches/apply_patches.py), so the pinned output is reproduced regardless of
+whether a clang cross-compiler is installed. Running this twice produces
+byte-identical archives (the repack is deterministic).
+
+WARNING: this only BUILDS images. Flashing custom firmware onto the glasses
+is UNVERIFIED on hardware and can brick the device — read README.md/docs/SAFETY.md.
+
+Usage:
+  ./build_cfw.sh                  # full build
+  ./build_cfw.sh --skip-venv      # don't touch the venv
+  ./build_cfw.sh --force-download # re-download the stock archives
+  ./build_cfw.sh --update-patches # regenerate & OVERWRITE patches/cfw_patches*.json (needs clang)
+EOF
+}
+
 BASES="1.0.8.13 1.0.4.12"
 ap_pin() {
   case "$1" in
@@ -36,7 +37,7 @@ ap_pin() {
     1.0.4.12) echo "031b9673ec3da374c1bf7558eff7e3bc326eb3d816c13f49f21daa1d7f1aaefa" ;;
   esac
 }
-REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")   # pins.json: the module's IDENT name
+REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")
 
 SKIP_VENV=0; FORCE_DOWNLOAD=0; UPDATE_PATCHES=0
 for arg in "$@"; do
@@ -44,7 +45,7 @@ for arg in "$@"; do
     --skip-venv) SKIP_VENV=1 ;;
     --force-download) FORCE_DOWNLOAD=1 ;;
     --update-patches) UPDATE_PATCHES=1 ;;
-    -h|--help) awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"; exit 0 ;;
+    -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -78,7 +79,6 @@ clang_ok() {
 
 PY=python3
 
-# ---- 1. venv ----------------------------------------------------------------
 if [ "$SKIP_VENV" -eq 1 ]; then
   say "skipping venv setup (--skip-venv)"
 else
@@ -96,7 +96,6 @@ mkdir -p cache build
 base_field() { "$PY" -c 'import sys; sys.path.insert(0, "patches"); from bases import BASES
 print(getattr(next(b for b in BASES if b.version == sys.argv[1]), sys.argv[2]))' "$1" "$2"; }
 
-# ---- 2. download + verify the stock archives ---------------------------------
 for base in $BASES; do
   zip="cache/$(base_field "$base" archive)"; want="$(base_field "$base" archive_sha256)"
   if [ "$FORCE_DOWNLOAD" -eq 0 ] && [ -f "$zip" ] && [ "$(sha256 "$zip")" = "$want" ]; then
@@ -106,11 +105,10 @@ for base in $BASES; do
     download "$(base_field "$base" archive_url)" "$zip"
     verify "$zip" "$want" "stock archive"
   fi
-  "$PY" tools/ota_pack.py verify "$zip"     # manifest Size/Md5, AP sha
+  "$PY" tools/ota_pack.py verify "$zip"
 done
 ok "stock archives verified"
 
-# ---- 5. optional reproducibility check with clang ---------------------------
 if [ "$UPDATE_PATCHES" -eq 1 ]; then
   clang_ok || die "--update-patches needs a working clang thumbv8m cross-compiler"
   say "regenerating the committed patch sets with clang"
@@ -131,15 +129,13 @@ else
   warn "no clang cross-compiler — skipping regeneration (the committed patch sets are applied as-is)"
 fi
 
-# ---- 3/4. apply the committed patch sets + verify the patched APs ------------
 say "applying the committed patch sets"
-"$PY" patches/apply_patches.py          # extracts the stock APs from the cached archives
+"$PY" patches/apply_patches.py
 for base in $BASES; do
   verify "build/nuttx_ap.cfw$(base_field "$base" package_suffix).bin" "$(ap_pin "$base")" "patched $base AP"
 done
 ok "patched APs verified"
 
-# ---- 6. repack the OTA archives deterministically ---------------------------
 for base in $BASES; do
   suffix="$(base_field "$base" package_suffix)"; zip="cache/$(base_field "$base" archive)"
   say "repacking the OTA archives for the Strix OS $base updater"
@@ -147,7 +143,6 @@ for base in $BASES; do
   "$PY" tools/ota_pack.py repack-stock "$zip" "build/rayneo-io-stock-$base.ota.zip"
 done
 
-# ---- 7. pins.json -----------------------------------------------------------
 say "writing build/pins.json"
 "$PY" - "$REVISION" <<'PYEOF'
 import sys, json, hashlib

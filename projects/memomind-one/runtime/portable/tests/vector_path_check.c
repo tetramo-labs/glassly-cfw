@@ -1,4 +1,3 @@
-/* Portable equivalent of pinned vector_path_check.c stdin compiler harness. MIT. */
 #include "../vector.h"
 #include <stdio.h>
 #include <stdlib.h>

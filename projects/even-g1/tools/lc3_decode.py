@@ -52,7 +52,7 @@ def decode(lib, data, frame_bytes, frame_us, rate):
         frame = ctypes.create_string_buffer(bytes(data[off:off + frame_bytes]), frame_bytes)
         rc = lib.lc3_decode(dec, frame, frame_bytes, LC3_PCM_FORMAT_S16, pcm, 1)
         if rc != 0:
-            bad += 1   # PLC output is still appended
+            bad += 1
         out += bytes(pcm)
     return bytes(out), bad, samples
 

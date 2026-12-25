@@ -26,7 +26,6 @@ class NativeLink:
         self.loader_query_replies = {}
         self.flash_read_size = None
     def enable_br23_rom_ram(self, inquiry, loader):
-        # Exact locally observed identity and pinned blob. See docs/evidence/br23-residue.json.
         if (inquiry != BR23_INQUIRY or len(loader) != 11264 or
                 hashlib.sha256(loader).hexdigest() != BR23_LOADER_SHA):
             raise LinkError('BR23 ROM residue profile identity/loader mismatch')
@@ -41,7 +40,6 @@ class NativeLink:
         if not (self.loader_queries_enabled and set(replies) == {0xfc0a, 0xfc0b, 0xfc14}):
             raise LinkError('Verified loader identity queries required before flash reads')
         online, fid, buf = (replies[op][2:] for op in (0xfc0a, 0xfc0b, 0xfc14))
-        # Scope the observed full-residue quirk to this measured flash identity.
         if not (online[0] == 3 and int.from_bytes(online[2:6], 'little') == 0x856014 and
                 fid[:3] == bytes.fromhex('008560') and
                 int.from_bytes(buf[:4], 'big') == 0x8000 and size == 0x100000):
@@ -65,8 +63,6 @@ class NativeLink:
             if not (cdb == bytes.fromhex('fb08000120000001') + b'\xff'*8 and
                     out is None and n == 16 and self.rom_verified == set(range(0, 11264, 512))):
                 raise LinkError('BR23 jump requires the exact fully verified loader')
-            # Observed tag-46 FB08 response has status zero and residue 16.
-            # Retire the ROM policy before any post-jump loader commands.
             self.rom_loader = None
             self.rom_verified = set()
             return 16
@@ -85,9 +81,7 @@ class NativeLink:
             self.rom_verified.discard(offset)
         elif not (out is None and n == 512 and cdb[8:] == b'\xff' * 8):
             raise LinkError('Invalid BR23 ROM RAM read')
-        # This ROM leaves the requested count in CSW for the evidenced FB06/FD07
-        # path. Require exactly 512, not an arbitrary nonzero residue. Transport
-        # must still compare every RAM block byte-for-byte before any execution.
+        # external(Ananke firmware): the ROM leaves the requested count, exactly 512, in the CSW residue for FB06 and FD07.
         return 512
     @classmethod
     def load(cls):
@@ -129,8 +123,6 @@ class NativeLink:
             self.transfer(1, out)
         elif n:
             data = self.transfer(0x81, n)
-            # Preserve full data-in evidence even if the subsequent CSW is invalid.
-            # This is not an accepted reply and must never bypass status validation.
             self.last_data = data
         self.last_command['stage'] = 'status'
         csw = self.transfer(0x81, 13)
@@ -150,10 +142,6 @@ class NativeLink:
             if data[:2] != bytes(cdb[:2]):
                 raise LinkError('BR23 acknowledgement mismatch')
             if bytes(cdb[:2]) == b'\xfb\x08':
-                # Enabled only after exact identity, all 22 RAM readbacks and
-                # the successful pinned jump. FC0A's full residue was observed
-                # on this unit; FC0B/FC14 use the same fixed-size query framing.
-                # Flash reads require their own measured-identity/bounds gate.
                 self.loader_queries_enabled = True
             elif self.loader_queries_enabled and int.from_bytes(cdb[:2], 'big') in (0xfc0a, 0xfc0b, 0xfc14):
                 self.flash_read_size = None

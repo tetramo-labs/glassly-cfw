@@ -292,7 +292,7 @@ class App:
                                           f'{device.name} {mode}: log upload from the flasher')
             except upload.UploadError as e:
                 self.root.after(0, self.uploaded, None, e.args[1] if len(e.args) > 1 else str(e))
-            except Exception as e:  # the upload must never take the GUI down
+            except Exception as e:
                 self.root.after(0, self.uploaded, None, f'The upload failed: {e}')
             else:
                 self.root.after(0, self.uploaded, report_id, None)

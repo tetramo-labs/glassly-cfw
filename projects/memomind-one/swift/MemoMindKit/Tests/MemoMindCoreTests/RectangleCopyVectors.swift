@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Independent struct.pack LE16 fixtures verified by the verbatim pinned G2mode9 branch.
-// SourceSHA256 94722d8cace415d9e6edb160e282ea654befca75d6d376499d7aa1c627e3d3f6
-// Evidence: analysis/rect-copy-swift-20261102/reference.json
 enum RectangleCopyVectors {
     static let cases: [(name: String, source: [Int], destination: [Int], hex: String)] = [
         ("odd", [1, 3, 7, 5], [11, 13, 7, 5], "0901000300070005000b000d0007000500"),

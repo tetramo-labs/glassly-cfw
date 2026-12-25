@@ -116,7 +116,6 @@ static void test_every_callback_failure(void){
  }
  CHECK(failures[0]==2048&&failures[1]==128&&failures[2]==2048);
  printf("fault_boundaries=%zu fault_runs=%zu read_faults=%u erase_faults=%u program_faults=%u\n",total,total*2,failures[0],failures[1],failures[2]);
- // A public read failure also poisons a live transaction without physical writes.
  f->calls=0;f->fail_at=1;f->partial=1;CHECK(mm_flash_store_begin(&f->store)==0);uint8_t out[17];CHECK(mm_flash_store_read(&f->store,17,out,sizeof(out))==MM_FLASH_IO);CHECK(mm_flash_store_commit(&f->store)==MM_FLASH_POISONED);CHECK(mm_flash_store_abort(&f->store)==0);
  f->calls=0;f->fail_at=1;CHECK(mm_flash_store_read(&f->store,17,out,sizeof(out))==MM_FLASH_IO);CHECK(!f->store.poisoned);f->fail_at=0;verify(f,a);
  const uint8_t *view=(const uint8_t *)1;size_t length=99;
@@ -132,7 +131,6 @@ static void test_unavailable_and_minimum_capacity(void){
  for(unsigned i=0;i<256;i++)if(bad[i>>3]&(1u<<(i&7)))CHECK(!f->touched[i]);
  CHECK(mm_flash_store_begin(&f->store)==0);f->store.staged[0]=0;uint8_t out;size_t calls=f->calls;CHECK(mm_flash_store_read(&f->store,0,&out,1)==MM_FLASH_STATE);CHECK(f->calls==calls);CHECK(mm_flash_store_abort(&f->store)==0);verify(f,b);destroy(f);
  memset(bad,0,32);for(unsigned i=129;i<256;i++)set_bad(bad,i);f=create(bad);commit_data(f,a);
- //64active+64staged+1scratch sector; repeated writes after full replacement work.
  CHECK(mm_flash_store_begin(&f->store)==0);CHECK(mm_flash_store_write(&f->store,0,b,262144)==0);
  for(unsigned i=0;i<200;i++){unsigned off=(i*4096u)%262144;CHECK(mm_flash_store_write(&f->store,off,b+off,1)==0);}
  verify(f,b);CHECK(mm_flash_store_abort(&f->store)==0);verify(f,a);
@@ -140,7 +138,6 @@ static void test_unavailable_and_minimum_capacity(void){
  for(unsigned i=129;i<256;i++)CHECK(!f->touched[i]);
  mm_flash_geometry g=geometry(BASE);mm_flash_callbacks io=callbacks(f);mm_flash_store original=f->store;
  set_bad(bad,128);calls=f->calls;CHECK(mm_flash_store_init(&f->store,&g,&io,bad,f->scratch,4096)==MM_FLASH_NO_SPACE);CHECK(f->calls==calls&&!memcmp(&original,&f->store,sizeof(original)));
- // Bitmap is copied from the exact input address passed to init.
  uint8_t copied[32];memcpy(copied,f->bad,32);
  CHECK(mm_flash_store_init(&f->store,&g,&io,copied,f->scratch,4096)==0);
  memset(copied,0,32);CHECK(f->store.unavailable[31]==255);commit_data(f,a);verify(f,a);
@@ -151,32 +148,26 @@ static int maps_equal(const uint16_t *a,const uint16_t *b){for(unsigned i=0;i<64
 static void test_open_sector_write_back(void){
  fixture *f=create(NULL);uint8_t *a=pattern(3),*b=pattern(41),*expected=malloc(262144),*out=malloc(8192);assert(expected&&out);
  memcpy(expected,a,262144);commit_data(f,a);uint16_t active[64];memcpy(active,f->store.active,sizeof(active));
- // Line-sized writes into one sector load it once and touch flash no further.
  f->reads=f->erases=f->programs=0;CHECK(mm_flash_store_begin(&f->store)==0);
  for(unsigned i=0;i<64;i++){unsigned off=8192+i*61;CHECK(mm_flash_store_write(&f->store,off,b+off,7)==0);memcpy(expected+off,b+off,7);}
  CHECK(f->reads==16&&!f->erases&&!f->programs);
- // Its bytes are read from the workspace; neighbours from flash.
  size_t calls=f->calls;
  CHECK(mm_flash_store_read(&f->store,8192,out,4096)==0);CHECK(!memcmp(out,expected+8192,4096));CHECK(f->calls==calls);
  CHECK(mm_flash_store_read(&f->store,8092,out,4296)==0);CHECK(!memcmp(out,expected+8092,4296));CHECK(f->calls==calls+2);
  const uint8_t *view;size_t n;
  CHECK(mm_flash_store_view(&f->store,8197,100,&view,&n)==0);CHECK(view==f->scratch+5&&n==100&&!memcmp(view,expected+8197,100));CHECK(f->calls==calls+2);
- // Another sector writes the open one back once; the active map waits for commit.
  CHECK(mm_flash_store_write(&f->store,12289,b,3)==0);memcpy(expected+12289,b,3);
  CHECK(f->erases==1&&f->programs==16&&f->reads==34);CHECK(maps_equal(active,f->store.active));
  CHECK(mm_flash_store_write(&f->store,8192,b+1,1)==0);expected[8192]=b[1];
  CHECK(f->erases==2&&f->programs==32&&f->reads==50);CHECK(maps_equal(active,f->store.active));
  verify(f,expected);CHECK(maps_equal(active,f->store.active));
  size_t erases=f->erases;CHECK(mm_flash_store_commit(&f->store)==0);CHECK(f->erases==erases+1);verify(f,expected);
- // A view of another sector writes the open one back before borrowing the workspace.
  CHECK(mm_flash_store_begin(&f->store)==0);CHECK(mm_flash_store_write(&f->store,70000,b,9)==0);memcpy(expected+70000,b,9);
  erases=f->erases;CHECK(mm_flash_store_view(&f->store,100,50,&view,&n)==0);CHECK(view==f->scratch&&n==50&&!memcmp(view,expected+100,50));
  CHECK(f->erases==erases+1);calls=f->calls;CHECK(mm_flash_store_commit(&f->store)==0);CHECK(f->calls==calls);verify(f,expected);
- // Abort drops the open sector without flash operations.
  memcpy(active,f->store.active,sizeof(active));
  CHECK(mm_flash_store_begin(&f->store)==0);CHECK(mm_flash_store_write(&f->store,100,b,10)==0);calls=f->calls;
  CHECK(mm_flash_store_abort(&f->store)==0);CHECK(f->calls==calls);CHECK(maps_equal(active,f->store.active));verify(f,expected);
- // A failed write-back at commit, at a sector switch, or a failed load leaves the committed bytes.
  for(unsigned step=0;step<17;step++){
   CHECK(mm_flash_store_begin(&f->store)==0);CHECK(mm_flash_store_write(&f->store,20000,b,50)==0);
   f->fail_at=f->calls+1+step;f->partial=step&1;
@@ -190,7 +181,6 @@ static void test_open_sector_write_back(void){
  CHECK(mm_flash_store_begin(&f->store)==0);f->fail_at=f->calls+5;
  CHECK(mm_flash_store_write(&f->store,50000,b,10)==MM_FLASH_IO);CHECK(f->failed_kind=='r');
  CHECK(mm_flash_store_commit(&f->store)==MM_FLASH_POISONED);CHECK(mm_flash_store_abort(&f->store)==0);f->fail_at=0;verify(f,expected);
- // An unmapped sector opens without a read.
  mm_flash_geometry g=geometry(BASE);mm_flash_callbacks io=callbacks(f);CHECK(mm_flash_store_init(&f->store,&g,&io,f->bad,f->scratch,4096)==0);
  calls=f->calls;CHECK(mm_flash_store_begin(&f->store)==0);CHECK(mm_flash_store_write(&f->store,5,b,3)==0);CHECK(f->calls==calls);
  CHECK(mm_flash_store_read(&f->store,0,out,16)==0);CHECK(!out[0]&&!memcmp(out+5,b,3)&&!out[8]);

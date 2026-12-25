@@ -24,8 +24,8 @@ TARGET_PATH = ROOT / 'cfw/targets/g1-1.6.3.json'
 KEY_SHA = '1fc912d30251b821f251e127d4daf7ba9338dd5c04e5af100abfb5b7c7d4c022'
 SLOT_BASE, SLOT_END, TRAILER_SECTOR = 0xc000, 0xfc000, 0x1000
 MARKER_OLD = b'net build time:'
-STUB = bytes.fromhex('00207047')       # movs r0, #0; bx lr (also replaces tail calls)
-CALL_STUB = bytes.fromhex('002000bf')  # movs r0, #0; nop (replaces BL calls)
+STUB = bytes.fromhex('00207047')
+CALL_STUB = bytes.fromhex('002000bf')
 BW_TEMPLATE = bytes.fromhex('00f00090')
 
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Reproducible local build only. No Bluetooth or device writes.
 set -euo pipefail
 cd "$(dirname "$0")"
 if [[ ! -x .venv/bin/python ]]; then

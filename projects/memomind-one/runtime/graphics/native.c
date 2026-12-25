@@ -1,7 +1,3 @@
-/* Exact 1.0.3.127 native boundary, supported by display-adapter/proof.json.
- * Own allocations use the verified locked lower try-allocator, bypassing no
- * global hooks. Stock LVGL/response allocation can still assert on native OOM.
- */
 #include "graphics.h"
 #ifdef MM_GRAPHICS_INPUT
 #include "input.h"

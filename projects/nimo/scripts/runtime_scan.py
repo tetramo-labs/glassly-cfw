@@ -29,12 +29,7 @@ STORES = {"sb": 1, "sh": 2, "sw": 4, "c.sw": 4, "c.swsp": 4}
 BRANCHES = {"beq", "bne", "blt", "bge", "bltu", "bgeu", "c.beqz", "c.bnez"}
 ARGS = [f"a{i}" for i in range(8)]
 CALLER_SAVED = {"ra", *ARGS, *(f"t{i}" for i in range(7))}
-# Packet pointers on entry: the router gate's s5 (payload) and the UI side's
-# copy, which nimo_ui_scene passes to the session as job->data.
-# The input gate's a1 is the stock dispatcher's parameter pointer.
 PACKET_SEEDS = {"glassly_router_gate": {"s5"}, "mm_scene_session_dispatch": {"a1"}, "glassly_input": {"a1"}}
-# The input gate runs inside the stock UI dispatcher (0x04208dd2, a 128-byte
-# frame) on the drain; UI_TASK_STACK in build_runtime.py covers both.
 UI_ENTRIES = ("nimo_ui_scene", "nimo_ui_acquire", "nimo_ui_release", "nimo_ui_brightness",
               "nimo_ui_draw_test", "nimo_ui_canvas", "nimo_ui_eye_panel", "pump", "light_tick", "light_job",
               "glassly_input_gate")
@@ -70,9 +65,6 @@ def code_files(readelf_symbols):
     return files
 
 
-# An indirect call reaches the hooks the layer above stored: the portable
-# scene core calls scene_session.c's platform adapters, which call display.c's
-# session hooks. Runtime code reaches stock only through constant addresses.
 HOOK_OWNER = {"scene_session": "display"}
 CORE_HOOK_OWNER = "scene_session"
 
@@ -292,7 +284,7 @@ def call_graph(funcs, files=None):
                     continue
                 dest = target if target is not None else consts.get(reg)
                 if jump and (dest is None or dest in range(start, start + 1 << 20) and dest not in funcs):
-                    continue                                   # a jump inside this function
+                    continue
                 if dest in funcs:
                     if dest != start:
                         out.add(dest)

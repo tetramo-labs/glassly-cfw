@@ -70,7 +70,6 @@ final class VendorProbe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
             if matches.count == 1 {
                 connect(matches[0])
             } else {
-                // Foreground discovery: the stock advertisement may omit AE40.
                 central.scanForPeripherals(withServices: nil, options: nil)
             }
         }
@@ -108,7 +107,6 @@ final class VendorProbe: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
     func centralManager(_: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
         emit(["event": "disconnected", "error": error?.localizedDescription ?? ""])
         capture.resetConnection()
-        // Do not invent releases when a connection disappears; record the loss.
         guard !finished else { return }
         target = nil
         connect(peripheral)

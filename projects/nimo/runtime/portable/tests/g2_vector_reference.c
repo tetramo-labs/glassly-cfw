@@ -1,4 +1,3 @@
-/* Original compiler/drawing reference only; pinned unchanged host source. MIT. */
 #include <assert.h>
 #define main original_unused_shape_main
 #include G2_REFERENCE_SOURCE

@@ -14,12 +14,11 @@ INFO = bytes.fromhex('0005 8140 0000 383803 1cc7')
 
 
 def candidate(device, advertisement):
-    # Mira also advertises FE02. Never select a ring solely by its service.
     return (advertisement.local_name or device.name or '').strip() == 'TM21'
 
 
 async def connected_rings():
-    # macOS can hold a HID connection after the ring has stopped advertising.
+    # external(macOS): a HID connection can outlive the ring's last advertisement.
     if sys.platform != 'darwin':
         return []
     from CoreBluetooth import CBUUID
@@ -111,7 +110,6 @@ async def capture(reporter):
             if candidate(device, ad):
                 rings[address] = device
             else:
-                # An explicit non-TM21 advertisement overrides a stale system name.
                 rings.pop(address, None)
         reporter.check_cancel()
         if len(rings) != 1:

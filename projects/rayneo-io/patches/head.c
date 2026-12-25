@@ -1,5 +1,3 @@
-/* Head events arrive on the launcher UI thread, even with our page closed.
- * Hook the dispatch, BEFORE the stock handler's re-pairing early return. */
 #include "cfw.h"
 
 int cfw_head_emit(customCfwContext *ctx, uint8_t state, uint8_t source) {
@@ -30,10 +28,8 @@ void cfw_head_hook(void *handler, const TIONativeMessage *message) {
         ctx->head_events++;
         ctx->head_direction = (uint8_t)direction;
         cfw_head_emit(ctx, (uint8_t)direction, HEAD_SRC_STOCK);
-        /* Do not depend on the sleeping page timer or stock wake processing. */
         cfw_uplink_flush(ctx);
     }
-    /* Preserve every stock check and side effect, including rebond and DND. */
     fw_handle_head(handler, message);
 }
 
@@ -60,14 +56,12 @@ void cfw_head_angle(customCfwContext *ctx, uint8_t angle) {
     void *monitor = fw_sysstate_monitor();
     if (!monitor) return;
     int32_t enabled = 0, previous = -1;
-    /* Avoid rewriting persistent preferences on every reconnect. */
     fw_pref_read(0x2e, &previous);
     ctx->head_config_status = 3;
     if (previous != angle && fw_pref_write(0x2e, angle) != 0) return;
     fw_pref_read(0x2d, &enabled);
     ctx->head_config_status = 4;
     if (enabled != 1 && fw_pref_write(0x2d, 1) != 0) return;
-    /* Apply even when unchanged: the sensor may have restarted. */
     fw_apply_wakeup(monitor);
-    ctx->head_config_status = 1; /* stock apply returned; not a sensor ACK */
+    ctx->head_config_status = 1;
 }

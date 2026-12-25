@@ -8,7 +8,6 @@ def short_frame(command,payload=b''):
     if len(frame)>64: raise ValueError('Single USB packet only')
     return frame
 
-# MessagePack fixmap with the cmd entry first, as required by the dispatcher.
 INFO=b'\x82\xa3cmd\xa8get_info\xa3key\xa3all'
 
 def main():

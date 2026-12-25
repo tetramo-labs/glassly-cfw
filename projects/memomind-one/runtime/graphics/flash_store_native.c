@@ -1,5 +1,3 @@
-/* H001Y1.0.3.127 fixed native tail binding. See FLASH_STORE_NATIVE.md.
- * Native wrappers own native locking; no CUS8 callbacks/package state touched. */
 #include "flash_store_native.h"
 #define MAGIC UINT32_C(0x4d464e31)
 #ifndef MM_FLASH_NATIVE_HOST_TEST

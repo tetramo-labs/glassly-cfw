@@ -13,9 +13,6 @@
 enum { MM_CANARY_IDLE=0,MM_CANARY_STARTING=1,MM_CANARY_RUNNING=2,MM_CANARY_PASSED=3,MM_CANARY_FAILED=4 };
 enum { MM_CANARY_ADMISSION=1,MM_CANARY_BADMAP=2,MM_CANARY_PRECHECK=3,MM_CANARY_ERASE=4,MM_CANARY_PROGRAM=5,MM_CANARY_RESTORE=6,MM_CANARY_NEIGHBOR_CHECK=7,MM_CANARY_COMPLETE=8 };
 enum { MM_CANARY_ALLOC=-20001,MM_CANARY_TASK=-20002,MM_CANARY_MAP=-20003,MM_CANARY_NOT_ERASED=-20004,MM_CANARY_LAYOUT=-20005 };
-/* Reserved boot-zeroed SRAM, never allocator-owned. No pointer survives here.
- * Access only after layout validation and under the native short critical pair.
- * One claim per boot, including allocation/task failure. No reset/retry opcode. */
 typedef struct {uint32_t magic,state,operation,phase;int32_t error,native_status;uint32_t map_source,mutation,restored,neighbor;} mm_canary_registry;
 _Static_assert(sizeof(mm_canary_registry)<=256 && _Alignof(mm_canary_registry)<=8,"Registry carve bounds");
 void glassly_flash_canary_command(uint32_t,void *,const uint8_t *,void **);
@@ -25,6 +22,5 @@ int glassly_canary_layout_valid(void);
 volatile mm_canary_registry *glassly_canary_registry(void);
 void glassly_canary_enter(void);
 void glassly_canary_leave(void);
-/* Only boolean success. Returned native wrapper may already have been freed. */
 int glassly_canary_create(void *owned_job);
 #endif

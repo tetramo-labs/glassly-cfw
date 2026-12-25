@@ -18,8 +18,6 @@ def main():
     sources = [ROOT/'runtime/graphics/tests/test_input.c', ROOT/'runtime/graphics/graphics.c',
                ROOT/'runtime/graphics/scene_session.c', ROOT/'runtime/graphics/native_text.c',
                *(ROOT/'runtime/portable'/name for name in ('geometry.c', 'scene.c', 'vector.c'))]
-    # test_input.c includes production input.c so exhaustion state can be set
-    # explicitly without exposing a production mutation API.
     inputs = [Path(__file__).resolve(), *sources, ROOT/'runtime/graphics/input.c', ROOT/'scripts/memomind_input.py',
               *sorted((ROOT/'runtime/graphics').glob('*.h')),
               *sorted((ROOT/'runtime/portable').glob('*.h')), *sorted((ROOT/'runtime/portable').glob('*.inc'))]

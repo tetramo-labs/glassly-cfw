@@ -3,7 +3,6 @@ from pathlib import Path
 import json,re
 root=Path(__file__).resolve().parent
 lang=root/'q32s-analysis/processor/data/languages'
-# Register list semantics; save rets first, then ascending GPRs, restore in reverse.
 s=['# Generated Q32S register-list stack semantics. See docs/q32s-decoder.md.']
 for opcode,action,extra in [(0x100,'pop',None),(0x110,'pop','rets'),(0x150,'pop','pc'),(0x160,'push',None),(0x170,'push','rets')]:
  for n in range(16):
@@ -31,11 +30,9 @@ for cond,name,op in [(0,'jeq','=='),(1,'jne','!='),(2,'jcs','>='),(3,'jcc','<'),
  s.append(f':{name} regE, "#"weirdimm, pcrel17m2 is group=7 & ins0012=0x{0x1f20+cond:x}; regE & weirdimm; pcrel17m2 {{ if (regE {op} weirdimm) goto pcrel17m2; }}')
 (lang/'q32s_extensions.sinc').write_text('\n'.join(s)+'\n')
 p=lang/'q32s.slaspec';p.write_text(p.read_text()+'\n@include "q32s_extensions.sinc"\n')
-# Fix signed field extraction, which previously used the same shift on both sides.
 p=lang/'q32s_ins_regfield.sinc';s=p.read_text();old='local lastbit:1 = 31 - imm1923 - imm0004;\n\tregE = (regF << lastbit) s>> lastbit;';new='local width:4 = imm0004;\n\tif (width != 0) goto <extract>; width=32;\n\t<extract> regE = (regF << (32 - imm1923 - width)) s>> (32 - width);';assert old in s;s=s.replace(old,new);p.write_text(s)
 p=root/'q32s-analysis/processor-corrections.json';m=json.loads(p.read_text());m['corrections']+=['register-list and special-register stack semantics','32-bit register/immediate shifts','clz','48-bit comparisons with expanded immediate','signed field extraction'];m['limits']=['condition flags and uncommon instruction families remain incomplete','stack slot ordering follows the related PI32V2 module; no hardware register trace','function discovery heuristic; generated C is not ground truth'];p.write_text(json.dumps(m,indent=2)+'\n')
 
-# Unsigned compare immediates are zero-extended; the upstream spec sign-extends them.
 p=lang/'q32s.slaspec';s=p.read_text().replace('imm1627s = (0,11) signed','imm1627s = (0,11) signed\n\timm1627 = (0,11)');p.write_text(s)
 p=lang/'q32s_ins_progflow.sinc';s=p.read_text()
 for name in ['jcs','jcc','jhi','jls']:

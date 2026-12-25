@@ -1,28 +1,5 @@
-/* Business 0xF0 link: the downlink packet channel, the control channel, and the
- * uplink replies.
- *
- * DOWNLINK: on 1.0.4.12 the module registers its own RNLink callback table for
- * business 0xF0 with rnlink_if_register_callback, from the same launcher init
- * routine (LinkMonitor::registerLinkCallback) that registers the stock tables.
- * On 1.0.8.13 it takes business 0xF0 inside rnlink_if_on_data_recv (ctx.c).
- * Each business-0xF0 AA55 frame payload is one packet [opt u8][stream u8][chunk]:
- * opt bits 0x01 LENS, 0x80 RESET, 0x40 END, 0x10 CONTROL; `stream` is the low
- * byte of the RESET frame's AA55 messageNumber (RNLink does not hand the number
- * to the callback, so the phone repeats it in every packet) and is echoed in
- * ACK/NACK/REPLY. A control packet is [0x10][stream][ctrl].
- *
- * The RX callback runs on the RNLink thread: it answers QUERY with IDENT (and a
- * DIAG) right there, then validates, deep-copies and enqueues every packet to
- * the LVGL thread through message_processor_send (module 5, or 3 if 5 is
- * taken; ids must be 1..15 and a taken id is refused without side effects).
- * All packet parsing, LVGL mutation and queued uplink run on the LVGL thread;
- * replies (<= 192 bytes) go out in order as soon as they are queued, after
- * the packet that produced them (revision 8; the G2 sends its inline too).
- * The UPLINK uses rnlink_if_send_payload(0xF0, ...).
- */
 #include "cfw.h"
 
-/* ---- CRC16/CCITT-FALSE (poly 0x1021, init 0xFFFF) over the decoded message -- */
 static uint16_t crc16_ccitt(const uint8_t *d, uint32_t n) {
     uint16_t crc = 0xFFFFu;
     for (uint32_t i = 0; i < n; i++) {
@@ -33,7 +10,6 @@ static uint16_t crc16_ccitt(const uint8_t *d, uint32_t n) {
     return crc;
 }
 
-/* ---- zlib allocation shims (one persistent inflater per connection) -------- */
 static void *cfw_zalloc(void *opaque, uint32_t items, uint32_t size) {
     (void)opaque;
     if (size && items > 0xffffffffu / size) return 0;
@@ -60,7 +36,6 @@ static int inflate_record(customCfwContext *ctx, const uint8_t *in, uint32_t n,
         if (fw_inflate_init(z) != 0) { fw_free(z); return 0; }
         ctx->stream.inflater = z;
     }
-    /* every record ends in a complete SYNC_FLUSH: 00 00 FF FF */
     if (n < 4 || in[n - 4] || in[n - 3] || in[n - 2] != 0xff || in[n - 1] != 0xff) return 0;
     cfw_zstream *z = ctx->stream.inflater;
     z->next_in = in;
@@ -77,15 +52,11 @@ static int inflate_record(customCfwContext *ctx, const uint8_t *in, uint32_t n,
     return 1;
 }
 
-/* ---- uplink queue (drained in order after each packet and each page tick) ---- */
-/* A full ring is drained right here: every caller but cfw_gesture runs on the
- * UI thread, and gestures (the wheel listener's thread is unverified) keep two
- * slots free, so they never reach the flush. */
 int cfw_uplink_push(customCfwContext *ctx, const uint8_t *data, uint8_t len) {
     if (len > UPLINK_MAX) return 0;
     uint8_t nxt = (uint8_t)((ctx->uplink_tail + 1) % UPLINK_QUEUE);
     if (nxt == ctx->uplink_head) cfw_uplink_flush(ctx);
-    if (nxt == ctx->uplink_head) return 0;  /* the link is busy: drop (phone retries) */
+    if (nxt == ctx->uplink_head) return 0;
     ctx->uplink[ctx->uplink_tail].len = len;
     memcpy(ctx->uplink[ctx->uplink_tail].data, data, len);
     ctx->uplink_tail = nxt;
@@ -95,7 +66,6 @@ int cfw_uplink_push(customCfwContext *ctx, const uint8_t *data, uint8_t len) {
 void cfw_uplink_flush(customCfwContext *ctx) {
     while (ctx->uplink_head != ctx->uplink_tail) {
         cfw_uplink *u = &ctx->uplink[ctx->uplink_head];
-        /* 1.0.8.13 returns a 16-bit sequence number on success. Legacy returns zero. */
         int result = fw_send(BIZ_GLASSLY, u->data, u->len, 0);
         if (CFW_BASE_LEGACY ? result != 0 : result < 0) return;
         ctx->uplink_head = (uint8_t)((ctx->uplink_head + 1) % UPLINK_QUEUE);
@@ -103,11 +73,9 @@ void cfw_uplink_flush(customCfwContext *ctx) {
     }
 }
 
-/* ---- reply builders -------------------------------------------------------- */
-
 static void send_ack(customCfwContext *ctx, uint8_t lens, uint8_t kind, uint16_t size, uint16_t crc) {
     uint8_t b[9];
-    b[0] = kind;                       /* ACK or NACK */
+    b[0] = kind;
     b[1] = ctx->stream.stream_id;
     cfw_put16(b + 2, ctx->stream.ordinal);
     b[4] = lens;
@@ -127,13 +95,12 @@ static void send_reply(customCfwContext *ctx, uint8_t lens, uint8_t mode, uint16
     cfw_put16(b + 6, request);
     b[8] = status;
     cfw_put16(b + 9, epoch);
-    cfw_put32(b + 11, ctx->lens[lens == LENS_RIGHT ? 1 : 0].revision);   /* the lens's journal revision */
+    cfw_put32(b + 11, ctx->lens[lens == LENS_RIGHT ? 1 : 0].revision);
     if (extra_len > REPLY_EXTRA_MAX) extra_len = REPLY_EXTRA_MAX;
     for (uint8_t i = 0; i < extra_len; i++) b[15 + i] = extra[i];
     cfw_uplink_push(ctx, b, (uint8_t)(15 + extra_len));
 }
 
-/* ---- record handler -------------------------------------------------------- */
 static void cfw_record(customCfwContext *ctx, const uint8_t *wire, uint32_t total) {
     uint8_t flags = wire[0];
     uint16_t len = (uint16_t)(wire[1] | (wire[2] << 8));
@@ -141,8 +108,6 @@ static void cfw_record(customCfwContext *ctx, const uint8_t *wire, uint32_t tota
     const uint8_t *body = wire + 5;
     (void)total;
 
-    /* every targeted lens answers (the phone counts an ACK per lens); a NACK
-     * before dispatch goes to each of them too */
     uint8_t targets = flags & REC_LENS_MASK;
     if (!targets) { ctx->last_nack = CFW_NACK_FLAGS; ctx->nack_count++; send_ack(ctx, LENS_LEFT, RPL_NACK, 0, crc); ctx->stream.ordinal++; return; }
 #define NACK_ALL(size) do { for (uint8_t lb = LENS_LEFT; lb <= LENS_RIGHT; lb <<= 1) if (targets & lb) send_ack(ctx, lb, RPL_NACK, (uint16_t)(size), crc); } while (0)
@@ -169,7 +134,6 @@ static void cfw_record(customCfwContext *ctx, const uint8_t *wire, uint32_t tota
         NACK_ALL(dlen); ctx->stream.ordinal++; return;
     }
 
-    /* cache messages require the page to be open (spec §3.2) */
     if (!ctx->page_open) {
         if (decoded) fw_free(decoded);
         NACK_ALL(dlen); ctx->stream.ordinal++; return;
@@ -186,15 +150,13 @@ static void cfw_record(customCfwContext *ctx, const uint8_t *wire, uint32_t tota
         int handled;
         uint8_t reply_mode = data[0];
         if (cfw_raster_mode(data[0])) {
-            /* the direct-framebuffer family: ACK/NACK only, plus the REPLY of a
-             * bundle's last cache segment (reply_mode 0 = none), as the G2 */
             reply_mode = 0;
             handled = cfw_raster_message(ctx, L, data, dlen, first, &reply_mode, &status, &request, extra, &extra_len);
         } else {
             handled = dlen >= 5 ? cfw_scene_message(ctx, L, data, dlen, &status, &request, first, extra, &extra_len) : 0;
         }
         if (handled) {
-            if (reply_mode) send_reply(ctx, lb, reply_mode, request, status, ctx->stream.epoch, extra, extra_len);   /* the current epoch, as the G2 */
+            if (reply_mode) send_reply(ctx, lb, reply_mode, request, status, ctx->stream.epoch, extra, extra_len);
             send_ack(ctx, lb, RPL_ACK, (uint16_t)dlen, crc);
         } else {
             send_ack(ctx, lb, RPL_NACK, (uint16_t)dlen, crc);
@@ -206,7 +168,6 @@ static void cfw_record(customCfwContext *ctx, const uint8_t *wire, uint32_t tota
     ctx->stream.ordinal++;
 }
 
-/* ---- record accumulator ---------------------------------------------------- */
 static void stream_feed(customCfwContext *ctx, const uint8_t *p, uint32_t n) {
     cfw_stream *s = &ctx->stream;
     if (!s->buffer) {
@@ -218,7 +179,7 @@ static void stream_feed(customCfwContext *ctx, const uint8_t *p, uint32_t n) {
         if (s->used >= 5) {
             uint16_t rlen = (uint16_t)(s->buffer[1] | (s->buffer[2] << 8));
             uint32_t rtotal = 5u + rlen;
-            if (rtotal > CFW_REC_BUF) { s->used = 0; continue; }  /* malformed: drop */
+            if (rtotal > CFW_REC_BUF) { s->used = 0; continue; }
             if (s->used >= rtotal) {
                 cfw_record(ctx, s->buffer, rtotal);
                 uint32_t rest = s->used - rtotal;
@@ -229,18 +190,16 @@ static void stream_feed(customCfwContext *ctx, const uint8_t *p, uint32_t n) {
     }
 }
 
-/* ---- control channel ------------------------------------------------------- */
 void cfw_control(customCfwContext *ctx, uint8_t ctrl, uint8_t arg) {
     uint8_t reason;
     switch (ctrl) {
     case CTRL_QUERY:
-        /* IDENT already went out from the RX callback; the queued DIAG proves the hop. */
         ctx->queried = 1;
         ctx->link_seen = (uint8_t)cfw_link_up();
         cfw_send_diag(ctx);
         break;
     case CTRL_PAGE_OPEN:
-        ctx->page_by_takeover = 0;             /* the phone's page, takeover allowed again */
+        ctx->page_by_takeover = 0;
         if (cfw_page_open(ctx, &reason)) cfw_send_page_state(ctx, 1, PAGE_OK);
         else cfw_send_page_state(ctx, 0, reason);
         break;
@@ -276,7 +235,6 @@ void cfw_control(customCfwContext *ctx, uint8_t ctrl, uint8_t arg) {
     }
 }
 
-/* ---- one stream packet (opt, stream, chunk) -------------------------------- */
 static void cfw_packet(customCfwContext *ctx, uint8_t opt, uint8_t stream, const uint8_t *chunk, uint32_t len) {
     if (opt & PKT_CONTROL) {
         if (len >= 1 && ((chunk[0] != CTRL_HEAD_ANGLE && chunk[0] != CTRL_EYES) || len >= 2))
@@ -288,14 +246,13 @@ static void cfw_packet(customCfwContext *ctx, uint8_t opt, uint8_t stream, const
         ctx->stream.stream_id = stream;
     }
     uint8_t hold = ctx->disp_hold;
-    ctx->disp_hold = 1; /* a packet may finish both eyes' SHOW records */
+    ctx->disp_hold = 1;
     if (len) stream_feed(ctx, chunk, len);
     ctx->disp_hold = hold;
     if (!hold && ctx->disp_dirty) cfw_page_present(ctx);
     if (opt & PKT_END) { ctx->stream.used = 0; ctx->stream.in_stream = 0; }
 }
 
-/* ======================= LVGL thread: packet pump =========================== */
 static void cfw_ui_handler(void *arg, void *user) {
     (void)user;
     const TIONativeMessage *m = (const TIONativeMessage *)arg;
@@ -311,13 +268,8 @@ static void cfw_ui_handler(void *arg, void *user) {
         cfw_packet(ctx, m->data[0], m->data[1], m->data + 2, m->bytes - 2);
         cfw_uplink_flush(ctx);
     }
-    /* m->data (the RX-thread copy) is freed by message_processor_handle's
-     * release_message_data once this returns: mode 0 hands ownership to the
-     * queue. Freeing it here too was revision 3's double free (the glasses
-     * reset ~10 s after every QUERY). */
 }
 
-/* ======================= RNLink thread: business 0xF0 ======================= */
 static int cfw_ui_register(customCfwContext *ctx) {
     if (ctx->ui_module) return 1;
     int rc = fw_msg_register(UI_MODULE_FIRST, (void *)cfw_ui_handler, 0);
@@ -334,7 +286,6 @@ __attribute__((used)) static void cfw_rx_data(uint32_t bus, const uint8_t *data,
     if (bus != BIZ_GLASSLY || !data || len < 2 || len > RAW_MAX_BYTES) return;
     customCfwContext *ctx = cfw_ctx();
     if ((data[0] & PKT_CONTROL) && len >= 3 && data[2] == CTRL_QUERY) {
-        /* Answer here, independent of the context and the LVGL hop. */
         cfw_ident_direct(ctx);
         cfw_diag_direct(ctx);
     }
@@ -350,11 +301,9 @@ __attribute__((used)) static void cfw_rx_data(uint32_t bus, const uint8_t *data,
     msg.release = TIO_RELEASE;
     int rc = fw_msg_send(ctx->ui_module, &msg);
     ctx->ui_send_rc = (int8_t)rc;
-    if (rc != 0) fw_free(copy);   /* not queued: still ours */
+    if (rc != 0) fw_free(copy);
 }
 
-/* Any thread: have the UI thread run the page tick as soon as it can. One
- * wake in flight at a time; the queue frees the one-byte payload (mode 0). */
 void cfw_post_wake(customCfwContext *ctx) {
     if (!ctx->ui_module || ctx->wake_posted) return;
     uint8_t *tag = (uint8_t *)fw_memalign(4, 4);
@@ -371,24 +320,18 @@ void cfw_post_wake(customCfwContext *ctx) {
 }
 
 #if CFW_BASE_LEGACY
-/* Registered by the boot shim; RNLink copies the 32 bytes. Only slot 0 is used.
- * Its address identifies the module's registry entry (ctx.c). */
 const cfw_rn_callbacks cfw_rn_cbs = { { (void *)cfw_rx_data } };
 
 __attribute__((used)) void cfw_boot_register(void) {
-    if (cfw_rn_entry()) return;   /* registerLinkCallback ran again: keep the one entry */
+    if (cfw_rn_entry()) return;
     fw_rnlink_register(&cfw_rn_cbs, 0, BIZ_GLASSLY);
 }
 #endif
 
-#if defined(__arm__)   /* Thumb only: the host suites compile the rest of this file */
+#if defined(__arm__)
 #if CFW_BASE_LEGACY
 #define CFW_STRINGIFY_INNER(x) #x
 #define CFW_STRINGIFY(x) CFW_STRINGIFY_INNER(x)
-/* Replaces the 10-byte inline sequence in LinkMonitor::registerLinkCallback
- * that clears the launcher table's slot 0x18 and stores its stock callback:
- * registers the 0xF0 table first, then reproduces the displaced instructions
- * (r0 and r4 are live afterwards). Byte-verified by build.py. */
 __attribute__((naked, used)) void cfw_register_shim(void) {
     __asm volatile(
         "push {r4, lr}\n"
@@ -404,9 +347,6 @@ __attribute__((naked, used)) void cfw_register_shim(void) {
     );
 }
 #else
-/* Replaces the first call in rnlink_if_on_data_recv, where r4 is the business,
- * r6 and r8 the payload and its length, and r9 is zero for a frame that failed
- * to parse. The displaced call returns the log level. */
 __attribute__((used)) static uint32_t cfw_rn_log_level(void) { return FW(uint32_t (*)(void), FWA_rnlink_log_level)(); }
 
 __attribute__((naked, used)) void cfw_rn_dispatch(void) {

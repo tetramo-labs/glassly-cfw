@@ -76,7 +76,6 @@ def run(mode, output, reporter, link=None):
             second = read_full(reader, output/'before-pass2.bin', reporter.progress)
             require(before == second, 'Full backup reads disagree; no flash write')
             require(len(set(before)) >= 8, 'Implausible flash contents; retain incomplete capture')
-            # Separate immutable backup metadata stays valid even if a later installation fails.
             backup = dict(complete=True, passes_match=True, flash_modified=False, size=len(before), sha256=digest(before),
                           files=['before-pass1.bin', 'before-pass2.bin'], inquiry=inquiry.hex())
             readonly(output/'backup.json', (json.dumps(backup, indent=2)+'\n').encode())

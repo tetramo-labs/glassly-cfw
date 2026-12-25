@@ -54,7 +54,6 @@ func runLive(_ args: Arguments, firmware: EligibleFirmware?, printResult: Bool =
                                                  allowResume: args.resume,
                                                  checkControlLink: {
                                                      try control.checkHealth()
-                                                     // Every byte was durably recorded in the receive callback.
                                                      _ = try control.drainReceived()
                                                  })
             transaction.progress = { block in
@@ -80,7 +79,6 @@ func runLive(_ args: Arguments, firmware: EligibleFirmware?, printResult: Bool =
             result = try captureOwnership(session: session, capture: capture,
                                           seconds: Int(args.value("--seconds"))!)
         } else if args.command == "fontprobe" {
-            // --scalars FILE: one U+XXXX or hex scalar per line, probed as a single exact block.
             var blocks = FontProbe.blocks
             if let path = try? args.value("--scalars") {
                 let text = try String(contentsOfFile: path, encoding: .utf8)
@@ -115,7 +113,6 @@ func runLive(_ args: Arguments, firmware: EligibleFirmware?, printResult: Bool =
         let failure: [String: Any] = ["complete": false, "command": args.command,
                                       "error": String(describing: error), "automaticRetries": 0,
                                       "postRebootVersionVerified": false]
-        // Preserve the original failure even if the log device has also failed.
         do {
             try capture.record(["event": "failed", "result": failure])
             try capture.save(failure, name: "failure.json")

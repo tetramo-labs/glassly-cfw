@@ -13,7 +13,6 @@ public enum RecordingEvent: Equatable, Sendable {
     case audio(command: UInt8, metadata: Data, frames: [Data])
 }
 
-/// One recording connection. Invalid framing stops parsing until reset.
 public final class RecordingStream {
     public private(set) var format: RecordingFormat
     public var pendingBytes: Int {

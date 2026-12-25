@@ -1,10 +1,8 @@
-/* Exact-version task trampolines. See docs/custom-firmware.md. */
 .text
 .globl gb_task_entry
 .p2align 1
 .type gb_task_entry,@function
 gb_task_entry:
-  /* This is the task-create entry. Reserve 40 bytes before the stock 88-byte frame. */
   sp += -40
   r0 = 0
   [sp] = r0
@@ -24,7 +22,6 @@ gb_task_entry:
 .p2align 1
 .type gb_task_tick,@function
 gb_task_tick:
-  /* No frame yet: sp belongs to the calling task. Tail call retains rets. */
   r0 = sp + 88
   goto gb_tick
 .size gb_task_tick, .-gb_task_tick
@@ -33,9 +30,7 @@ gb_task_tick:
 .p2align 1
 .type gb_ble_tail,@function
 gb_ble_tail:
-  /* Replaces the two register moves at 0x01e05270. The stock call at 0x01e05274
-     and the epilogue at 0x01e05276 stay in place, so the unchanged-state branch
-     at 0x01e05256 still lands on an intact return. r0 already holds the event. */
+  /* external(Gamebrick firmware): the branch at 0x01e05256 lands on the epilogue at 0x01e05276, so only the two register moves before the call may be replaced. */
   r1 = r5
   r2 = r4
   call gb_ble_changed

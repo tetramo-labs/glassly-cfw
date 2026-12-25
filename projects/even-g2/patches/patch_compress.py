@@ -62,92 +62,48 @@ check_mainapp_fits_mram) refuses an oversized image.
 import sys, os, struct, zlib, json, subprocess, hashlib
 from audit_stock import validate_stock, validate_footprint
 
-DELTA = 0x379BF5  # file_off = ghidra_addr - DELTA  (OTA mainApp component, 2.3.0.24)
+DELTA = 0x379BF5
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def g2f(addr):
     return addr - DELTA
 
-# ---- main-app MRAM placement (mirrors g2flash.py check_mainapp_fits_mram) ----
 MAINAPP       = "ota/s200_firmware_ota.bin"
-APP_LOAD_ADDR = 0x00438000   # bootloader XIP-programs the main app here
-APP_PREAMBLE  = 0x20         # it programs payload[0x20:], so payload[k] -> 0x438000 + k - 0x20
-OTA_FLAG_ADDR = 0x007FE000   # OTA magic word (last 8 KB of MRAM)
+APP_LOAD_ADDR = 0x00438000
+APP_PREAMBLE  = 0x20
+OTA_FLAG_ADDR = 0x007FE000
 MRAM_END      = 0x00800000
-APP_MAX_END   = 0x007F0000   # conservative ceiling: leave the top ~56 KB for NV + flag
-BLOB_ALIGN    = 4            # 4-byte-align each appended blob (Thumb literal pools)
+APP_MAX_END   = 0x007F0000
+BLOB_ALIGN    = 4
 
-# BLE policy was hardware-tested on 2.2.9 with sustained 2,000-byte/window-3
-# transfers (~41 KiB/s) and a day of battery use. 2.3.0 needs hardware validation. These are Apollo host changes, not EM9305 ROM edits.
-# Startup Set Local Feature (vendor opcode 0xfff2): byte 1 bit 0 is LE 2M.
-BLE_2M_SITE = (0x4c9b3c, "7c205070")  # movs r0,#0x7c; strb r0,[r2,#1]
-# Phone-selectable fast link (this fork's ble_link.c, settings field 127; stock by
-# default) instead of upstream's unconditional force-fast rodata/impl patches. Three
-# `bl`s inside the stock connection-parameter path are retargeted (2.3.0.24 sites,
-# located from the 2.2.10.10 ones by masked instruction-window match and confirmed by
-# decoding the hooked callees):
-#  * _connectParamReq_impl prologue `movs r5,r0 (mode); movs r7,r1 (generation);
-#    bl 0x475400 (connection getter)` -> ble_hook_mode rewrites r5 to fast (0xa3)
-#    while the toggle is on, then tail-calls the getter.
-#  * the impl's `bl 0x47b5c0(mode, conn)` request sender -> ble_hook_request swaps
-#    in a RAM copy of the fast profile entry with min = max = 7.5 ms, latency 0.
-#  * the impl's `bl 0x47b890(conn)` link classifier -> ble_hook_classify, so only a
-#    7.5 ms / latency-0 link counts as "already fast" while the toggle is on.
-# 2.3.0.24 also stamps every deferred request with a 16-bit generation
-# (0x2007835c); ble_link.c packs it into the callback argument like stock does.
-BLE_MODE_BL_SITE = (0x47bdb8, "f9f722fb")      # bl 0x475400 connection getter
-BLE_REQUEST_BL_SITE = (0x47c42a, "fff7c9f8")   # bl 0x47b5c0 request sender
-BLE_CLASSIFY_BL_SITE = (0x47c1e4, "fff754fb")  # bl 0x47b890 link classifier
-# Microphone peer sync (this fork's mic_control.c): common-data dispatch table entry
-# {0x010C, AUDM handler, 0}; the handler pointer (Thumb) is repointed at
-# mic_peer_sync_hook, which passes everything through to stock except the relay
-# peer-sync messages. 2.3.0.24: unique occurrence of the entry at 0x6c6268.
-AUDM_PEER_SYNC_TABLE_SITE = (0x6c626c, "ebe65600")  # 0x0056e6eb = stock AUDM handler
-# Microphone volume gate (this fork's volume_gate.c): thread.audio hands every
-# captured PCM chunk to SVC_PcmAppProcessData (0x599780) from two `bl` sites, one
-# per capture front end (0x5596fe codec source 0, 0x55973a PDM source 1). Both are
-# retargeted at mic_gate_process, which tail-calls the stock dispatcher while the
-# gate is open and drops the chunk otherwise. Decoded 2026-10-10 from 2.3.0.24: the
-# only two BL encodings in the image that land on 0x599780.
+BLE_2M_SITE = (0x4c9b3c, "7c205070")
+BLE_MODE_BL_SITE = (0x47bdb8, "f9f722fb")
+BLE_REQUEST_BL_SITE = (0x47c42a, "fff7c9f8")
+BLE_CLASSIFY_BL_SITE = (0x47c1e4, "fff754fb")
+AUDM_PEER_SYNC_TABLE_SITE = (0x6c626c, "ebe65600")
 VOLUME_GATE_BL_SITES = {
-    0x5596fe: "40f03ff8",   # codec DMIC/I2S chunk: movs r0,#0 ; bl SVC_PcmAppProcessData
-    0x55973a: "40f021f8",   # PDM chunk:           movs r0,#1 ; bl SVC_PcmAppProcessData
+    0x5596fe: "40f03ff8",
+    0x55973a: "40f021f8",
 }
 
-# ANCS relay (this fork). Stock ANCC profile object on 2.3.0.24 (profile_ancc.c,
-# 0x4d750e..0x4d8ea0). Located from the 2.2.10.10 sites by masked instruction-window
-# match; each retargeted `bl` still decodes to the matching relocated stock callee
-# (anccActionListPush 0x4d7752, _anccNotiRemoveCback 0x4d793c, _ancsAnccAttrCback
-# 0x4d8334, _anccParseAppAttributes 0x4d8530).
-ANCS_SOURCE_BL_SITE = (0x4d7ab8, "fff74bfe")  # _anccNtfValueUpdate: bl anccActionListPush
-ANCS_REMOVE_BL_SITE = (0x4d7ab0, "fff744ff")  # _anccNtfValueUpdate: bl _anccNotiRemoveCback
-ANCS_ATTR_BL_SITE   = (0x4d8a6c, "fff762fc")  # _anccAttrHandler: bl _ancsAnccAttrCback
+ANCS_SOURCE_BL_SITE = (0x4d7ab8, "fff74bfe")
+ANCS_REMOVE_BL_SITE = (0x4d7ab0, "fff744ff")
+ANCS_ATTR_BL_SITE   = (0x4d8a6c, "fff762fc")
 ANCS_APP_BL_SITES = {
-    0x4d89e4: "fff7a4fd",   # _anccAttrHandler, first fragment: bl _anccParseAppAttributes
-    0x4d8b96: "fff7cbfc",   # _anccAttrHandler, continuation:  bl _anccParseAppAttributes
+    0x4d89e4: "fff7a4fd",
+    0x4d8b96: "fff7cbfc",
 }
 
-# Reserve the final 1 KiB of the stock primary TLSF arena for CFW-owned fixed
-# state. Stock initializes [0x2027299c,0x2029f99c) with size 0x2d000 at
-# 0x0048dae8. 0x2cc00 is the closest smaller value encodable by the existing
-# four-byte Thumb modified-immediate instruction, leaving
-# [0x2029f59c,0x2029f99c) outside the allocator. The next stock object starts at
-# exactly 0x2029f99c. CFW_CTX_SLOT in cfw_context.h uses the first reserved word.
-PRIMARY_TLSF_SIZE_SITE = (0x48dae8, "5ff43432")  # movs.w r2,#0x2d000
-PRIMARY_TLSF_CFW_SIZE  = "5f f4 33 32"              # movs.w r2,#0x2cc00
+# external(Even G2 firmware): the allocator's size is a Thumb modified immediate, and 0x2cc00 is the closest smaller value it can encode.
+PRIMARY_TLSF_SIZE_SITE = (0x48dae8, "5ff43432")
+PRIMARY_TLSF_CFW_SIZE  = "5f f4 33 32"
 PRIMARY_TLSF_ARENA     = 0x2027299c
 PRIMARY_TLSF_STOCK_LEN = 0x2d000
 PRIMARY_TLSF_CFW_LEN   = 0x2cc00
 CFW_RESERVED_BASE      = PRIMARY_TLSF_ARENA + PRIMARY_TLSF_CFW_LEN
 CFW_RESERVED_END       = PRIMARY_TLSF_ARENA + PRIMARY_TLSF_STOCK_LEN
 
-# A bytewise scan for absolute pointers into the reserved tail also interprets every
-# four-byte Thumb instruction as a little-endian integer. In 2.3.0.24 these reviewed
-# instruction sites happen to spell values in [CFW_RESERVED_BASE, CFW_RESERVED_END):
-# mostly `ldr/str ..., [rN, r9, lsl #2]` or `[rN,#0x29]`. The odd hit at
-# 0x509fd1 spans ldr.w r2,[pc,#0x9f8] / movs r1,#0x20 (see ABI guard).
-# Keep the conservative
-# every-alignment scan, but exempt only these exact decoded instruction bytes/sites.
+# external(Even G2 firmware): these instructions happen to spell addresses in the reserved range.
 TAIL_REF_FALSE_POSITIVES = {
     0x509fd1: "f8f82920",
     0x526240: "81f82920",
@@ -179,76 +135,35 @@ def mram_addr(payload_off):
 def align_up(x, a):
     return (x + a - 1) & ~(a - 1)
 
-# ---- call-site redirects (ghidra addr -> stock bytes we expect there) --------
-# fff2 ATT write callback, before any TPL reconstruction or SID dispatch.
-# r0=pipe(0), r1=borrowed ATT value, r2=uint16 length; r0 returns status.
-MESSAGE_RX_BL_SITE = (0x4d6994, "f8f76cfd")  # bl TPL_ReceivePacket
+MESSAGE_RX_BL_SITE = (0x4d6994, "f8f76cfd")
 MESSAGE_BRIDGE_BL_SITES = (
     (0x466ede, "fff717f8"),
     (0x46703a, "fef769ff"),
     (0x468e70, "fdf74ef8"),
 )
 
-# All 2.3.0.24 addresses. Unchanged hosts/sites were found with normalized
-# instruction-window match, unique across the image) and then confirmed by decoding the
-# `bl` at the new address and checking it lands on the expected callee -- the bytes below
-# are the stock encodings read straight out of the image, so apply_patches' old-byte
-# check is a third, independent guard.
-#
-SETTINGS_BL_SITE       = (0x4aa8dc, "d4f712fb")  # bl FUN_0047ef04 (aa21 send) -> wrapper
-# nanopb decode in pb_service_setting's inbound parser. The wrapper scans raw
-# unknown field 101 before the stock decoder discards it, then tail-calls decode.
-SETTINGS_DECODE_BL_SITE = (0x4a9fdc, "f5f7e2f8") # bl FUN_0049f1a4 -> settings_decode_wrapper
-# The two REQUEST_DISPLAY_START_UP(1) sites in the display thread's idle touch
-# policy: sub-event 1 (double tap) and sub-event 6 (IMU head-up). Both must defer
-# or the peer lens can still flash; each reports its own field-102 event code.
+SETTINGS_BL_SITE       = (0x4aa8dc, "d4f712fb")
+SETTINGS_DECODE_BL_SITE = (0x4a9fdc, "f5f7e2f8")
 DISPLAY_START_BL_SITES = {
     0x467d68: ("02f083fc", "faceclaw_display_start"),
     0x467e28: ("02f023fc", "faceclaw_display_start_headup"),
 }
-# The stock idle gate call in that same touch branch. The dispatcher frees the
-# message when the gate fails -- which it does while an EvenHub page is on
-# screen, so a soft-sleeping phone never hears about a head-up. Wrap the gate
-# call: the stock result is passed through unchanged and a head-up is also
-# forwarded as EvenHub sys event 12 under the Faceclaw framebuffer lease.
-HEADUP_GATE_BL_SITE = (0x467cf4, "07f085fb")  # bl FUN_0046f402 -> headup_gate
-# 2.3.0 removed the separate idle-mode call; this same hook now forwards idle
-# tap / long-press / release when the stock gate returns 1.
-# Menu remains tap-then-long-press. Plain subtype 3 posts UI event 8;
-# subtype 0xe posts release event 0x4a; the new subtype 0x11 starts at 0x44499c.
-# r6 holds the raw input record at all three sites. Hook the state getter before
-# the new press/release menu-off guards, preserving the complete stock path when
-# unowned and exiting through the stock success epilogue when owned.
-GESTURE_PRESS_SITE      = (0x444940, "1ff071ff") # menu state getter -> gesture_press
-GESTURE_SHORT_LONG_SITE = (0x44499c, "1ff043ff") # bl FUN_00464826 -> gesture_short_long
-GESTURE_RELEASE_SITE    = (0x444d08, "1ff08dfd") # menu state getter -> gesture_release
-GESTURE_RING_PRESS_SITE = (0x44484a, "19f03efb") # mode lookup, r6=input -> ring press observer
-# Wakeword ("Hey Even") capture. The old patch unconditionally changed the
-# op==START branch in even_ai_display_ctrl, which also broke the official Even
-# app. Replace the first four bytes with a B.W trampoline: the injected entry
-# reproduces the overwritten push/mov and suppresses START only under Faceclaw's
-# volatile lease; with no lease it resumes at 0x4f919a byte-for-byte stock.
+HEADUP_GATE_BL_SITE = (0x467cf4, "07f085fb")
+GESTURE_PRESS_SITE      = (0x444940, "1ff071ff")
+GESTURE_SHORT_LONG_SITE = (0x44499c, "1ff043ff")
+GESTURE_RELEASE_SITE    = (0x444d08, "1ff08dfd")
+GESTURE_RING_PRESS_SITE = (0x44484a, "19f03efb")
 EVENAI_ENTRY_SITE      = (0x4f9196, "7fb50600")
-# The display task copies the composed 576x288 A4 buffer into the physical
-# 640x480 framebuffer at two switch cases. Redirect both calls through
-# display_copy_hook: ordinary refreshes pass through, while a pending Faceclaw
-# shadow replaces the stock compositor copy immediately before panel refresh.
 DISPLAY_COPY_BL_SITES = {
-    0x47a78e: "f6f787f9",   # queue message type 3 -> bl FUN_00470aa0
-    0x47a8ca: "f6f7e9f8",   # queue message type 6 -> bl FUN_00470aa0
+    0x47a78e: "f6f787f9",
+    0x47a8ca: "f6f7e9f8",
 }
-# The stock wear handler calls its onboarding-only transmitter in both branches.
-# Redirect those calls to our lifecycle-independent sender instead.
 WEAR_NOTIFY_BL_SITES = {
-    0x4ade92: "d9f7d0fd",  # ON_HEAD:  bl 0x487a36
-    0x4adef6: "d9f79efd",  # OFF_HEAD: bl 0x487a36
+    0x4ade92: "d9f7d0fd",
+    0x4adef6: "d9f79efd",
 }
-# Capture the selected GAF source before the parser clears it, then attach the
-# matching record diagnostics at the sensor-hub heading report call.
-COMPASS_DECODE_BL_SITE = (0x4b96d2, "67f02dff")  # bl GAF decode, before output is cleared
-COMPASS_REPORT_BL_SITE = (0x4b90ce, "fff7c9fb")  # bl DRV_IMUSendUIEvent(9,heading)
-# Inline accuracy reset immediately before the stock cached-mag-bias setter.
-# The helper returns the accuracy pointer in r0; the following ldrb supplies r2.
+COMPASS_DECODE_BL_SITE = (0x4b96d2, "67f02dff")
+COMPASS_REPORT_BL_SITE = (0x4b90ce, "fff7c9fb")
 COMPASS_ACCURACY_RESET_SITE = (0x4b75be, "00210170")
 STAB_GYRO_BL_SITE = (0x4b9a44, "fff7cafc")
 
@@ -391,7 +306,6 @@ def validate_ble_link_stock(img):
 def validate_compass_calibration_stock(img):
     """Pin the inline hook ABI, cached bias/accuracy, and vendor restore code."""
     for address, expected in (
-        # Prologue saves LR and keeps SP 8-byte aligned at the injected call.
         (0x4b6d98, "2de9f04fcdb0"),
         (0x4b75ba, "dff8fc0a002101700278dff8f41a280069f052fc04430df18d03"),
         (0x4b80b8, "758407205c720720"),
@@ -399,9 +313,6 @@ def validate_compass_calibration_stock(img):
         expected = bytes.fromhex(expected)
         if bytes(img[g2f(address):g2f(address) + len(expected)]) != expected:
             raise ValueError(f"compass calibration stock ABI mismatch at {address:#x}")
-    # The complete vendor setter restores bias, accuracy, covariance, and
-    # scaled internal bias. The FIFO block updates the cached bias/accuracy
-    # together and still owns anomaly/ready handling. Neither is patched.
     for address, size, digest in (
         (0x520e72, 190, "ddcdc7b2c82e92c65bc200de218dfea0fb94bd5398f3b34353c957d6fd331428"),
         (0x4b96e8, 110, "7cf6f5e136d46e64e6f85c3117ab4bec0eed627983cf603cfb5baf93e66715e3"),
@@ -424,11 +335,7 @@ def layout(img):
     if APP_LOAD_ADDR - (comp_off + 128 + APP_PREAMBLE) != DELTA:
         raise ValueError("main-app file-to-MRAM mapping differs from audited layout")
 
-    # This reservation is safe only if the stock image has no absolute pointer
-    # into the removed tail. Scan every byte alignment because the OTA container's
-    # file-to-MRAM bias is not word-aligned. The allocator's original exclusive
-    # end (0x2029f99c) is intentionally outside the rejected interval and is the
-    # base of the next stock object.
+    # external(Even G2 firmware): an absolute pointer into the removed tail would break stock code, and the container is not word-aligned in MRAM, so every byte offset is scanned.
     tail_refs = []
     false_hits = set()
     for off in range(len(img) - 3):
@@ -446,21 +353,11 @@ def layout(img):
         raise ValueError("stock image references the proposed CFW-reserved TLSF tail: "
                          f"{[hex(off) for off in tail_refs]}")
 
-    # Single combined blob: patches_main.c #includes all four patch sources, so build.py
-    # emits ONE relocatable blob (its mini-linker resolves cross-file calls) that we
-    # append once at the tail of the main-app payload. The blob needs no knowledge of its
-    # own load address: injected code that takes the address of its own functions (the
-    # z_stream zalloc/zfree pair, the seq_tick osTimer callback) does so with plain `&fn`,
-    # which -fropi compiles to a PC-relative, relocation-free sequence. So we compile once
-    # and each entry address here is just base + the function's offset in the one blob.
     blob_off = align_up(old_ps, BLOB_ALIGN)
     base = mram_addr(blob_off)
     built = build_blob("patches_main.c")
     blob = bytes.fromhex(built["text"])
 
-    # injected entry points, resolved from the single blob's function table. These are all
-    # `bl` targets, so they stay even -- a bl keeps the core in Thumb state and needs no
-    # Thumb bit (unlike a fn-ptr consumed by blx, which the C code forms via `&fn`).
     message_rx_addr = base + _fn(built, "cfw_receive_packet")["offset"]
     message_bridge_addr = base + _fn(built, "faceclaw_input_bridge_received")["offset"]
     settings_addr  = base + _fn(built, "settings_send_wrapper")["offset"]
@@ -489,16 +386,12 @@ def layout(img):
     compass_accuracy_addr = base + _fn(built, "compass_preserve_accuracy")["offset"]
     stab_gyro_addr = base + _fn(built, "stab_gyro_capture")["offset"]
 
-    # --- assemble the appended payload bytes (old_ps .. end) ---
-    pad = blob_off - old_ps                     # alignment gap before the blob
-    # Read-only constants can end on an odd byte. Keep the programmed main-app
-    # payload word-aligned, just like the donor, with explicit zero padding.
+    pad = blob_off - old_ps
     end_off = align_up(blob_off + len(blob), BLOB_ALIGN)
     append = bytearray(end_off - old_ps)
     append[pad:pad + len(blob)] = blob
 
-    # --- MRAM ceiling check (duplicate of g2flash.check_mainapp_fits_mram) ---
-    prog_end = mram_addr(end_off)   # exclusive MRAM end once flashed
+    prog_end = mram_addr(end_off)
     rodata = built.get("rodata_len", 0)
     print(f"  combined blob @ MRAM 0x{base:08x}  +{len(blob)} B "
           f"(.text {built['text_len'] - rodata} + rodata {rodata})")
@@ -514,7 +407,6 @@ def layout(img):
     print(f"    appended {len(append)} B -> payload end MRAM 0x{prog_end:08x} "
           f"({(APP_MAX_END - prog_end) // 1024} KB under 0x{APP_MAX_END:08x})")
 
-    # --- in-place live-code edits + bl retargets (targets are the appended addrs) ---
     in_place = [
         (g2f(0x4caa60), "0ef009fa",
          enc_bl(0x4caa60, base + _fn(built, "keyboard_dm_alloc_entry")["offset"]),
@@ -531,9 +423,6 @@ def layout(img):
         (g2f(0x47911a), "38b584b0",
          enc_bw(0x47911a, base + _fn(built, "faceclaw_ring_receive")["offset"]),
          "ring receiver entry: timestamped unfiltered reports under framebuffer lease"),
-        # ANCS relay (this fork's ancs_relay.c): four `bl` sites inside the stock
-        # ANCC profile object tap the notification source, removal, attribute and
-        # app-attribute callbacks and tail-call the stock code unchanged.
         (g2f(ANCS_SOURCE_BL_SITE[0]), ANCS_SOURCE_BL_SITE[1],
          enc_bl(ANCS_SOURCE_BL_SITE[0], ancs_source_addr),
          "bl ancs_hook_source (relay notification source, then anccActionListPush)"),
@@ -582,8 +471,6 @@ def layout(img):
          "accumulate successful nPM cache updates"),
         (g2f(0x558ff6), "8e60cf60", enc_bl(0x558ff6, base + _fn(built, "power_bq")["offset"]),
          "accumulate successful BQ cache updates"),
-        # Each BL replaces DMIC open. CBZ replaces MOVS r0,#1 or #50, supplied
-        # by the wrapper on success. Failure takes the existing output-off path.
         (g2f(0x5597d0), "42f0c2fc0120", enc_bl(0x5597d0, base + _fn(built, "wake_recording_open")["offset"]) + "30b1",
          "require mic acknowledgement before alternate output enable (cbz r0, 0x5597e4)"),
         (g2f(0x559878), "42f06efc3220", enc_bl(0x559878, base + _fn(built, "wake_recording_delay")["offset"]) + "60b1",
@@ -592,7 +479,6 @@ def layout(img):
          "audio thread codec control and idle mic input"),
         (g2f(0x559b90), "4cf7e7fb", enc_bl(0x559b90, base + _fn(built, "wake_voice_event")["offset"]),
          "Even AI voice event under the wake input lease"),
-        # redirect the settings responder send -> settings_send_wrapper (caps field 100)
         (g2f(SETTINGS_BL_SITE[0]), SETTINGS_BL_SITE[1], enc_bl(SETTINGS_BL_SITE[0], settings_addr),
          "bl settings_send_wrapper (append caps field 100)"),
         (g2f(SETTINGS_DECODE_BL_SITE[0]), SETTINGS_DECODE_BL_SITE[1],
@@ -604,7 +490,6 @@ def layout(img):
         (g2f(HEADUP_GATE_BL_SITE[0]), HEADUP_GATE_BL_SITE[1],
          enc_bl(HEADUP_GATE_BL_SITE[0], headup_gate_addr),
          "bl headup_gate (idle input gate: tap/long/release -> field-102 events, stock result kept)"),
-        # Source-qualified long-press, tap-then-long-press, and release forwarding.
         (g2f(GESTURE_RING_PRESS_SITE[0]), GESTURE_RING_PRESS_SITE[1],
          enc_bl(GESTURE_RING_PRESS_SITE[0], ring_press_addr),
          "bl gesture_ring_press_mode (ring touch-down 14, head up 12 / down 15; stock dispatch preserved)"),
@@ -669,8 +554,6 @@ def build_patch_ops(img):
 
     Only offsets whose bytes actually change are recorded, so the per-component
     checksum fixups collapse to just the (changed) main-app component."""
-    # ANCS uses fixed stock SRAM and Cordio ABIs as well as patched call sites.
-    # Authenticate the complete base, not just four-byte hook instructions.
     if hashlib.sha256(img).hexdigest() != "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979":
         raise ValueError("ANCS relay requires the exact audited G2 2.3.0.24 image")
     append, in_place, (idx, comp_off, old_ps) = layout(img)
@@ -690,7 +573,6 @@ def build_patch_ops(img):
         ops.append({"offset": off, "old": old.hex(), "new": newb.hex(), "desc": desc})
         data[off:off + len(newb)] = newb
 
-    # 1) live-code edits + bl retargets. `orig` is a stock-bytes sanity prefix.
     print("applying in-place edits:")
     for off, orig, new, desc in in_place:
         o, n = hx(orig), hx(new)
@@ -700,8 +582,6 @@ def build_patch_ops(img):
         record(off, n, desc)
         print(f"  {off:#x}: {desc} ({len(n)} B)")
 
-    # 2) append the injected blobs to the main-app payload. The main app is the
-    #    last component, so its payload ends at EOF and appending shifts nothing.
     payload_end = comp_off + 128 + old_ps
     if payload_end != len(data):
         raise ValueError("main-app must be the last component and end exactly at EOF")
@@ -710,17 +590,15 @@ def build_patch_ops(img):
     data.extend(append)
     new_ps = old_ps + len(append)
 
-    # 3) fix up the size/offset metadata the container + bootloader read
     record(comp_off + 8, struct.pack('<I', new_ps), "main-app subheader payload size (ps)")
     record(0x40 + idx * 16 + 8, struct.pack('<I', new_ps + 128), "main-app TOC entry size (ps + 128)")
     pre0 = struct.unpack_from('<I', data, comp_off + 128)[0]
-    record(comp_off + 128,                                             # preamble length (low 24 bits)
+    record(comp_off + 128,
            struct.pack('<I', (pre0 & 0xff000000) | (new_ps & 0xffffff)),
            "main-app preamble length (low 24 bits)")
     print(f"  appended {len(append)} B: ps {old_ps} -> {new_ps}, "
           f"preamble len -> 0x{new_ps & 0xffffff:x}, load addr 0x{APP_LOAD_ADDR:08x}")
 
-    # 4) recompute checksums over the new payload (preamble crc32 first, then crc32c)
     print("recomputing checksums:")
     n = struct.unpack_from('<I', data, 8)[0]
     for i in range(n):
@@ -747,8 +625,6 @@ def main():
     img = open(src, "rb").read()
     data, ops = build_patch_ops(img)
 
-    # Prove the clang-free op list reproduces the compiled image exactly, so the
-    # patches/cfw_patches.json that gen_patches.py emits from `ops` is faithful.
     from apply_patches import apply_ops
     assert apply_ops(img, ops) == data, "op list does not reproduce the compiled image"
 

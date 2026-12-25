@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Literal wire fixtures independently checked by verbatim pinned G2 branches.
-// G2 commit1a6db4fd75de202a96599cc8f9f12fa721e7c3ce patches/zlib_glue.c.
-// Evidence: analysis/diagnostics-swift-20261102/reference.json (2071 checks).
 import Foundation
 @testable import MemoMindCore
 import XCTest
@@ -18,8 +15,6 @@ final class DiagnosticCommandsTests: XCTestCase {
             XCTAssertEqual(RasterCommands.diagnostics(action), wire)
             XCTAssertEqual(wire.count, 2)
         }
-        // Raw upstream unknown/missing subcommands succeed without action;
-        // this typed API intentionally has no way to manufacture those no-ops.
         for value in 0 ... 255 {
             XCTAssertEqual(DiagnosticControl(rawValue: UInt8(value)) != nil, value <= 2)
         }
@@ -28,8 +23,6 @@ final class DiagnosticCommandsTests: XCTestCase {
     func testCleanupUsesCanonicalSingleByte() {
         XCTAssertEqual(RasterCommands.cleanupSession(), Data([0x0B]))
         XCTAssertEqual(RasterCommands.cleanupSession().count, 1)
-        // Every call returns a value; changing one cannot add trailing data
-        // or a highbit to later commands.
         var changed = RasterCommands.cleanupSession()
         changed[0] |= 0x80; changed.append(255)
         XCTAssertEqual(changed, Data([0x8B, 255]))
@@ -49,7 +42,6 @@ final class DiagnosticCommandsTests: XCTestCase {
                 }
             }
         }
-        // Upstream's accepted one-byte diagnostic no-op is not a bundle child.
         for raw: UInt8 in [7, 0x87] {
             XCTAssertThrowsError(try RasterCommands.bundle([Data([raw])])) {
                 XCTAssertEqual($0 as? BundleCommandError, .unsupportedMode(index: 0, mode: raw))
@@ -74,8 +66,6 @@ final class DiagnosticSnapshotTests: XCTestCase {
     }
 
     func testIndependentLittleEndianGoldenAndCodable() throws {
-        // Independent layout: flags7, hidden1, seen0, resync1; LE1234/abcd,
-        // LE12345678/ffffffff; modea5, reserved0, LEbeef. No cross-field inference.
         let value = try decode(json(golden))
         XCTAssertEqual(value.flags, 7); XCTAssertTrue(value.reordered); XCTAssertTrue(value.skipped); XCTAssertTrue(value.duplicated)
         XCTAssertTrue(value.hidden); XCTAssertFalse(value.seen); XCTAssertTrue(value.resync)

@@ -81,8 +81,6 @@ class LinkService : Service() {
         return START_STICKY
     }
 
-    // The activity starts the service again once it has been granted the permissions, so the
-    // server opens on whichever start first finds them.
     private fun ensureRunning() {
         if (opened) return
         val missing = missingPermissions(this)
@@ -365,8 +363,6 @@ class LinkService : Service() {
         pump(peer)
     }
 
-    // The stack takes one notification per device at a time; the next goes out from
-    // onNotificationSent, so chunks of one message never interleave or drop.
     private fun pump(peer: Peer) {
         if (peer.inFlight) return
         val chunk = peer.outbox.removeFirstOrNull() ?: return

@@ -1,11 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Offline dual reference: compiled portable C mm_rle_encode AND unmodified
-// extracted G2 TypeScript rleEncode executed with Node22 --experimental-strip-types.
-// Both independently agreed for every fixture. No Python/C/Node execution in Swift tests.
-// G2 revision1a6db4fd75de202a96599cc8f9f12fa721e7c3ce. License: LICENSE.
-// tests/g2_compat/upstream/demos/video-bench.ts SHA256 c9188190724da6f7ba28fb145e26f9f4df3128b80fc60aab0ecda81739a84131
-// tests/g2_compat/upstream/patches/zlib_glue.c SHA256 94722d8cace415d9e6edb160e282ea654befca75d6d376499d7aa1c627e3d3f6
-// runtime/portable/rle.c SHA256 61a5ba6f0285867b426655f3c40b1aaefe50ef414b79f8241b1f18be5576a062
 enum RasterReferenceVectors {
     static let runs: [(count: Int, rleHex: String)] = [
         (1, "150a00ffff0a00ffff0a00ffff0a005234"),

@@ -1,5 +1,3 @@
-/* Own every scene allocation and adapt its one-shot timer to the serialized
- * MemoMind display worker. No stock addresses, writable globals or locks. */
 #include "scene_session.h"
 #ifdef MM_FLASH_SCENE
 #include "flash_broker.h"
@@ -11,8 +9,6 @@
 #endif
 #endif
 
-/* Native TLSF guarantees4-byte alignment on RV32. Do not impose uint64_t
- * alignment: all retained core heap types use at most pointer alignment. */
 typedef struct { size_t bytes; unsigned kind; } allocation_header;
 _Static_assert(_Alignof(allocation_header)<=_Alignof(void *),"Native header alignment");
 
@@ -36,7 +32,7 @@ denied:
 static void deallocate(void *user,unsigned kind,void *memory) {
     mm_scene_session *s=user;
     allocation_header *header=(allocation_header *)memory-1;
-    (void)kind; /* Core returns only pointers obtained from its own callbacks. */
+    (void)kind;
     s->live_bytes-=header->bytes;
     s->hooks.deallocate(s->hooks.user,header);
 }
@@ -51,8 +47,6 @@ static int shadow(void *user,mm_raster *raster) {
 }
 static uintptr_t timer_new(void *user,void (*callback)(void *),void *arg) {
     mm_scene_session *s=user;
-    /* No allocation or scheduler registration: the native owner already pumps
-     * this exact callback on the display worker, serially with dispatch. */
     return callback==mm_scene_tick && arg==&s->core ? 1u:0u;
 }
 static void timer_start(void *user,uintptr_t timer,uint32_t ms) {
@@ -66,14 +60,11 @@ static void timer_stop(void *user,uintptr_t timer) {
 static void present(void *user,mm_scene_context *ctx,const mm_raster *raster,
                     mm_scene_dirty *dirty) {
     mm_scene_session *s=user;
-    /* The original timer deferred painting to a second display task. Here
-     * we already own that task: finish the pending frame before LVGL borrows it. */
     mm_scene_render_if_due(ctx,raster->pixels);
 #ifdef MM_FLASH_SCENE
     if(ctx->shadow_invalid){dirty->direct_failed=1;return;}
 #endif
 #ifdef MM_SCENE_STEREO_EYES
-    /* A per-eye pass reaches only its eye's panel; the SHOW's own lens returns after. */
     uint8_t lens=s->lens;if(ctx->eye)s->lens=ctx->eye;
     s->hooks.present(s->hooks.user,raster,dirty);
     s->lens=lens;
@@ -122,9 +113,6 @@ int mm_scene_session_init(mm_scene_session *s,const mm_scene_session_hooks *hook
     return 0;
 }
 #ifdef MM_TEXT_COMMANDS
-/* Mode15 owns temporary token scratch; native callbacks preflight the entire
- * string before pixels change. Serialized display execution makes takeover
- * after successful drawing safe, while failures preserve animation and pixels. */
 static int text_command(mm_scene_session *s,const uint8_t *data,size_t size) {
     if(size<7 || size!=7u+data[6] || !s->hooks.builtin_text)return -1;
     size_t count=data[6]?data[6]:1u;
@@ -139,8 +127,6 @@ static int text_command(mm_scene_session *s,const uint8_t *data,size_t size) {
 }
 #endif
 #ifdef MM_COMMAND_BUNDLES
-/* Called only after full-batch prepare. Raster commands do not clear the final
- * cache reply scratch; each cache dispatch clears/replaces it internally. */
 static int bundle_segment(mm_scene_session *s,const uint8_t *data,size_t size) {
     uint8_t mode=data[0]&127u;
 #ifdef MM_TEXT_COMMANDS
@@ -177,8 +163,6 @@ static int bundle_segment(mm_scene_session *s,const uint8_t *data,size_t size) {
         if(!rc)mm_scene_takeover(&s->core);
         return rc;
     }
-    /* Without MM_TEXT_COMMANDS, mode15 is unsupported. No nested bundle or
-     * control command is accepted. Earlier segments are intentionally kept. */
     return -1;
 }
 static int bundle(mm_scene_session *s,const uint8_t *data,size_t size) {
@@ -199,7 +183,6 @@ static int bundle(mm_scene_session *s,const uint8_t *data,size_t size) {
 #endif
         pos+=n;
     }
-    /* Even count0 presents once. Trailing bytes are ignored as upstream. */
 #ifdef MM_RAW_PRESENT
     mm_scene_render_if_due(&s->core,s->raster.pixels);
     s->hooks.present(s->hooks.user,&s->raster,
@@ -251,9 +234,6 @@ int mm_scene_session_dispatch(mm_scene_session *s,const uint8_t *data,size_t siz
         uintptr_t a=(uintptr_t)data,b=(uintptr_t)s;
         if (size>UINTPTR_MAX-a || (a<=b?b-a<size:a-b<sizeof(*s)) ||
             mm_raster_command_validate(&s->raster,data,size)) return -1;
-        /* Validate first: malformed raster input neither freezes the scene nor
-         * alters pixels. Serial stable input means the following draw cannot
-         * fail validation. Takeover stops animation before raster ownership. */
         mm_scene_takeover(&s->core);
         if (mm_raster_command_draw(&s->raster,data,size)) return -1;
         s->core.shadow_stale=0;
@@ -267,8 +247,6 @@ int mm_scene_session_dispatch(mm_scene_session *s,const uint8_t *data,size_t siz
         dirty.n=0;dirty.direct_submitted=0;dirty.direct_failed=0;
         int rc=mm_scene_dispatch(&s->core,mode,data+1,size-1,1,&dirty);
 #ifdef MM_SCENE_RESET_UNDO_TRIM
-        /* Never trim from bundle_segment: later children use scratch already
-         * promised by whole-bundle prepare. rc==0 alone also includes rejects. */
         if (!rc && mode==41 && size>=6 && data[5]==0)
             (void)mm_scene_trim_reset_undo(&s->core);
 #endif

@@ -5,7 +5,6 @@ from decode_memomind import OtaStream, encode_chunk, encode_ota, encode_control
 
 
 class OtaCodecTests(unittest.TestCase):
-    # Captured frame 1678, full e2 request with sequence 3 and 18-byte file ID.
     CHECK_IMAGE = bytes.fromhex("70076ec0e20013034d4502011001002159cf0000000007c720bd33")
 
     def test_captured_handshake_roundtrip(self):

@@ -16,8 +16,6 @@ def main():
         import scene_runtime_emulator_test as suite
         class BundleSceneTests(suite.SceneRuntimeTests):
             def test_identity_and_reset_put_show_state_clear(self):
-                # Only the capability assertion differs from the retained test;
-                # every subsequent reset/put/show/state/lifetime assertion remains.
                 m=suite.SceneMachine();value,_=m.service(0x7e)
                 self.assertEqual(value['modes'],[3,6,8,9,11,19,20,36,37,38,39,40,41])
                 self.assertEqual(value['storeKiB'],64);self.assertEqual(value['maxMessageBytes'],8192);self.assertTrue(value['builtinText'])

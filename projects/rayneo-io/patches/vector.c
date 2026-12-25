@@ -1,24 +1,9 @@
-/* Compiled SVG paths and rotated primitives: the G2 Glassly CFW's vector.c
- * (VECTOR_PROTOCOL.md) on the RayNeo lens canvases. A PATH record's commands
- * (M/L/Q/C/Z in signed Q4, each contour closed) are flattened once at PUT into
- * Q4 edges stored with the object; ROTATE turns every active geometry object
- * or path around an explicit panel-space pivot. Drawing scales, translates and
- * rotates the edges into the shared workspace and scan-converts them with
- * geom.c's coverage rows (four sub-rows per pixel row, nonzero or even-odd
- * winding), so paths get the same anti-aliased edges as the primitives; the
- * G2 fills solid pixels. Rotated primitives become contours (rounded
- * rectangles and rings as outer/inner even-odd contours, open strokes as
- * flattened polylines through g_line_q4). Included after geom.c (one
- * translation unit), before scene.c and anim.c. */
 #include "cfw.h"
 
 #define CV_TURN (360 * 256)
 
 static int32_t cv_abs(int32_t v) { return v < 0 ? -v : v; }
 
-/* Signed floor(a*b/d), d positive. Ordinary panel geometry takes hardware
- * 32-bit division; large offscreen coordinates use bounded long division,
- * avoiding an unresolved compiler-runtime 64-bit division call. */
 static int32_t cv_muldiv(int32_t a, int32_t b, int32_t d) {
     int64_t n = (int64_t)a * b;
     if (n >= -2147483647LL && n <= 2147483647LL) return g_div_floor((int32_t)n, d);
@@ -38,7 +23,6 @@ cfw_vector_work *cfw_vec_work(customCfwContext *ctx) {
 
 int cfw_vec_rotated(const cfw_rotation *t) { return t->angle % CV_TURN != 0; }
 
-/* ---- compiler ----------------------------------------------------------- */
 static int cv_edge(cfw_vector_work *w, uint32_t *n, int32_t x0, int32_t y0, int32_t x1, int32_t y1) {
     if (x0 == x1 && y0 == y1) return 1;
     if (*n >= PATH_MAX_EDGES) return 0;
@@ -47,8 +31,6 @@ static int cv_edge(cfw_vector_work *w, uint32_t *n, int32_t x0, int32_t y0, int3
     return 1;
 }
 
-/* De Casteljau subdivision, <= 8 levels and 0.5 source pixel tolerance.
- * The compiler rejects edge overflow rather than silently dropping geometry. */
 static int cv_curve(cfw_vector_work *w, uint32_t *n, const int32_t *p, uint32_t depth) {
     int32_t ux = 3 * p[2] - 2 * p[0] - p[6], uy = 3 * p[3] - 2 * p[1] - p[7];
     int32_t vx = 3 * p[4] - 2 * p[6] - p[0], vy = 3 * p[5] - 2 * p[7] - p[1];
@@ -65,9 +47,6 @@ static int cv_curve(cfw_vector_work *w, uint32_t *n, const int32_t *p, uint32_t 
     return cv_curve(w, n, a, depth + 1) && cv_curve(w, n, b, depth + 1);
 }
 
-/* Commands: 0 M(x,y), 1 L(x,y), 2 Q(cx,cy,x,y), 3 C(...), 4 Z. Coordinates
- * are signed int16 Q4; each subpath MUST explicitly close. Returns the edge
- * count (in w->edges) or -1. */
 int cfw_vec_compile(cfw_vector_work *w, const uint8_t *src, uint32_t len) {
     uint32_t pos = 0, n = 0, commands = 0;
     int open = 0;
@@ -108,8 +87,6 @@ int cfw_vec_compile(cfw_vector_work *w, const uint8_t *src, uint32_t len) {
     return open ? -1 : (int)n;
 }
 
-/* ---- rotation ----------------------------------------------------------- */
-/* sin of an angle in degrees * 256, Q15, interpolated between whole degrees. */
 static int32_t cv_sin(int32_t a) {
     a %= CV_TURN;
     if (a < 0) a += CV_TURN;
@@ -134,7 +111,6 @@ static void cv_transform(cfw_vector_work *w, uint32_t n, const cfw_rotation *t) 
     }
 }
 
-/* ---- scan conversion (coverage rows, winding rule) ------------------------ */
 static void cv_swap(cfw_vector_work *w, uint32_t a, uint32_t b) {
     int32_t x = w->xs[a]; w->xs[a] = w->xs[b]; w->xs[b] = x;
     int8_t wind = w->winds[a]; w->winds[a] = w->winds[b]; w->winds[b] = wind;
@@ -147,13 +123,11 @@ static void cv_sift(cfw_vector_work *w, uint32_t root, uint32_t count) {
         cv_swap(w, root, child); root = child;
     }
 }
-/* O(k log k), including adversarial contours with hundreds of crossings. */
 static void cv_sort(cfw_vector_work *w, uint32_t count) {
     for (uint32_t i = count / 2; i > 0; i--) cv_sift(w, i - 1, count);
     for (uint32_t i = count; i > 1; i--) { cv_swap(w, 0, i - 1); cv_sift(w, 0, i - 1); }
 }
 
-/* Heap sort of w->order[0..count) by the top y of the edges they index. */
 static void cv_sift_top(cfw_vector_work *w, uint32_t root, uint32_t count) {
     while (root * 2 + 1 < count) {
         uint32_t child = root * 2 + 1;
@@ -171,11 +145,6 @@ static void cv_sort_tops(cfw_vector_work *w, uint32_t count) {
     }
 }
 
-/* Fill w->edges[0..n) into the canvas with ctx->draw_gray: each pixel row's
- * four sub-rows contribute their inside spans to one coverage row. The edges
- * are rewritten in place pointing down (winding kept, horizontal ones
- * dropped) and taken in order of their tops, so a row tests only the edges
- * that span it. */
 static void cv_fill(customCfwContext *ctx, cfw_vector_work *w, uint32_t n, uint8_t rule) {
     if (!n || !ctx->canvas_buf) return;
     uint32_t m = 0;
@@ -236,8 +205,6 @@ static void cv_fill(customCfwContext *ctx, cfw_vector_work *w, uint32_t n, uint8
     }
 }
 
-/* Clip a Q4 segment to the panel plus a stroke margin before g_line_q4, whose
- * squared length must stay within 32 bits. Returns 0 when nothing is left. */
 static int cv_clip(cfw_edge *e, int32_t wd) {
     int32_t lo = -wd * 16 - 16, hiX = (CFW_W + wd + 1) * 16, hiY = (CFW_H + wd + 1) * 16;
     for (int side = 0; side < 4; side++) {
@@ -266,9 +233,6 @@ static void cv_stroke(customCfwContext *ctx, cfw_vector_work *w, uint32_t n, int
     }
 }
 
-/* ---- paths -------------------------------------------------------------- */
-/* p[0], p[1] translate (px), p[2] is the uniform Q8 scale (0..2048); the
- * object's rotation follows, around its panel-space pivot. */
 void cfw_vec_path_draw(customCfwContext *ctx, cfw_vector_work *w, const cfw_path *path, const int16_t *p, const cfw_rotation *t) {
     int32_t scale = g_clamp(p[2], 0, 2048);
     uint32_t n = path->count > PATH_MAX_EDGES ? PATH_MAX_EDGES : path->count;
@@ -282,7 +246,6 @@ void cfw_vec_path_draw(customCfwContext *ctx, cfw_vector_work *w, const cfw_path
     cv_fill(ctx, w, n, path->rule);
 }
 
-/* ---- rotated primitives --------------------------------------------------- */
 static void cv_ellipse(cfw_vector_work *w, uint32_t *n, int32_t cx, int32_t cy, int32_t rad,
                        int32_t a0, int32_t span, int pie) {
     int32_t px = cx + (int32_t)(((int64_t)rad * cv_sin((a0 % 360 + 90) * 256)) >> 15);
@@ -315,9 +278,6 @@ static void cv_roundrect(cfw_vector_work *w, uint32_t *n, int32_t x, int32_t y, 
     cv_edge(w, n, px, py, sx, sy);
 }
 
-/* A geometry object (types 1..13) with a non-zero rotation: contours in Q4,
- * rotated, filled even-odd or stroked. Zero/full-turn angles never get here
- * (scene.c keeps the primitive rasterizer for them). */
 void cfw_vec_shape_draw(customCfwContext *ctx, cfw_vector_work *w, const cfw_object *o) {
     uint32_t n = 0;
     int fill = 0;
@@ -349,7 +309,7 @@ void cfw_vec_shape_draw(customCfwContext *ctx, cfw_vector_work *w, const cfw_obj
         for (uint32_t k = 0; k < 2; k++) { p[k + 4] = (p[k + 6] + 2 * p[k + 2]) / 3; p[k + 2] = (p[k] + 2 * p[k + 2]) / 3; }
         /* fall through */
     case SH_BEZIER3:
-        if (!cv_curve(w, &n, p, 0)) return;   /* bounded even for extreme coordinates */
+        if (!cv_curve(w, &n, p, 0)) return;
         break;
     default: {
         uint32_t vertices = o->type == SH_LINE ? 2 : ((o->type == SH_TRI || o->type == SH_TRI_FILL) ? 3 : 4);

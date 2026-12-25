@@ -1,18 +1,14 @@
-/* G2 commit 1a6db4fd75de202a96599cc8f9f12fa721e7c3ce, modified 2026-10-31.
- * rle.c state machine + texture_cache.c token parser; explicit bounded API and
- * prevalidation, byte stores replace word stores. Encoder follows video-bench.ts.
- * MIT; see PROVENANCE.md and LICENSE. */
 #include "rle.h"
 typedef struct {
     uint8_t *base;
-    uint32_t stride;      /* bytes between rows in the destination */
-    uint32_t rowbytes;    /* bytes per row actually written */
+    uint32_t stride;
+    uint32_t rowbytes;
     uint32_t rows;
-    uint32_t r;           /* current row */
-    uint32_t bpos;        /* byte offset within the current row */
-    uint32_t hi;          /* 1 = next nibble is the high (left) one */
-    uint32_t left;        /* nibbles still expected */
-    uint32_t st;          /* token parser: 0 = opcode, 1 = cnt8, 2 = cntLo, 3 = cntHi */
+    uint32_t r;
+    uint32_t bpos;
+    uint32_t hi;
+    uint32_t left;
+    uint32_t st;
     uint32_t cnt;
     uint8_t  color;
     uint8_t  err;
@@ -28,52 +24,47 @@ static void rle_init(rle_state *s, uint8_t *base, uint32_t stride,
     s->st = 0; s->cnt = 0; s->color = 0; s->err = 0;
 }
 
-/* Write `n` pixels of color `v`. Aligned whole-byte spans are filled a byte at a time
- * (both nibbles at once, v*0x11); only a leading/trailing odd nibble is read-modify-
- * written. */
 static void rle_emit(rle_state *s, uint8_t v, uint32_t n) {
-    if (n > s->left) { s->err = 1; return; }        /* overruns the frame -> malformed */
+    if (n > s->left) { s->err = 1; return; }
     s->left -= n;
     uint8_t pair = (uint8_t)(v * 0x11u);
     while (n) {
         if (s->r >= s->rows) { s->err = 1; return; }
         uint8_t *row = s->base + s->r * s->stride;
-        if (!s->hi) {                                /* finish the byte we're inside */
+        if (!s->hi) {
             row[s->bpos] = (uint8_t)((row[s->bpos] & 0xf0u) | v);
             s->bpos++; s->hi = 1; n--;
         } else {
-            uint32_t avail = s->rowbytes - s->bpos;  /* whole bytes left in this row */
+            uint32_t avail = s->rowbytes - s->bpos;
             uint32_t bytes = n >> 1;
             if (bytes > avail) bytes = avail;
-            /* Byte stores preserve arbitrary alignment and C effective types. */
             for (uint32_t i = 0; i < bytes; i++) row[s->bpos + i] = pair;
             s->bpos += bytes; n -= bytes * 2;
-            if (n && s->bpos < s->rowbytes) {        /* odd tail: open the next byte */
+            if (n && s->bpos < s->rowbytes) {
                 row[s->bpos] = (uint8_t)((row[s->bpos] & 0x0fu) | (uint8_t)(v << 4));
                 s->hi = 0; n--;
             }
         }
-        if (s->hi && s->bpos >= s->rowbytes) { s->bpos = 0; s->r++; }   /* next row */
+        if (s->hi && s->bpos >= s->rowbytes) { s->bpos = 0; s->r++; }
     }
 }
 
-/* Feed `n` bytes of RLE stream. Stops early (leaving err set) on a malformed stream. */
 static void rle_feed(rle_state *s, const uint8_t *p, uint32_t n) {
     for (uint32_t i = 0; i < n && !s->err; i++) {
         uint8_t b = p[i];
         if (s->st == 0) {
             s->color = (uint8_t)(b & 0x0fu);
             uint32_t c = b >> 4;
-            if (c) rle_emit(s, s->color, c);         /* short form: count in the high nibble */
-            else s->st = 1;                          /* escape: count follows */
+            if (c) rle_emit(s, s->color, c);
+            else s->st = 1;
         } else if (s->st == 1) {
             if (b) { rle_emit(s, s->color, b); s->st = 0; }
-            else s->st = 2;                          /* second escape: 16-bit count follows */
+            else s->st = 2;
         } else if (s->st == 2) {
             s->cnt = b; s->st = 3;
         } else {
             s->cnt |= (uint32_t)b << 8;
-            if (s->cnt == 0) s->err = 1;             /* a 0-length run can't be encoded */
+            if (s->cnt == 0) s->err = 1;
             else rle_emit(s, s->color, s->cnt);
             s->st = 0;
         }
@@ -184,7 +175,6 @@ static size_t encode_pass(const mm_rle_surface *s, uint8_t *dst) {
 }
 int mm_rle_encode(const mm_rle_surface *s, uint8_t *dst, size_t capacity, size_t *written) {
     if (!written) return MM_RLE_TARGET;
-    /* Check metadata and aliases before writing the result pointer. */
     if (s && overlaps(written,sizeof(*written),s,sizeof(*s))) return MM_RLE_ALIAS;
     if (s && s->pixels && overlaps(written,sizeof(*written),s->pixels,s->bytes)) return MM_RLE_ALIAS;
     if (dst && overlaps(written,sizeof(*written),dst,capacity)) return MM_RLE_ALIAS;

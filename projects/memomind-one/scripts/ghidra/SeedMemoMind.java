@@ -1,7 +1,6 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 
-// Source-derived mapping, not a runtime observation. No executable bytes change.
 public class SeedMemoMind extends GhidraScript {
     @Override public void run() throws Exception {
         if (!currentProgram.getLanguageID().getIdAsString().equals("RISCV:LE:32:default"))

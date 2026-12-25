@@ -76,7 +76,6 @@ class DiagnosticMachine(T.TextMachine,I.InputMachine):
         for p in info['extra']:self.discard(p)
         self.discard(image);self.events.append(('image_delete_end',image))
     def delete(self,image):
-        # Execute the actual native-call wrapper using its callable address.
         name='_native_delete_test';self.symbols[name]=0x042cf61c
         self.call(name,image,display=True);assert not self.deletion
     def metadata(self):return [p for p,v in self.images.items() if v['callback']==self.symbols['diagnostic_deleted']]
@@ -130,7 +129,6 @@ class DiagnosticTests(unittest.TestCase):
         m.assert_clear()
     def test_refusal_counters_control_noops_and_failure_cleanup(self):
         m=DiagnosticMachine();m.diagnostic(0);initial=m.diagnostic()
-        # BT structural rejection never reaches frame tracking/worker counter.
         value,_=m.service(0x7d,m.request(b'\x03'));self.assertEqual(value['result'],'invalid');self.assertEqual(m.diagnostic(),initial)
         m.send_scene(delta(9,bad=True));s=m.diagnostic();self.assertEqual((s['worker'],s['mode'],s['last']),(1,3,9))
         m.fail_alloc_sizes={1028};m.send_scene(T.text(b'A'*255));m.fail_alloc_sizes=set();s=m.diagnostic();self.assertEqual((s['worker'],s['allocation'],s['mode']),(2,1,15))

@@ -1,5 +1,3 @@
-/* Merge regressions: packet routing, settings size, ring cache and compass hooks.
- * run_vector_tests.py supplies the actual settings/gate functions in an include. */
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -69,7 +67,7 @@ static void lens_panel_apply_control(const uint8_t *p, uint32_t n) {
     assert(n == 5 && p[0] == 'L' && p[1] == 'P' && p[2] == 1 && p[3] == 1 && p[4] == 2); lens_panel_controls++;
 }
 static unsigned volume_gate_append_status(unsigned char *buf, unsigned len, unsigned capacity) {
-    const unsigned char vg[24] = {'V', 'G', 1, 0, 1};   /* revision 40 field 133 (disabled, open) */
+    const unsigned char vg[24] = {'V', 'G', 1, 0, 1};
     return pb_append_bytes_field(buf, len, capacity, 133, vg, sizeof(vg));
 }
 static void ancs_apply_control(const uint8_t *p, uint32_t n) {
@@ -77,7 +75,6 @@ static void ancs_apply_control(const uint8_t *p, uint32_t n) {
     ancs_controls++;
 }
 
-/* BLE link speed: stock globals and calls become counters. */
 #define BLE_LINK_HOST_TEST 1
 static uint32_t now;
 #undef FW_MS_TICK
@@ -89,7 +86,7 @@ static uint8_t ble_applied, ble_wanted;
 static unsigned ble_cancels, ble_posts, ble_post_fn, ble_post_arg, ble_post_ms, ble_sends, ble_sent_mode;
 static void *ble_sent_conn;
 static unsigned ble_classifies;
-static uint8_t ble_conn[0x20];          /* live connection record: +0x18 interval, +0x1a latency */
+static uint8_t ble_conn[0x20];
 static const uint8_t *ble_conn_ptr;
 static uint32_t ble_stock_classify(const void *conn) {
     assert(conn == ble_conn);
@@ -385,8 +382,6 @@ static void routing(void) {
     assert(lens_panel_controls == 1);
     uint8_t p[64] = {0};
     assert(!is_shadow_message(0, 2) && !is_shadow_message(p, 0));
-    /* Upstream sensor/cache modes (16 ALS, 17 ring, 18 texture upload) never
-     * become graphics, regardless of length; 19/20 draw and are gated. */
     for (unsigned mode = 16; mode <= 18; mode++) {
         p[0] = mode;
         for (unsigned len = 1; len <= sizeof(p); len++) assert(!is_shadow_message(p, len));
@@ -401,7 +396,7 @@ static void routing(void) {
     faceclaw_scan_settings_control(query, sizeof(query));
     assert(ancs_controls == 1);
     faceclaw_scan_settings_control(old_query, sizeof(old_query));
-    assert(ancs_controls == 1); /* upstream field 106 is never ANCS control */
+    assert(ancs_controls == 1);
 }
 static void batteries(void) {
     const uint8_t query[] = {17,0}, scene[] = {37,0,0};
@@ -426,13 +421,13 @@ static void batteries(void) {
     side = 1;
 }
 static void settings(void) {
-    uint8_t buf[256] = {8,2,16,1,26,38}; /* 44-byte stock response */
+    uint8_t buf[256] = {8,2,16,1,26,38};
     unsigned n;
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
     assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/74",13) == 0);
-    assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43); /* revision string, diagnostics, microphone, BLE and volume gate status */
+    assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43);
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
     uint8_t gauge[32];
@@ -455,7 +450,7 @@ static void settings(void) {
     side = 1; have_ctx = 1;
     assert(field(sent[0],sent_len[0],133,&n) && n == 24);
     assert(field(sent[0],sent_len[0],138,&n) && n == 40);
-    assert(sent_len[0] + 2 <= 232); /* payload plus CRC stays in one BLE frame */
+    assert(sent_len[0] + 2 <= 232);
     assert(field(sent[0],sent_len[0],104,&n) && n == 21);
     assert(!field(sent[0],sent_len[0],106,&n));
     assert(field(sent[1],sent_len[1],106,&n) && n == 5 && sent_len[1] == 12);
@@ -514,10 +509,9 @@ static void ble_link(void) {
     ble_profile_slot = stock_fast_profile; ble_applied = 0xa3; ble_wanted = 0xa3;
     ble_cancels = ble_posts = ble_sends = ble_classifies = 0;
     memset(ble_conn, 0, sizeof(ble_conn));
-    ble_conn[0x18] = 12; ble_conn[0x1a] = 0;    /* a 15 ms / latency-0 link, the Mac's default */
+    ble_conn[0x18] = 12; ble_conn[0x1a] = 0;
     ble_conn_ptr = ble_conn;
 
-    /* Default: every hook is a pass-through and the reply says stock. */
     assert(ble_filter_mode(0xa4) == 0xa4 && ble_filter_mode(0xa3) == 0xa3);
     assert(ble_hook_classify(ble_conn) == 0xa3 && ble_classifies == 1);
     assert(ble_hook_request(0xa3, (void *)0x1234) == 0 && ble_sends == 1);
@@ -525,11 +519,11 @@ static void ble_link(void) {
     const uint8_t *st = ble_status();
     assert(st[3] == 0 && st[4] == 1 && st[5] == 0xa3 && st[6] == 0xa3);
     assert(st[7] == 0x0c && st[8] == 0 && st[9] == 0x18 && st[10] == 0 && st[11] == 0 && st[12] == 0);
-    assert(st[13] == 12 && st[14] == 0 && st[15] == 0 && st[16] == 0); /* live link */
+    assert(st[13] == 12 && st[14] == 0 && st[15] == 0 && st[16] == 0);
     assert(ble_phone_linked());
     ble_conn_ptr = 0;
     st = ble_status();
-    assert(st[13] == 0 && st[14] == 0 && st[15] == 0 && st[16] == 0); /* no connection: zeros */
+    assert(st[13] == 0 && st[14] == 0 && st[15] == 0 && st[16] == 0);
     assert(!ble_phone_linked());
     ble_conn_ptr = ble_conn;
     ble_conn[0x18] = 0; assert(!ble_phone_linked()); ble_conn[0x18] = 12;
@@ -540,15 +534,12 @@ static void ble_link(void) {
     faceclaw_scan_settings_control(stock, sizeof(stock));
     assert(ctx.ble_fast == 0 && ble_posts == 0 && ble_cancels == 0 && ble_applied == 0xa3);
 
-    /* FAST: flag set, applied mode cleared, fast request queued the stock way. */
     faceclaw_scan_settings_control(fast, sizeof(fast));
     assert(ctx.ble_fast == 1 && ble_applied == 0 && ble_wanted == 0xa3);
     assert(ble_cancels == 1 && ble_posts == 1 && ble_post_fn == 0x0047b475u && ble_post_arg == 0xa3 && ble_post_ms == 0);
     faceclaw_scan_settings_control(fast, sizeof(fast));
-    assert(ble_posts == 1); /* repeated request is a no-op */
+    assert(ble_posts == 1);
     assert(ble_filter_mode(0xa4) == 0xa3 && ble_filter_mode(0xa3) == 0xa3 && ble_filter_mode(0) == 0xa3);
-    /* The stock classifier would call a 15 ms link "already fast" and send
-     * nothing; in fast mode only a 7.5 ms / latency-0 link is fast. */
     assert(ble_hook_classify(ble_conn) == 0xa4 && ble_classifies == 1);
     ble_conn[0x18] = 6;
     assert(ble_hook_classify(ble_conn) == 0xa3);
@@ -561,16 +552,15 @@ static void ble_link(void) {
     assert(ble_profile_slot == ctx.ble_fast_profile);
     const uint8_t *p = ctx.ble_fast_profile;
     assert(p[4] == 6 && p[5] == 0 && p[6] == 6 && p[7] == 0 && p[8] == 0 && p[9] == 0);
-    assert(p[10] == 0x58 && p[11] == 2 && p[12] == 5 && p[13] == 0); /* timeout and retries copied */
+    assert(p[10] == 0x58 && p[11] == 2 && p[12] == 5 && p[13] == 0);
     ble_profile_slot = stock_slow_profile;
-    assert(ble_hook_request(0xa4, 0) == 0 && ble_profile_slot == stock_slow_profile); /* mode-gated */
+    assert(ble_hook_request(0xa4, 0) == 0 && ble_profile_slot == stock_slow_profile);
     ble_profile_slot = ctx.ble_fast_profile; ble_applied = 0xa3;
     st = ble_status();
     assert(st[3] == 1 && st[7] == 6 && st[8] == 0 && st[9] == 6 && st[10] == 0 && st[11] == 0 && st[12] == 0);
     assert(st[13] == 6 && st[14] == 0 && st[15] == 0 && st[16] == 0);
     ble_conn[0x18] = 12;
 
-    /* STOCK: restore the stock pointer, re-request what the stock machine wants. */
     ble_wanted = 0xa4;
     faceclaw_scan_settings_control(stock, sizeof(stock));
     assert(ctx.ble_fast == 0 && ble_profile_slot == stock_fast_profile && ble_applied == 0);
@@ -581,7 +571,6 @@ static void ble_link(void) {
     faceclaw_scan_settings_control(stock, sizeof(stock));
     assert(ble_posts == 4 && ble_post_arg == 0xa3 && ble_profile_slot == stock_slow_profile);
 
-    /* Mode-11 cleanup leaves the link at stock; a second cleanup does nothing. */
     faceclaw_scan_settings_control(fast, sizeof(fast));
     assert(ctx.ble_fast == 1 && ble_posts == 5);
     ble_cleanup_session();
@@ -622,7 +611,6 @@ static void ble_link(void) {
     ble_posts = 6;
     ble_classifies = 1;
 
-    /* Without a context the hooks stay stock and the reply still parses. */
     have_ctx = 0;
     assert(ble_filter_mode(0xa4) == 0xa4);
     assert(ble_hook_classify(ble_conn) == 0xa3 && ble_classifies == 2);

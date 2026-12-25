@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT/'jl-misctools/firmware'))
 from stock_update import build, entry, require, digest, OEM_SHA, FACTORY_APP_SHA, BASE
 from jltech.cipher import jl_sfc_cipher
 
-REFERENCE = ROOT/'device-backup-20261022-233350'  # unit1 factory backup, fully analysed
+REFERENCE = ROOT/'device-backup-20261022-233350'
 STORAGE = ((0x7a000, 0x7f000, 'VM/BTIF/USERIF runtime storage'), (0x7f000, 0x80000, 'key/MAC'))
 
 def verify_backup(directory):
@@ -60,7 +60,6 @@ def main():
     differences, unexplained, regions = compare(original, reference)
     if unexplained:
         raise RuntimeError(f'{len(unexplained)} byte(s) differ outside runtime storage and key/MAC, first at {unexplained[0]:#x}; review before registering')
-    # Same roundtrip check as the analysed unit, then derive this unit's images.
     require(build(original, app, digest(original)) == original, 'Original-image roundtrip failed')
     oem = (ROOT/'unpacked/files/app.bin').read_bytes(); require(digest(oem) == OEM_SHA, 'OEM application missing')
     stock = build(original, oem, digest(original))

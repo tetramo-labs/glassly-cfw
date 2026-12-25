@@ -23,7 +23,7 @@ NAME_RE = re.compile(rb'[A-Za-z_][A-Za-z0-9_]{4,63}\0')
 
 def sweep(img):
     starts = []
-    loads = []  # (code address, pool address)
+    loads = []
     for insn in img.stream(img.base, img.end):
         m = insn.mnemonic
         if m in ('push', 'push.w') and 'lr' in insn.op_str:
@@ -43,15 +43,12 @@ def main():
     args = parser.parse_args()
     img = Image(args.image)
     starts, loads = sweep(img)
-    # Candidate name strings: identifier-like, NUL-terminated, in the image.
     names = {}
     for m in NAME_RE.finditer(img.raw):
         names[img.addr(m.start())] = m.group()[:-1].decode()
-    # Pool word -> code addresses that load it.
     by_pool = {}
     for code, pool in loads:
         by_pool.setdefault(pool, []).append(code)
-    # String address -> functions that reference it via a literal pool.
     ref_count = {}
     for pool, codes in by_pool.items():
         if pool + 4 > img.end:
@@ -68,7 +65,6 @@ def main():
         end = starts[i + 1] if i + 1 < len(starts) else img.end
         name = None
         if start in ref_count:
-            # The most-referenced identifier in a function is its own name (log prefix).
             name = max(ref_count[start].items(), key=lambda kv: (kv[1], -len(kv[0])))[0]
         functions.append({'start': start, 'end': end, 'size': end - start, 'name': name})
     args.out.parent.mkdir(parents=True, exist_ok=True)

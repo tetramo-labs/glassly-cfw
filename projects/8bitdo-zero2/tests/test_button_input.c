@@ -30,7 +30,7 @@ static void bounce_and_independence(void) {
     struct z2_input s;
     z2_input_reset(&s);
     assert(z2_input_poll(&s, 1, 0) == 0);
-    assert(z2_input_poll(&s, 0, 7) == 0); /* short pulse */
+    assert(z2_input_poll(&s, 0, 7) == 0);
     assert(z2_input_poll(&s, 0, 15) == 0);
     for (uint32_t t = 20; t < 40; ++t) {
         uint32_t raw = 1u | ((t & 1u) ? 8u : 0u);
@@ -39,7 +39,7 @@ static void bounce_and_independence(void) {
     assert(z2_input_poll(&s, 9, 40) == 1);
     assert(z2_input_poll(&s, 9, 47) == 9);
     assert(z2_input_poll(&s, 8, 48) == 9);
-    assert(z2_input_poll(&s, 9, 55) == 9); /* release bounce */
+    assert(z2_input_poll(&s, 9, 55) == 9);
     assert(z2_input_poll(&s, 9, 63) == 9);
     assert(z2_input_poll(&s, ~Z2_INPUT_MASK, 64) == 9);
     assert(z2_input_poll(&s, ~Z2_INPUT_MASK, 72) == 0);
@@ -51,7 +51,7 @@ static void clock_wrap_and_reset(void) {
     assert(z2_input_poll(&s, 1, UINT32_MAX - 4) == 0);
     assert(z2_input_poll(&s, 1, 2) == 0);
     assert(z2_input_poll(&s, 1, 3) == 1);
-    z2_input_reset(&s); /* resume/clock reset must not inherit pending state */
+    z2_input_reset(&s);
     assert(z2_input_poll(&s, 1, 0) == 0);
     assert(z2_input_poll(&s, 1, 8) == 1);
 }
@@ -74,7 +74,6 @@ static void stream_integration(void) {
     z2_input_reset(&input);
     z2_stream_init(&stream);
     for (uint32_t t = 0; t <= 31; ++t) {
-        /* Qualified press/release while radio is blocked; chatter is filtered. */
         uint32_t raw = (t >= 2 && t < 14) ? 1 : 0;
         if (t == 1 || t == 15) raw = 1;
         if (t == 1) sink.blocked = 1;

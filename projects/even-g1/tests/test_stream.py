@@ -46,7 +46,6 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stale_traffic_does_not_restart_timeout(self):
         sender, _ = self.sender([(0, 255, 1)] * 5)
-        # Deterministic elapsed time while the queue contains stale replies.
         loop = asyncio.get_running_loop()
         with patch.object(loop, 'time', side_effect=[10, 10.25, 10.75, 11.25]), \
                 patch('g1flash.asyncio.wait_for') as wait:

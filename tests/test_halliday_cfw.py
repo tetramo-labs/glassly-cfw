@@ -265,9 +265,7 @@ class HookWriteTests(unittest.TestCase):
             import resolve_calls
         finally:
             sys.path.pop(0)
-        # BL with the -4 the assembler leaves for a call that is still to be relocated.
         self.assertEqual(resolve_calls.branch_offset(0xF7FF, 0xFFFE), -4)
-        # 0x1000 bytes forward: imm10 is 1 and J1, J2 are set (I1 = I2 = 0), as the ARMv7-M manual encodes BL.
         self.assertEqual(resolve_calls.with_offset(0xF7FF, 0xFFFE, 0x1000), (0xF001, 0xF800))
         self.assertEqual(resolve_calls.branch_offset(0xF001, 0xF800), 0x1000)
         self.assertEqual(resolve_calls.with_offset(0xF000, 0xF800, -8), (0xF7FF, 0xFFFC))

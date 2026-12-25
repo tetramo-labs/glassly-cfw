@@ -27,19 +27,16 @@ def main():
     args=parser.parse_args();out=args.output.resolve();out.mkdir(parents=True,exist_ok=False)
     pin=json.loads((ROOT/'UPSTREAM.json').read_text())
     for name,digest in pin['copied_files'].items():
-        if name=='LICENSE':continue  # upstream license text not retained; repo is MIT
+        if name=='LICENSE':continue
         if hashlib.sha256((ROOT/'upstream'/name).read_bytes()).hexdigest()!=digest:
             raise RuntimeError('Changed pinned source: '+name)
     patches=ROOT/'upstream/patches'
-    # These tests intentionally exercise unchanged pure algorithms. Detect drift
-    # before describing their execution as an upstream assertion port.
     if (ROOT/'portable_algorithms/volume_gate_core.h').read_bytes() != (patches/'volume_gate_core.h').read_bytes():
         raise RuntimeError('Portable volume gate differs from pinned upstream')
     easing=(ROOT/'portable_algorithms/easing.h').read_text()
     easing_body=easing[easing.index('static uint32_t cfw_ease_byte_q15'):].rstrip()
     if easing_body not in (patches/'scene.c').read_text():
         raise RuntimeError('Portable easing differs from pinned upstream')
-    # Exact extractions used by upstream aggregate runner; only output files are generated.
     functions=[]
     for source,name in (('settings_ext.c','glassly_read_varint'),('settings_ext.c','glassly_scan_settings_control'),
                         ('settings_ext.c','settings_send_wrapper'),('zlib_glue.c','is_shadow_message')):
@@ -87,8 +84,6 @@ def main():
         if test=='keyboard' and not args.include_keyboard_reference:continue
         run('reference_'+test,'G2 reference baseline only; not a MemoMind feature pass',
             [patches/f'host/{test}_host_test.c'],[patches,out],['-lz'] if test=='transport' else [],[out] if test in ('shapes','vector') else [])
-    # Preserve the entire original TS tests and modules. Existing node_modules
-    # is copied, so Bun cannot write to the original G2 checkout.
     if args.demos_dependencies.is_dir() and shutil.which(args.bun):
         demos=out/'demos';shutil.copytree(ROOT/'upstream/demos',demos)
         shutil.copytree(args.demos_dependencies,demos/'node_modules',symlinks=False)

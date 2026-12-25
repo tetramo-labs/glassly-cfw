@@ -1,6 +1,5 @@
 import Foundation
 
-/// The NIMO 0xBF transport: 8-byte header, CRC16-CCITT over the app payload, 501-byte chunks.
 enum Wire {
     static let magic: UInt8 = 0xBF
     static let chunk = 501
@@ -22,7 +21,6 @@ enum Wire {
                      UInt8(crc & 0xFF), UInt8(crc >> 8), UInt8(index & 0xFF), UInt8(index >> 8)])
     }
 
-    /// Request frames for one command; several when the app payload exceeds a chunk.
     static func frames(cmd: UInt8, key: UInt8, payload: Data = Data(), ack: Bool = true, chunk: Int = Wire.chunk) -> [Data] {
         var full = Data([cmd, key, UInt8(payload.count & 0xFF), UInt8(payload.count >> 8)])
         full.append(payload)
@@ -41,7 +39,6 @@ enum Wire {
         var isReport: Bool { cmd == 0x06 }
     }
 
-    /// Reassembles chunked replies; single packets pass straight through.
     final class Assembler {
         private var pending: [UInt16: (first: Data, parts: [Int: Data])] = [:]
 
@@ -105,7 +102,6 @@ enum Decode {
     }
 }
 
-/// The vendor guide's golden Dynamic Layout frame: a rounded rectangle and "Hello Glass".
 enum Golden {
     static let appId: UInt8 = 0xFD
     static let frame: Data = {

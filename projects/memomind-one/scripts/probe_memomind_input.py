@@ -39,7 +39,6 @@ def capture(client, seconds, interval, save):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        # Drain queued pages promptly; avoid sleeping while a full page remains.
         if len(result['records']) < 8:
             time.sleep(min(interval, remaining))
     stopped = client.stop()

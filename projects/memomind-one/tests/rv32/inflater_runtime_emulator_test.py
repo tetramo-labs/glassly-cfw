@@ -117,7 +117,6 @@ class Machine:
         produced = struct.unpack('<I', self.uc.mem_read(DATA + 0x100, 4))[0]
         assert produced <= capacity
         assert bytes(self.uc.mem_read(DATA + 0x12000 + capacity, 8)) == b'\xcc' * 8
-        # The z_stream starts at the context pointer; no borrowed input/output survives.
         state = struct.unpack('<I', self.uc.mem_read(DATA + slot * 4, 4))[0]
         if state:
             for offset in (0, 4, 12, 16):

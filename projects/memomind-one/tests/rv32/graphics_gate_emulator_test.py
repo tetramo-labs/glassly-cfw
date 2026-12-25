@@ -89,7 +89,7 @@ class GateMachine:
 
     def assert_boundary_registers(self):
         for x in range(1, 32):
-            if x in (5, 6, 7):  # t0..t2 are explicitly allowed scratch.
+            if x in (5, 6, 7):
                 continue
             expected = (CONTINUE if x == 1 else self.envelope if x == 10 else self.initial[x]) if self.display else self.initial[x]
             assert self.reg(x) == expected, f"Changed x{x}: {self.reg(x):#x} != {expected:#x}"
@@ -104,8 +104,6 @@ class GateMachine:
             self.assert_boundary_registers()
             self.boundary_seen = True
             if self.display:
-                # Mock only the handler's return to prove callsite continuation.
-                # No C/native implementation instructions run in this harness.
                 uc.reg_write(r.UC_RISCV_REG_PC, self.reg(1))
             else:
                 uc.emu_stop()

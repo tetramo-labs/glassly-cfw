@@ -34,14 +34,12 @@ NATIVES = {
     0x042c7854: "event_userdata", 0x042b27ca: "timer_create",
     0x042b285a: "timer_delete", 0x042d02c6: "now",
     0x0433c460: "free_bytes", 0x0433c4a4: "low_water",
-    # Stock framebuffer slices (raw presents): lock rows, row pointer, submit rect.
     0x0425f20e: "slice_lock", 0x0425f7fa: "slice_pixels", 0x0425f292: "slice_submit",
 }
 FRAMEBUFFER_STRIDE, FRAMEBUFFER_ROWS = 320, 350
-# Stock JBD013 panel-enable byte: bit 4 panel 1 (right eye), bit 5 panel 2 (left).
 PANEL_ENABLE = 0x02010318
-HEAD_STATE = 0x0200f9d4  # stock head-raise detector state the input observer's tick reads
-WEAR_STATE = 0x02011a70  # stock wear sensor's last report the input observer's tick reads
+HEAD_STATE = 0x0200f9d4
+WEAR_STATE = 0x02011a70
 RESULTS = []
 
 
@@ -70,11 +68,9 @@ class Machine:
         self.allocations, self.next_heap, self.requests, self.replies = {}, HEAP, {}, {}
         self.events, self.calls, self.queue, self.sent, self.images, self.timers = [], [], [], [], {}, {}
         self.children, self.callback_frames, self.image_sources = [], [], []
-        # Raw presents: a panel framebuffer, the slice mask currently locked and every submit.
         self.framebuffer, self.locked_mask, self.slices, self.fail_slice = None, 0, [], False
-        # Panel-enable byte as each submit saw it (both panels on at rest).
         self.panel_enables = []
-        self.on_submit = None  # test hook: sample the panel as each submit sees it
+        self.on_submit = None
         try:
             self.uc.mem_map(PANEL_ENABLE & ~4095, 4096, u.UC_PROT_READ | u.UC_PROT_WRITE)
         except u.UcError:
@@ -412,7 +408,6 @@ class Machine:
 
 
 def point_message():
-    # Shape1: one-pixel line from (2,3) to (2,3), color10, stroke1.
     return bytes([36, 1, 1, 0, 10, 1])+struct.pack("<8h", 2, 3, 2, 3, 0, 0, 0, 0)
 
 

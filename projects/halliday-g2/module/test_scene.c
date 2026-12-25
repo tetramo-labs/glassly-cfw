@@ -1,4 +1,3 @@
-/* Host test: scene files through scene_port into a fake 688x660 page, with a fake clock and heap. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,7 +69,6 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < sizeof page_bytes; i++) dirty += page_bytes[i] != 0;
     CHECK(dirty == 0);
 
-    /* scene.gls: RESET, then SHOW a filled gray-15 rect at 100,50 (40x20) under a filled gray-5 rect at 120,60 (40x20). */
     run_file(p, argv[1], &r);
     CHECK(r.status == SCENE_RAN && r.done == 2);
     CHECK(r.reply_len >= 10 && r.reply[0] == 38 && r.reply[1] == 2 && r.reply[2] == 0 && r.reply[3] == 0);
@@ -82,7 +80,6 @@ int main(int argc, char **argv) {
     CHECK(page_bytes[(Y0 + 50) * STRIDE + (X0 + 100) * 3] == 0 && page_bytes[(Y0 + 50) * STRIDE + (X0 + 100) * 3 + 2] == 0);
     CHECK(!scene_animating(p));
 
-    /* move.gls: a tagged SHOW that glides the gray-15 rect 200 px right over 10 frames of 33 ms. */
     int before = shows;
     run_file(p, argv[2], &r);
     CHECK(r.status == SCENE_RAN && r.done == 1);
@@ -96,13 +93,11 @@ int main(int argc, char **argv) {
     CHECK(green(100, 50) == 0 && green(119, 59) == 0);
     CHECK(green(120, 60) == 0x55 && green(159, 79) == 0x55);
 
-    /* stale.gls: a SHOW from another epoch, then a RESET that must not run. */
     run_file(p, argv[3], &r);
     CHECK(r.status == SCENE_REFUSED && r.done == 0);
     CHECK(r.reply_len >= 10 && r.reply[0] == 38 && r.reply[3] == 1 && r.reply[4] == 0x35 && r.reply[5] == 0x4e);
     CHECK(green(300, 50) == 0xff);
 
-    /* Truncated and malformed batches stop without touching the page. */
     static const uint8_t cut[] = { 9, 0, 41, 0x35, 0x4e };
     scene_run(p, cut, sizeof cut, 1, &r);
     CHECK(r.status == SCENE_TRUNCATED && r.done == 0);
@@ -111,7 +106,6 @@ int main(int argc, char **argv) {
     CHECK(r.status == SCENE_MALFORMED && r.done == 0);
     CHECK(green(300, 50) == 0xff);
 
-    /* Without the lease nothing runs, and the pump gives the cache back. */
     p->live = 0;
     run_file(p, argv[2], &r);
     CHECK(r.status == SCENE_NO_LEASE && r.done == 0);
@@ -119,7 +113,6 @@ int main(int argc, char **argv) {
     scene_close(p);
     CHECK(live_blocks == 0);
 
-    /* A heap without the headroom refuses the cache: the SHOW is answered, not applied. */
     memset(p, 0, sizeof *p);
     heap_free = SCENE_HEADROOM + SCENE_SHADOW_BYTES + 1024;
     CHECK(scene_open(p, &os, &page) == 0);

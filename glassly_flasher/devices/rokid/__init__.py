@@ -41,10 +41,7 @@ PROBE = {
     'getevent': 'getevent -lp',
     'props': 'getprop',
 }
-# Build fingerprints on which installing this exact APK has been tried on the developer's glasses.
 INSTALL_VERIFIED = frozenset()
-# Build fingerprint -> the launcher takeover tried on the developer's glasses for that build: the Rokid packages to
-# disable before Glassly takes the home role. Empty until phase 3 of the launcher route has run on hardware.
 TAKEOVER_VERIFIED = {}
 DEVELOPER = os.environ.get('GLASSLY_FLASHER_DEVELOPER') == '1'
 

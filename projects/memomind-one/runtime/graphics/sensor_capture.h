@@ -1,4 +1,3 @@
-/* MIT. Passive native acquisition snapshots; no sensor power ownership. */
 #ifndef MM_SENSOR_CAPTURE_H
 #define MM_SENSOR_CAPTURE_H
 #include "graphics.h"

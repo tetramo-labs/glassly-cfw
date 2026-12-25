@@ -18,7 +18,7 @@ def find():
     found = shutil.which('adb')
     if found:
         return found
-    # An app opened from Finder gets a bare PATH, without Homebrew or the Android SDK.
+    # external(macOS): an app opened from Finder gets a bare PATH, without Homebrew or the Android SDK.
     for candidate in ('/opt/homebrew/bin/adb', '/usr/local/bin/adb',
                       Path.home() / 'Library/Android/sdk/platform-tools/adb',
                       Path.home() / 'Android/Sdk/platform-tools/adb'):
@@ -47,7 +47,7 @@ class Adb:
 
     def shell(self, command, timeout=60, check=True):
         output = self.run('shell', command, timeout=timeout, check=check)
-        # Rokid's adbd refuses pm, cmd, dumpsys and logcat once its assistant sets persist.vendor.adb=false.
+        # external(Rokid firmware): adbd refuses pm, cmd, dumpsys and logcat once the assistant sets persist.vendor.adb=false.
         if NOT_ALLOWED in output:
             raise FlashError('The glasses refused the command ("RKD-- not allow cmd"). Their Rokid assistant has '
                              'locked debugging. Restart the glasses and try again; if it persists, report this with '

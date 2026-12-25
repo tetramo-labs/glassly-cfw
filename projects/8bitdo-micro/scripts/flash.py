@@ -45,7 +45,6 @@ def main():
         return
     if sys.platform != 'darwin' or args.location is None or not 0 < args.location <= 0xffffffff:
         parser.error('--apply requires macOS and an explicit valid --location')
-    # Refuse competing vendor updater ownership before starting any transaction.
     processes = subprocess.run(['pgrep', '-f', '/Contents/MacOS/8BitDo Firmware Updater'], capture_output=True)
     if processes.returncode != 1:
         raise SystemExit('Close the vendor updater first (or resolve process-list access); no flash started')

@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-// Time the firmware's animation clock on a RayNeo iO: a SHOW with a tagged
-// glide of N frames should settle N x 33 ms after it lands. Runs the glide
-// over a light scene (one disc) and a dashboard-like scene (border, eight
-// text lines, a few shapes) so a render-bound frame loop shows up as a settle
-// time well past the nominal duration. Prints one line per run.
-//
-//     rayneo-io bridge                        # in another terminal
-//     bun anim-timing.ts
 import { CacheLink, CfwTransport, RayNeoBridge } from "./rayneo-transport";
 import { control, EASE, hide, inlineText, ops, putObject, record, show, T, REPLY } from "./object-cache";
 
@@ -30,7 +22,6 @@ const renew = setInterval(() => bridge.control("keepalive"), 30_000);
 const transport = new CfwTransport(bridge, 15_000);
 const link = new CacheLink(transport, 3, ident.maxChunk);
 
-/** Settled replies as they arrive: tag, arrival ms and (revision 8) the firmware's own statistics. */
 const settled: { tag: number; at: number; stats?: string }[] = [];
 const u16 = (p: Uint8Array, o: number) => p[o]! | (p[o + 1]! << 8);
 const offReply = bridge.onReply((p) => {
@@ -46,7 +37,6 @@ const W = ident.width, H = ident.height;
 const BALL = 1;
 const ball = (x: number) => record(T.CIRCLE_FILL, 15, 0, x, Math.floor(H / 2), 25);
 
-/** Static objects besides the ball: none (light) or a dashboard-like set (heavy). */
 function scenery(heavy: boolean): { puts: number[][]; refs: { id: number; version: number }[] } {
   if (!heavy) return { puts: [], refs: [] };
   const puts: number[][] = [];
@@ -64,12 +54,10 @@ function scenery(heavy: boolean): { puts: number[][]; refs: { id: number; versio
 async function run(heavy: boolean, frames: number): Promise<string> {
   const base = scenery(heavy);
   let tag = 1000 + frames + (heavy ? 500 : 0);
-  // Show the start scene, settled at once (no motion).
   let replies = await link.send(show({ request: tag, tag: true, puts: [...base.puts, putObject(BALL, 1, ball(40))], refs: [...base.refs, { id: BALL, version: 1 }] }));
   for (const [lens, r] of replies) if (r.status !== REPLY.APPLIED) throw new Error(`SHOW lens ${lens}: status ${r.status}`);
   await sleep(300);
   settled.length = 0;
-  // The glide: tagged, so each lens reports SETTLED when the motion ends.
   tag += 1;
   const t0 = performance.now();
   replies = await link.send(show({ request: tag, tag: true, refs: [...base.refs, { id: BALL, version: 1 }], ops: [ops.glide(BALL, W - 130, 0, frames, EASE.inOut)] }));
@@ -88,7 +76,6 @@ async function run(heavy: boolean, frames: number): Promise<string> {
   return `${heavy ? "heavy" : "light"} scene, ${frames} frames (${nominal} ms nominal): SHOW acked in ${ack} ms, SETTLED after ${times} ms (${mine.length}/2 lenses, x${ratio})${stats ? `\n    ${stats}` : ""}`;
 }
 
-/** Tuning masks to compare (revision 9 CONTROL sub 3); older firmware runs the defaults once. */
 const TUNINGS: [number, string][] = ident.revision >= 9
   ? [[0, "defaults"], [0x01, "presents gated on the power flag"], [0x02, "no UI wake"], [0x04, "render every frame"]]
   : [[0, "defaults"]];

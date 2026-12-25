@@ -5,9 +5,6 @@
 _Static_assert(sizeof(kb_hdr)==4 && sizeof(kb_att)==16, "Cordio event ABI");
 _Static_assert(offsetof(kb_advert,addr)==12, "Cordio advertising ABI");
 
-/* Exact 2.3.0.24 Cordio ABI. Guarded in stock_abi_230.json; evidence and donor
- * layouts are recorded in docs/keyboard-abi.md. No stack/controller limits,
- * global pairing configuration, ring singleton, or boot initialization changes. */
 #define KB_ALLOC_MSG ((void *(*)(uint16_t))0x004d8e77u)
 #define KB_SEND_MSG ((void (*)(uint8_t,void *))0x004d8e93u)
 #define KB_APP_HANDLER (*(volatile uint8_t *)(0x20073e64u+0x56u))
@@ -56,9 +53,6 @@ __attribute__((noinline,minsize)) static void kb_arm(kb_state *s) {
     if (kb_queued(s)) kb_kick(s);
     else if (rest) kb_rest(s,rest);
 }
-/* Publish timer demand from the WSF-owned state. Timer callbacks only read the
- * atomic snapshot; they never race a connection-state byte or stop a producer's
- * newly started timer. Disabled/queried-only instances park after draining. */
 static void kb_schedule(kb_state *s) {
     uint32_t rest=s->scanning ? KB_SCAN_POLL_MS
                 : (s->conn || s->drops!=s->reported_drops) ? KB_POLL_MS : 0;
@@ -96,7 +90,7 @@ static void kb_close(uint8_t conn) { KB_DM_CLOSE(3,conn,0x13); }
 static uint8_t *kb_app_conn(uint8_t conn) { return KB_APP_CONN+0x44u*(conn-1u); }
 static int kb_pair(uint8_t conn) {
     uint8_t *app=kb_app_conn(conn);
-    if (app[8]) return KB_BUSY; /* stock security operation in flight */
+    if (app[8]) return KB_BUSY;
     if (!*(void **)app && !kb_db_space()) return KB_NO_SPACE;
     KB_SEC_START(conn,1,app);
     return KB_OK;
@@ -105,8 +99,6 @@ static void kb_auth(uint8_t conn, const uint8_t *passkey) { KB_AUTH_RSP(conn,3,p
 static void kb_compare(uint8_t conn, uint8_t accept) { KB_COMPARE_RSP(conn,accept); }
 static void kb_master_dm(kb_hdr *msg) { KB_MASTER_DM(msg); }
 static int kb_master_security(kb_hdr *msg) {
-    /* The stock security-request handler can create a bond too. Check at the
-     * allocation point, not only at CONNECT (the ring may pair meanwhile). */
     if ((msg->event==0x27 || msg->event==0x32) &&
         !*(void **)kb_app_conn((uint8_t)msg->param) && !kb_db_space()) return 0;
     KB_MASTER_SEC(msg);
@@ -115,10 +107,6 @@ static int kb_master_security(kb_hdr *msg) {
 static void kb_ind_confirm(uint8_t conn) { KB_ATT_CONFIRM(conn); }
 static int kb_request(uint8_t conn, uint8_t op, uint16_t handle, uint16_t arg,
                       const uint8_t *data, uint16_t len) {
-    /* Same packet layout and attcRequest path as stock AttcFindInfoReq,
-     * AttcReadReq and AttcWriteReq. Read Blob wrapper is omitted from this
-     * donor, but its request/response table entries remain linked. Always
-     * continuing=FALSE: one PDU per phone request, with explicit pagination. */
     unsigned size=op==KB_FIND || (op==KB_READ && arg)?5:op==KB_WRITE?3+len:3;
     uint8_t *p=KB_ATT_ALLOC((uint16_t)(size+8));
     if (!p) return 0;
@@ -138,8 +126,6 @@ static int kb_request(uint8_t conn, uint8_t op, uint16_t handle, uint16_t arg,
     return 1;
 }
 
-/* A private WSF message contains the validated original control. Allocation,
- * copying and posting are the only operations on the settings thread. */
 static int kb_post(const uint8_t *data, uint32_t len) {
     uint8_t *p=KB_ALLOC_MSG((uint16_t)(8+len));
     if (!p) return 0;
@@ -149,8 +135,7 @@ static int kb_post(const uint8_t *data, uint32_t len) {
     KB_SEND_MSG(KB_APP_HANDLER,p);
     return 1;
 }
-/* Timer thread: no BLE host mutation and no queue writes here. The firmware
- * sender can wait on the BLE task, so it must never run inside kb_dispatch. */
+// external(Even G2 firmware): the sender can wait on the BLE task, so it must not run in kb_dispatch.
 __attribute__((used)) static void kb_tick(void *arg) {
     kb_state *s=arg;
     for (unsigned i=0;i<4;i++) {
@@ -161,7 +146,6 @@ __attribute__((used)) static void kb_tick(void *arg) {
         p[0]=8; p[1]=3; p[2]=16; p[3]=0;
         unsigned len=pb_append_bytes_field(p,4,sizeof s->notify_buf,131,r->data,r->len);
         ((send_fn)FW_NOTIFY_SEND)(1,9,p,len);
-        /* A failed send is a visible sequence gap; don't replay stale typing. */
         __atomic_store_n(&s->tail,t+1,__ATOMIC_RELEASE);
     }
     if (!__atomic_exchange_n(&s->poll_pending,1,__ATOMIC_ACQ_REL))
@@ -173,8 +157,6 @@ void keyboard_apply_control(const uint8_t *data, uint32_t len) {
     if (!kb_valid_control(data,len) || FW_SIDE_ID()!=1) return;
     customCfwContext *ctx=getCustomCfwContext();
     if (!ctx) return;
-    /* Allocate before publishing; concurrent settings workers may race, so
-     * only the CAS winner keeps its timer/state. No published state is freed. */
     kb_state *s=__atomic_load_n((kb_state **)&ctx->keyboard,__ATOMIC_ACQUIRE);
     if (!s) {
         if (data[3]!=KB_ENABLE && data[3]!=KB_QUERY && data[3]!=KB_DISABLE) return;
@@ -207,9 +189,6 @@ __attribute__((used,noinline)) int keyboard_dispatch(uint32_t mask, kb_hdr *msg)
     kb_schedule(s);
     return handled;
 }
-/* Replace precisely push {r3-r5,lr}; sub sp,#16. Restore arguments and original
- * LR on pass-through, then reproduce the displaced instructions. No heap or
- * BLE calls on the dormant path. The preserved 4-word push keeps 8B alignment. */
 __attribute__((naked)) void keyboard_dispatch_entry(void) {
     __asm volatile(
         "push {r0-r2,lr}\n"
@@ -226,9 +205,6 @@ __attribute__((naked)) void keyboard_dispatch_entry(void) {
     );
 }
 
-/* Only the keyboard's own Pairing Request/Response advertises KeyboardDisplay.
- * Stock has NoInputNoOutput. Override the two I/O-capability loads, never the
- * shared pSmpCfg pointer: ring and phone pairing keep their original policy. */
 __attribute__((used,noinline)) uint32_t keyboard_io_cap(const uint8_t *ccb, uint32_t stock) {
     customCfwContext *ctx=peekCustomCfwContext();
     kb_state *s=ctx?__atomic_load_n((kb_state **)&ctx->keyboard,__ATOMIC_ACQUIRE):0;
@@ -248,9 +224,6 @@ __attribute__((naked)) void keyboard_io_cap_entry(void) {
     );
 }
 
-/* Observe failures in the stock ATT -> application copy queue too. Without
- * this seam a lost release upstream of kb_event would not consume a relay
- * sequence number and the next heartbeat could incorrectly preserve it. */
 __attribute__((used,noinline)) void *keyboard_att_alloc(uint32_t size, const kb_att *event) {
     void *message=KB_ALLOC_MSG((uint16_t)size);
     if (!message) {
@@ -264,10 +237,6 @@ __attribute__((naked)) void keyboard_att_alloc_entry(void) {
     __asm volatile("mov r1,r5\n" "b keyboard_att_alloc\n");
 }
 
-/* DM_CLOSE must not be lost: otherwise a later ring could reuse the keyboard's
- * connId. Preserve normal queued dispatch; only allocation failure takes the
- * bounded keyboard path directly. This callback is already on WSF, after the
- * ATT/SMP DM clients (0/1) and before application client 3 returns. */
 __attribute__((used,noinline)) void *keyboard_dm_alloc(uint32_t size, kb_hdr *event) {
     void *message=KB_ALLOC_MSG((uint16_t)size);
     if (!message) {

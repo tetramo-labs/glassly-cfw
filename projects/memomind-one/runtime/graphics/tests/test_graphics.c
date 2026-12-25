@@ -1,5 +1,3 @@
-/* Host ownership/scheduling tests. Native routines are explicit mocks, not an
- * assertion that stock LVGL handles OOM gracefully. ASan/UBSan catch lifetimes. */
 #include "graphics.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -150,7 +148,6 @@ static void correlation_and_render(void) {
     uint8_t m[MM_GEOMETRY_MAX_MESSAGE],e=231;geometry(m,255);
     unsigned sent=sends,created=image_creates;
     assert(!command(m,sizeof(m),1,&e));assert(queued && !images && sends==sent && !own_allocations);
-    /* Original TLV storage has been freed; queued copy alone survives. */
     deliver();assert(sends==sent+1 && last_event==e && strstr(last_response,"scheduled"));
     assert(images && timers && own_allocations==2 && image_creates==created+1);
     assert(images->source->data[64]==0x12);
@@ -163,7 +160,6 @@ static void correlation_and_render(void) {
 }
 static void failure_paths(void) {
     uint8_t m[22],e=7;geometry(m,1);
-    /* job, small owner, then large pixel allocation, each failure independently */
     for(int failure=1;failure<=3;failure++) {
         clear_all();fail_alloc_number=failure;
         void *r=command(m,sizeof(m),1,&e);
@@ -196,7 +192,7 @@ static void lifecycle(void) {
         if(i%4==0) { uint8_t clear=11;assert(!command(&clear,1,1,&e));deliver();assert(strstr(last_response,"cleared")); }
         else if(i%4==1) { launcher=0;tick_once();launcher=1; }
         else if(i%4==2) { screen_value=(void *)0x5678;tick_once();screen_value=(void *)0x1234; }
-        else delete_image(images); /* stock parent cleanup callback */
+        else delete_image(images);
         assert(!images && !timers && !own_allocations);
     }
     launcher=0;assert(!command(m,sizeof(m),1,&e));deliver();

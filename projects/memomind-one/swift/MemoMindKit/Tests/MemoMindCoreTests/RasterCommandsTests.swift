@@ -23,7 +23,6 @@ final class RasterCommandsTests: XCTestCase {
             let pixels = packed(Array(repeating: 5, count: vector.count) + Array(repeating: 10, count: 210_000 - vector.count))
             XCTAssertEqual(try RasterCommands.fullFrame(pixels: pixels), Data([6]) + hex(vector.rleHex), "run \(vector.count)")
         }
-        // 65536 is one maximal65535 token, then one short1 token; never a zero16 count.
         let split = try XCTUnwrap(RasterReferenceVectors.runs.first { $0.count == 65536 })
         XCTAssertEqual(Array(hex(split.rleHex).prefix(5)), [5, 0, 255, 255, 0x15])
     }
@@ -64,7 +63,7 @@ final class RasterCommandsTests: XCTestCase {
             full += Data(repeating: 0x55, count: 300); full += Data(repeating: 0xEF, count: 20)
         }
         XCTAssertEqual(try RasterCommands.fullFrame(pixels: full, rowStride: 320), Data([6]) + hex(RasterReferenceVectors.colors[5]))
-        XCTAssertEqual(padded.suffix(3), Data([0xAB, 0xCD, 0xEF])) // Input remains unchanged.
+        XCTAssertEqual(padded.suffix(3), Data([0xAB, 0xCD, 0xEF]))
     }
 
     func testExact8192ByteAdmissionAndOneByteOverflow() throws {
@@ -109,7 +108,6 @@ final class RasterCommandsTests: XCTestCase {
                 XCTAssertEqual($0 as? RasterCommandError, .incorrectByteCount(expected: 4, actual: count))
             }
         }
-        // Last-row padding is required too: stride3*rows2 is six bytes, not five.
         XCTAssertThrowsError(try RasterCommands.boundingBox(pixels: Data(count: 5), x: 0, y: 0, width: 4, height: 2, frameID: 0, rowStride: 3))
         XCTAssertThrowsError(try RasterCommands.boundingBox(pixels: Data(), x: 0, y: 0, width: 4, height: 2, frameID: 0, rowStride: Int.max))
     }
@@ -120,7 +118,6 @@ final class RasterCommandsTests: XCTestCase {
         let expected = Data([6]) + hex(RasterReferenceVectors.colors[5])
         XCTAssertEqual(try RasterCommands.fullFrame(pixels: slice), expected)
         XCTAssertEqual(try RasterCommands.fullFrame(pixels: slice), expected)
-        // Encoding a delta is pure; prior keyframe admission remains a receiver duty.
         XCTAssertNoThrow(try RasterCommands.boundingBox(pixels: Data(repeating: 0, count: 4), x: 0, y: 0, width: 4, height: 2, frameID: 0))
     }
 }

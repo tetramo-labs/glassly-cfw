@@ -8,11 +8,6 @@ export interface VectorStep {
   probes?: [number, number, number][];
   snapshot?: boolean;
 }
-/**
- * Every step is one message on the object cache. A step that defines slots
- * SHOWs them (previous slots leave the list but stay cached); a step with
- * only ops KEEPs the list. The first step resets both caches.
- */
 export function vectorCases(): VectorStep[] {
   const steps: VectorStep[] = [{name:"reset",payload:control.reset(),waitMs:0}];
   const add = (name: string, defs: SlotDef[], ops: number[][] = [], waitMs = 700, probes?: VectorStep["probes"], keepRefs?: SlotDef[]) =>
@@ -52,7 +47,6 @@ export function vectorCases(): VectorStep[] {
   add("all-geometric-shapes-initial", geometries.map(g=>shape(19+g.type,g.type,g.v,15,3)),[],700);
   add("all-geometric-shapes-rotate-halfway", [], geometries.map(g=>rotate(19+g.type,360,g.px,g.py,2500)),900);
   steps.push({name:"all-geometric-shapes-rotate-finish",payload:scene([],{ops:[],keep:true}),waitMs:1800,snapshot:true});
-  /* the cached path from before is still resident: reopening it is one SHOW without a definition */
   add("path-reopen-from-cache", [], [], 700, [[90,90,15],[160,160,0]], [path(0,svgPath("M80 80H240V240H80Z M120 120H200V200H120Z"),"evenodd")]);
   steps.push({name:"release",payload:hide(),waitMs:0});
   return steps;

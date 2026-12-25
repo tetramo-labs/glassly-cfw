@@ -13,7 +13,6 @@ SOURCE_DIR = "/media/files/ncs/v2.5.1"
 INPUT_FILE = "/media/files/ncs/prototype_targets.txt"
 OUTPUT_FILE = "/media/files/ncs/prototype_targets_updated.txt"
 
-# C type keywords that can appear before a function name
 C_RETURN_TYPES = r'(?:(?:static|inline|const|volatile|extern|unsigned|signed|short|long|void|int|char|bool|float|double|uint\d+_t|int\d+_t|size_t|ssize_t|off_t|enum|struct|union|__attribute__\s*\([^)]*\))\s+)*'
 
 def strip_ghidra_prefix(name):
@@ -35,7 +34,6 @@ def find_function_in_source(func_name):
     Grep for func_name in source, then identify actual C function signatures.
     Returns list of (filepath, line_number, signature) tuples.
     """
-    # Use ripgrep to find all lines containing the function name in .c and .h files
     try:
         result = subprocess.run(
             ['rg', '-n', '--no-heading', '-t', 'c', '-t', 'h',
@@ -51,9 +49,7 @@ def find_function_in_source(func_name):
     candidates = []
     lines_by_file = {}
 
-    # Group results by file
     for line in result.stdout.strip().split('\n'):
-        # Format: /path/to/file:linenum:content
         match = re.match(r'^(.+?):(\d+):(.+)$', line)
         if not match:
             continue
@@ -64,13 +60,10 @@ def find_function_in_source(func_name):
 
     for filepath, file_lines in lines_by_file.items():
         for linenum, content in file_lines:
-            # Check if this line looks like a function signature/definition
-            # Pattern: optional qualifiers, return type, function_name, opening paren
             sig = try_extract_signature(filepath, linenum, content, func_name)
             if sig:
                 candidates.append((filepath, linenum, sig))
 
-    # Sort: prefer .h over .c, then by path length (shorter = more canonical)
     def sort_key(c):
         is_header = 1 if c[0].endswith('.h') else 2
         return (is_header, len(c[0]))
@@ -86,58 +79,41 @@ def try_extract_signature(filepath, linenum, content, func_name):
     """
     content = content.strip()
 
-    # Skip if this is inside a comment, #define, or string
     if content.startswith('//') or content.startswith('/*') or content.startswith('*'):
         return None
     if content.startswith('#'):
         return None
 
-    # Check if func_name appears as part of an actual function signature pattern
-    # Look for: [qualifiers] return_type func_name(
-    # The func_name should be followed by ( possibly with spaces
     pattern = rf'\b{re.escape(func_name)}\s*\('
     if not re.search(pattern, content):
         return None
 
-    # Skip if it's a function CALL (no return type before the name)
-    # A function definition/declaration has a type before the name
     before_name = content[:content.index(func_name)].strip()
 
-    # If nothing before the name or it's just whitespace, check if the return type
-    # is on the previous line (multi-line signature)
     if not before_name:
-        # Could be multi-line with return type on previous line
         prev_content = read_line(filepath, linenum - 1) if linenum > 1 else None
         if prev_content:
             prev_stripped = prev_content.strip()
-            # Check if previous line ends with a type-like token
             if prev_stripped and not prev_stripped.startswith('#') and not prev_stripped.startswith('//'):
-                # Combine and retry
                 combined = prev_stripped + ' ' + content
                 return try_extract_from_combined(combined, func_name)
         return None
 
-    # Verify there's a return type before the function name
-    # Simple heuristic: should contain at least one word that looks like a type
     type_words = re.findall(r'\b\w+\b', before_name)
     if not type_words:
         return None
 
-    # Known non-type words that indicate this is NOT a signature
     non_type_indicators = {'if', 'while', 'for', 'switch', 'return', 'case', 'sizeof', 'typeof', '=', 'goto'}
     if any(w in non_type_indicators for w in type_words):
         return None
 
-    # Now extract the full signature including parameters
     return extract_full_sig(filepath, linenum, content, func_name)
 
 
 def extract_full_sig(filepath, linenum, content, func_name):
     """Extract the complete function signature, handling multi-line params."""
-    # Find the opening paren
     full_text = content.strip()
 
-    # Count parens to find the closing one
     paren_depth = 0
     found_open = False
     for ch in full_text:
@@ -149,7 +125,6 @@ def extract_full_sig(filepath, linenum, content, func_name):
             if found_open and paren_depth == 0:
                 break
 
-    # If parens aren't balanced, read more lines
     if paren_depth > 0:
         max_extra_lines = 15
         for i in range(1, max_extra_lines + 1):
@@ -170,8 +145,6 @@ def extract_full_sig(filepath, linenum, content, func_name):
     if paren_depth != 0:
         return None
 
-    # Extract up to and including the closing paren
-    # Find the position of the function name and its matching close paren
     sig_match = re.search(
         rf'^(.*?\b{re.escape(func_name)}\s*\()',
         full_text
@@ -179,9 +152,8 @@ def extract_full_sig(filepath, linenum, content, func_name):
     if not sig_match:
         return None
 
-    start = 0  # start of signature (include return type)
-    # Find the closing paren after the opening one
-    open_pos = sig_match.end() - 1  # position of (
+    start = 0
+    open_pos = sig_match.end() - 1
     depth = 1
     pos = open_pos + 1
     while pos < len(full_text) and depth > 0:
@@ -196,12 +168,9 @@ def extract_full_sig(filepath, linenum, content, func_name):
 
     sig = full_text[start:pos].strip()
 
-    # Clean up: remove { and anything after, add ; if it's a declaration
     sig = re.sub(r'\s*\{.*$', '', sig)
-    # Collapse whitespace
     sig = re.sub(r'\s+', ' ', sig).strip()
 
-    # Final validation: should look like "type name(params)"
     if not re.search(rf'\b{re.escape(func_name)}\s*\(.*\)', sig):
         return None
 
@@ -220,7 +189,6 @@ def try_extract_from_combined(combined, func_name):
     if not type_words:
         return None
 
-    # Extract sig from combined
     sig_match = re.search(rf'^(.*?\b{re.escape(func_name)}\s*\(.*?\))', combined)
     if sig_match:
         sig = sig_match.group(1).strip()
@@ -273,7 +241,6 @@ def main():
 
         if candidates:
             filepath, linenum, sig = candidates[0]
-            # Make path relative for readability
             rel_path = filepath
             if filepath.startswith('/media/files/ncs/'):
                 rel_path = filepath[len('/media/files/ncs/'):]

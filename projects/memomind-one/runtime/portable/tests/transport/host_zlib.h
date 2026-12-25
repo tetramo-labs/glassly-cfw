@@ -1,5 +1,3 @@
-/* Test-only host zlib adapter. test_allocate/release supplied by fixture.
- * No native MemoMind inflater address/ABI is implied. */
 #ifdef MM_PRODUCTION_INFLATER
 #include "inflater.h"
 static void test_end(void *user,void **state){(void)user;mm_inflater_end(state);}

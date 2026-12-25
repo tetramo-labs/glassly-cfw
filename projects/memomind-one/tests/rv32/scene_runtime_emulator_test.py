@@ -18,8 +18,6 @@ SCENE_SHA = "cd849a72ecd662a79327d01f792ddbe6b09cd5d7a2a683aa05440301dced2bbd"
 FONT, READY = 0x0438f77c, 0x0205a048
 FONT_NATIVES = {0x042d153c: "font_metrics", 0x042d14be: "font_bitmap"}
 graphics.NATIVES.update(FONT_NATIVES)
-# The firmware text adapter draws the resource font at this ratio (native_text.h);
-# the mock font is 4 high with its baseline 1 up, its glyph 3x2 with advance 3.
 TEXT_SCALE = (4, 5)
 GLYPH_VALUES = ((0, 5, 10), (15, 10, 5))
 MOCK_FONT_HEIGHT, MOCK_FONT_BASELINE, MOCK_ADVANCE = 4, 1, 3
@@ -122,8 +120,6 @@ class SceneMachine(graphics.Machine):
     def allocate(self, size, tag, data=None, writable=True):
         if not self.alignment_four or tag != "owned":
             return super().allocate(size, tag, data, writable)
-        # Model only the proven native four-byte allocation guarantee. Keep
-        # each block at4mod8, with guards and the same ownership ledger.
         pointer = ((self.next_heap+7) & ~7)+4
         self.next_heap = pointer+size+32
         assert 0 < size < 0x200000 and self.next_heap < graphics.HEAP+0x400000
@@ -261,8 +257,6 @@ class SceneRuntimeTests(unittest.TestCase):
     def test_scene_budget_guard_and_core_headroom_failure(self):
         m = SceneMachine(); m.establish()
         owner = m.images[next(iter(m.images))]["owner"]
-        # Existing owner prefix has a 12-byte descriptor at offset20; the scene
-        # context follows at32. Verify its magic before this internal callback test.
         session = owner+32; self.assertEqual(m.word(session), 0xc0ffee72)
         original_owned, old_native_calls = list(m.owned_live()), len(m.calls)
         m.call("allocate", session, 0, 170*1024, display=True)
@@ -271,7 +265,7 @@ class SceneRuntimeTests(unittest.TestCase):
         self.assertEqual(m.owned_live(), original_owned)
         m.assert_clear()
         m = SceneMachine()
-        m.send_scene(graphics.point_message())  # Owner/canvas exists, no retained cache yet.
+        m.send_scene(graphics.point_message())
         m.free_bytes = 48*1024+100
         reply, _ = m.send_scene(reset_packet())
         self.assertEqual(reply[3], 3); self.assertEqual(m.core_bytes(), 0)
@@ -299,10 +293,6 @@ class SceneRuntimeTests(unittest.TestCase):
 
     def test_actual_builtin_ascii_and_preflight_failure(self):
         m = SceneMachine(alignment_four=True)
-        # Mode36 inline text: one3x2 mocked resource glyph at(10,10), drawn at
-        # the adapter's4/5 as2x2 means (fontheight4/baseline1 put its top at y10).
-        # Two passes execute actual native_text.c and firmware wrappers; only
-        # glyph lookup is mocked.
         record = bytes([17, 1, 15, 0])+struct.pack("<hhhhB", 10, 10, 20, 10, 2)+b"AB"
         _, values = m.send_scene(bytes([36, 1])+record)
         self.assertEqual(values[0]["result"], "ok")

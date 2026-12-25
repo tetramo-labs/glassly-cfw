@@ -36,7 +36,6 @@ def stage_stock(ftp, path):
     data = stock_package(path)
     ftp.set_pasv(True)
     ftp.cwd("/")
-    # A failed or interrupted STOR has an unknown prefix. A retry sends the entire pinned file.
     response = ftp.storbinary("STOR " + REMOTE_NAME, BytesIO(data), blocksize=65536)
     if not response.startswith("226 ") or ftp.size(REMOTE_NAME) != len(data):
         raise FlashError("Glasses did not confirm the complete OTA file. Leave the transfer unfinalized.")

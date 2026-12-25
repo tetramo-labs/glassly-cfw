@@ -4,8 +4,6 @@ import struct
 from firmware_image import sha256
 from startup import BASE, reconstruct
 
-# r0=pool head, r1=block storage, r2=count, r3=stride at 0x01023bb4.
-# Independently checked by executing the unmodified initializer in Unicorn.
 POOLS = (
     (0x206e0, 0x22064, 3, 600),
     (0x206e4, 0x2276c, 4, 20),

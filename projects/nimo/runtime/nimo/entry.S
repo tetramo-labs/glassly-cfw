@@ -1,7 +1,5 @@
 #include "ram.h"
 
-/* Addresses in the comments describe 1.1.5.1. See stock_1164.py for the
- * 1.1.6.4 witnesses, register changes and new return sites. */
 #ifdef NIMO_1164
 #define KICK_OFFSET 1889
 #define KICK_REJOIN 0x042059e0
@@ -24,10 +22,6 @@
 #define IMU_COUNT -556
 #endif
 
-/* Router gate. The stock command router (0x0426dfa8) jumps here from its
- * unrouted branch (0x0426e02e) with s1=cmd, s2=key, s5=payload, s4=len live.
- * The runtime gets first look; anything it leaves goes on to the stock
- * NOT_SUPPORTED reply exactly as before. */
     .section .text.entry, "ax"
     .balign 4
     .globl glassly_router_gate
@@ -38,7 +32,6 @@ glassly_router_gate:
     mv      a3, s4
     call    glassly_command
     bnez    a0, 1f
-    /* the 8 bytes the hook replaced, then the stock unrouted path */
 #ifdef NIMO_1164
     lui     a2, 0x43bc
     lui     a1, 0x43bc
@@ -52,18 +45,11 @@ glassly_router_gate:
     mv      a5, s4
     li      t1, 0x0426e036
     jr      t1
-1:  /* handled: leave through the router's own epilogue */
+1:
     li      t1, 0x0426e112
     jr      t1
 #endif
 
-/* Flush gate. The frame task's only panel write (0x041fd63c) calls here with
- * `auipc ra; jalr ra` in place of `c.mv a4,s2; c.li s3,0; c.lw a5,16(a5);
- * c.jalr a5`, so ra = 0x041fd644 and a0..a3 hold the flush arguments. Replays
- * the two register moves, then either tail-calls the panel op (stock path) or,
- * while the runtime owns the panel, reports the rows as sent without writing
- * them; the frame task's own bookkeeping runs on unchanged. Only temporaries
- * the call would clobber anyway are used. */
     .balign 4
     .globl glassly_flush_gate
 glassly_flush_gate:
@@ -92,13 +78,6 @@ glassly_flush_gate:
 3:  li      a0, 0
     ret
 
-/* Kick gate. The frame kick (0x041f703c) jumps here from its entry with
- * `auipc t1; jalr x0` in place of `lbu a5,1157(gp); c.beqz a5,0x041f705c;
- * c.addi sp,-32`, so ra is still the kick's caller. While the runtime owns
- * the panel the kick does nothing and reports success: no commit, so the
- * stock framebuffer indices stay pinned and the canvas buffer has no stock
- * writer. Otherwise it replays the three instructions and rejoins the kick.
- * Only temporaries are used, which the kick's callers do not keep. */
     .balign 4
     .globl glassly_kick_gate
 glassly_kick_gate:
@@ -118,13 +97,6 @@ glassly_kick_gate:
     li      a0, 0
     ret
 
-/* Input gate. The stock UI dispatcher (0x04208dd2, UI task) jumps here from
- * its entry with `auipc t1; jalr x0` in place of `c.addi16sp sp,-128;
- * c.swsp s0,120(sp); c.swsp s1,116(sp); c.swsp s3,108(sp)`, so a0 = message
- * id, a1 = parameter bytes, a2 = their length and ra = the dispatcher's
- * caller. Head/touch messages, auto-brightness and the private peer records
- * (notifications 0x7e28, light readings 0x7e2d) pass through glassly_input, which decides from the relevant lease whether
- * to consume them. Other messages replay the prologue and rejoin stock. */
     .balign 4
     .globl glassly_input_gate
 glassly_input_gate:
@@ -172,12 +144,6 @@ glassly_input_gate:
 #endif
     jr      t1
 
-/* Notification intake gate. The stock ANCS attribute handler (0x04273e38)
- * calls ancs_intake at 0x04274006 with `auipc ra; jalr ra` in place of
- * `jal ra,0x0428c846; li a2,0x1ca`, so a0 = the intake struct and ra =
- * 0x0427400e. While the phone holds the relay lease the notification goes
- * to it and the stock intake never runs; otherwise the stock intake is
- * called as before. Either way the displaced `li a2,0x1ca` is replayed. */
     .balign 4
     .globl glassly_ancs_intake_gate
 glassly_ancs_intake_gate:
@@ -194,12 +160,6 @@ glassly_ancs_intake_gate:
     li      a2, 0x1ca
     ret
 
-/* Whitelist gate. The stock ANCS app whitelist check (0x042767d0, a0 = app
- * id) jumps here from its entry with `auipc t1; jalr x0` in place of
- * `c.addi sp,-16; c.swsp s0,8(sp); c.swsp s1,4(sp); c.swsp ra,12(sp)`.
- * Under the relay lease every app is allowed, so the phone's own filter
- * decides; otherwise the four instructions are replayed and the stock check
- * continues at 0x042767d8. */
     .balign 4
     .globl glassly_ancs_whitelist_gate
 glassly_ancs_whitelist_gate:
@@ -221,10 +181,6 @@ glassly_ancs_whitelist_gate:
     li      t1, ANCS_REJOIN
     jr      t1
 
-/* Head gate. The head detector's result call in the accelerometer drain
- * (0x0422c7c8: `jal 0x041faeca; jal 0x04277b18`, a0 = 1 for head-up) calls
- * here instead. The phone hears the event first, then the stock head
- * callback and stillness reset run as before; returns to 0x0422c7d0. */
     .balign 4
     .globl glassly_head_gate
 glassly_head_gate:
@@ -241,11 +197,6 @@ glassly_head_gate:
     addi    sp, sp, 16
     ret
 
-/* IMU gate. The drain's batch copy (0x0422c5e0: `jal 0x0422c3a4; lhu
- * a1,-556(s0)`, a0 = FIFO records, a1 = count, s0 = the drain's frame) calls
- * here instead. The stock copy runs first, then the batch goes to the IMU
- * ring; the displaced reload of the count is replayed before returning to
- * 0x0422c5e8. */
     .balign 4
     .globl glassly_imu_gate
 glassly_imu_gate:

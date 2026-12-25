@@ -6,7 +6,7 @@ import os, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESEARCH = ROOT/'research'
-PINNED = [  # mirrors sources.lock.json
+PINNED = [
     ('jl-misctools', 'https://github.com/kagaimiq/jl-misctools.git', '0a5b12db0ef38f3042acffbe2452730a37fd2405', []),
     ('jl-uboot-tool', 'https://github.com/kagaimiq/jl-uboot-tool.git', 'adb3f18889e88ac512ce0a3c4d8cc3d3cb30696a', []),
 ]

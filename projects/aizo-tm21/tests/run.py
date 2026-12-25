@@ -70,7 +70,6 @@ def exercise(command):
                 power, = exchange('+')
                 assert power[12:20] == '7901' + charging + '3f'
                 send(app, power)
-            # A short bounce across the timer rollover must not become a tap.
             assert exchange('sample 1 4294967290') == []
             assert exchange('sample 0 10') == []
             assert sample(1) == sample(0) == []
@@ -88,7 +87,6 @@ def exercise(command):
             assert sample(0) == sample(0, 350) == []
             send(app, 'end')
             assert app.wait(timeout=5) == 0
-            # Disconnect with an unsent packet, then reconnect and repeat the first tap.
             assert exchange('!') == exchange(setup[3]) == exchange('#') == exchange('!') == []
             assert sample(1) == sample(0) == sample(0, 300) == []
             assert len(exchange(auth)) == 1
@@ -104,8 +102,6 @@ def exercise(command):
 
 
 def replay_offdock(command):
-    # 1.1.6 FE02 notifications from the worn replacement, omitting the bench
-    # polls. Validate transport decoding, not correctness of the physical labels.
     capture = (ROOT / 'tests/offdock-116.hex').read_text()
     labels = {1: 'single_tap', 2: 'double_tap', 3: 'long_press', 4: 'swipe_up',
               5: 'swipe_down', 6: 'tap_end'}

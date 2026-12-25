@@ -41,7 +41,6 @@ def run(mode, output, reporter, link=None, backup=None):
             raise FlashError('The chosen file is not a complete read of a known Gamebrick image')
         print(f'Backup carries the {classify(backup)} application.', flush=True)
     if mode != 'backup':
-        # Verify both bundled applications before touching the controller.
         oem = official_application()
         custom = glassly_application()
         print('Official and Glassly applications verified.', flush=True)

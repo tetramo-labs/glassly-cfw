@@ -101,7 +101,7 @@ final class ProtocolTests: XCTestCase {
         let rejected = QueueTransport([rejection])
         let message = try GMSession(transport: rejected).request(event: 37, service: 15, command: 125, body: body)
         XCTAssertEqual(message.tlvs[0].value, Data([8])); XCTAssertEqual(rejected.writes.count, 1)
-        let badACK = hex("02000009250f7d00bc") // valid sum, wrong head
+        let badACK = hex("02000009250f7d00bc")
         let wrong = QueueTransport([badACK])
         XCTAssertThrowsError(try GMSession(transport: wrong).request(event: 37, service: 15, command: 125, body: body))
         XCTAssertEqual(wrong.writes.count, 1)

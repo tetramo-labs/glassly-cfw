@@ -1,11 +1,3 @@
-/* Host check of compass.c: the integer atan2 against libm over a grid, and
- * the heading pipeline on raw records captured from the glasses (the Mac
- * harness's "CFW: compass raw ..." lines on stdin, as the monitor logs them).
- *
- *   clang -std=c11 -Ipatches -Ipatches/generated -o compass_test tools/host/compass_test.c -lm
- *   ./compass_test atan2
- *   ./compass_test [map] < session.log        # heading per record; map = the control byte's high nibble (0 = device)
- */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

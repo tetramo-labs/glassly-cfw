@@ -1,5 +1,4 @@
 #!/bin/sh
-# Pinned Jieli Linux tools; analysis outputs only, with no device/network access.
 set -eu
 cd "$(dirname "$0")/.."
 project_dir=$(pwd)

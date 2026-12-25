@@ -1,9 +1,6 @@
 #pragma once
 #include <stdint.h>
 
-/* Private sid 09 fields 130 (control) / 131 (event), KB v1.
- * All state except the SPSC indices and poll flag belongs to the WSF task.
- * See docs/keyboard.md for the wire format and hardware validation boundary. */
 #define KB_CHUNK 96u
 #define KB_HEADER 24u
 #define KB_SLOTS 32u
@@ -41,7 +38,7 @@ typedef struct {
     uint8_t len, data[KB_HEADER + KB_CHUNK];
 } kb_record;
 typedef struct {
-    uint32_t head, tail;                 /* release/acquire publication */
+    uint32_t head, tail;
     uint32_t sequence, drops, reported_drops, deadline, heartbeat, scan_deadline;
     uint32_t timer, poll_pending, timer_armed, active;
     uint16_t epoch, pending, pending_handle;
@@ -61,7 +58,6 @@ static void kb_copy(uint8_t *to, const uint8_t *from, uint32_t n) {
     for (uint32_t i=0;i<n;i++) to[i]=from[i];
 }
 
-/* Platform contracts: called only on WSF, except kb_now and kb_send on timer. */
 static uint32_t kb_now(void);
 static void kb_kick(kb_state *s);
 static int kb_scan_available(void);
@@ -78,9 +74,6 @@ static void kb_ind_confirm(uint8_t conn);
 static void kb_master_dm(kb_hdr *msg);
 static int kb_master_security(kb_hdr *msg);
 
-/* Queue an entire event or none of it. Long ATT values are fragmented without
- * truncation. A sequence is consumed even on overflow; a heartbeat exposes a
- * final lost release even when no further keys are pressed. */
 static void kb_emit(kb_state *s, uint8_t kind, uint16_t request, uint16_t code,
                     uint16_t value, const uint8_t *data, uint16_t len) {
     uint32_t seq=++s->sequence;
@@ -125,8 +118,6 @@ static void kb_poll(kb_state *s) {
     if (s->deadline && (int32_t)(now-s->deadline)>=0) {
         kb_status(s,s->pending,KB_TIMEOUT);
         s->deadline=0; s->pending=s->pending_event=0;
-        /* Do not reuse the ATT transaction or connection id after a timeout.
-         * Keep ownership until DM_CLOSE; a late callback stays isolated. */
         kb_disconnect(s);
     }
     if (s->scanning && (int32_t)(now-s->scan_deadline)>=0 && kb_scan_available()) {
@@ -161,7 +152,6 @@ static void kb_control(kb_state *s, const uint8_t *p, uint32_t n) {
     if (epoch!=s->epoch) { kb_status(s,req,KB_STALE); return; }
     if (op==KB_DISABLE) {
         s->enabled=0; kb_disconnect(s);
-        /* A bounded scan is allowed to finish; never stop somebody else's scan. */
     } else if (!s->enabled) error=KB_OFF;
     else if (op==KB_SCAN) {
         if (s->scanning || s->conn || !kb_scan_available()) error=KB_BUSY;
@@ -202,12 +192,10 @@ static void kb_control(kb_state *s, const uint8_t *p, uint32_t n) {
         s->deadline=kb_now()+30000;
         if (!kb_request(s->conn,op,handle,arg,b+4,(uint16_t)(n-12))) {
             s->pending=s->pending_event=0; s->deadline=0; error=KB_NO_MEMORY;
-        } else return; /* asynchronous ATT response, not a premature success */
+        } else return;
     }
     kb_status(s,req,error);
 }
-/* Return 1 only for events owned by the keyboard. All other links and global
- * events retain the original stock dispatch path. */
 static int kb_event(kb_state *s, kb_hdr *h) {
     if (!s || !h) return 0;
     uint8_t e=h->event;
@@ -244,7 +232,6 @@ static int kb_event(kb_state *s, kb_hdr *h) {
         }
         return 1;
     }
-    /* Connection-scoped DM only: don't interpret global HCI params as IDs. */
     if ((e>=0x27 && e<=0x33) || e==0x35 || e==0x36 || e==0x39 || e==0x40 || e==0x57) {
         kb_master_dm(h);
         if (!kb_master_security(h)) kb_disconnect(s);
@@ -257,15 +244,12 @@ static int kb_event(kb_state *s, kb_hdr *h) {
         else if (e==0x2c) { s->encrypted=h->status==0; s->deadline=0; }
         else if (e==0x2b || e==0x2d) { s->deadline=0; kb_disconnect(s); }
         else if (e==0x2e) {
-            if (((uint8_t *)h)[4]) kb_disconnect(s); /* OOB is not a passkey */
+            if (((uint8_t *)h)[4]) kb_disconnect(s);
             else s->auth=1;
         }
         else if (e==0x35) s->compare=1;
-        /* Never relay bonding keys. Only auth prompts have payloads. */
         uint8_t *body=(uint8_t *)h+4, compare[4];
         if (e==0x35) {
-            /* DmSecGetCompareValue: big-endian low word of the 128-bit
-             * confirm value, modulo 1,000,000. Only send the display value. */
             uint32_t value=((uint32_t)body[12]<<24)|((uint32_t)body[13]<<16)|
                            ((uint32_t)body[14]<<8)|body[15];
             kb_w32(compare,value%1000000u); body=compare;

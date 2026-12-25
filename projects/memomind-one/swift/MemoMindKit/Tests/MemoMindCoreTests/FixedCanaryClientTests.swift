@@ -1,11 +1,7 @@
-// Original test scenario source SHA256 43fec77d0e91173698208b22774b1b1105ff4eaf47f4f47fe3a23e944e15bbdf
 import Foundation
 @testable import MemoMindCore
 import XCTest
 
-/// Fixtures preserve scripts/test_memomind_flash_canary.py's original eight scenarios
-/// and the native runtime/graphics/flash_canary.c wire schema. These are synthetic
-/// protocol tests, not evidence that flash programming ran on hardware.
 private func canaryIdle() -> [String: Any] {
     ["glassly": "flash-canary", "abi": 1, "result": "ok", "state": "idle", "operation": 0,
      "phase": 0, "error": 0, "nativeStatus": 0, "mapSource": 0, "mutationStarted": false,
@@ -42,13 +38,11 @@ private final class CanaryWire: MemoMindTransport {
     var fragmentSize = 13
     var timeouts = [TimeInterval]()
     var beforeRead: (() -> Void)?
-    /// Independent physical reply encoder, intentionally not GMCodec.
     private func frames(_ raw: Data, event: UInt8, command: UInt8) -> Data {
         let body = [UInt8(5), UInt8(raw.count >> 16), UInt8((raw.count >> 8) & 255), UInt8(raw.count & 255)] + Array(raw)
         let logical = body.count + 9
         var result = Data()
         for offset in stride(from: 0, to: body.count, by: 503) {
-            // Known firmware legacy repeated-FA reply continuation.
             var bytes: [UInt8] = [0xFA, UInt8(logical >> 16), UInt8((logical >> 8) & 255), UInt8(logical & 255), event, 15, command]
             bytes += body[offset ..< min(offset + 503, body.count)]
             let sum = bytes.reduce(0) { $0 + Int($1) } & 65535
@@ -300,8 +294,6 @@ final class FixedCanaryClientTests: XCTestCase {
         wire.incoming.append(unrelated)
         wire.replies.append(canaryStarted()); _ = try client.runFixedCanary()
         XCTAssertEqual(unsolicitedCount, 1); XCTAssertFalse(client.failed)
-        // A duplicate arriving in a later read is rejected on the next exchange;
-        // no client can prove that future queued bytes do not exist at return time.
         let duplicate = try GMCodec.frames(event: 0x62, service: 15, command: 0x7A, body: GMTLV(kind: 5, value: canaryJSON(canaryStarted())).encoded())[0]
         wire.incoming.append(duplicate); wire.replies.append(canaryPassed())
         XCTAssertThrowsError(try client.status()); XCTAssertTrue(client.failed)

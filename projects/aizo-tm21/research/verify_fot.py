@@ -25,7 +25,6 @@ def verify(image):
     check_crc("header CRC16", crc_hqx(image[:0xFE], 0xFFFF), header_crc)
     check_crc("configuration CRC16", crc_hqx(image[0x100:0x200], 0xFFFF), config_crc)
 
-    # The tags spell INFO, DEV and DATA with the high bit set on each letter.
     pos = 8
     for expected in (b"INFO", b"DEV\0", b"DATA"):
         if pos + 8 > 0xFC:
@@ -42,7 +41,6 @@ def verify(image):
             fields = unpack_from("<14I", image, pos)
         pos += size
 
-    # DATA field roles follow ota_pack_verify in the AB202x SDK.
     regions = [
         ("packed payload", fields[0], fields[1], fields[11]),
         ("update helper", fields[6], fields[7], fields[8]),
@@ -52,7 +50,6 @@ def verify(image):
         end = offset + length
         if offset != cursor or not length or length % 512 or end > len(image):
             raise ValueError(f"unsupported {name} extent")
-        # The SDK keeps the running state without the conventional final XOR.
         check_crc(name + " CRC32", crc32(image[offset:end]) ^ 0xFFFFFFFF, stored)
         cursor = end
     if cursor != len(image):

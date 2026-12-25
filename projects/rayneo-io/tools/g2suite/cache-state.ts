@@ -1,12 +1,4 @@
 #!/usr/bin/env bun
-// The object cache's journal on a RayNeo iO (revision 6): STATE (mode 40)
-// answers UNCHANGED / DELTA / SNAPSHOT / STALE as the G2 scene.c does, DROP
-// (CONTROL sub 1) frees inactive objects and refuses active ones, PERIOD
-// (sub 2) is range-checked. Each check is one or two messages over the
-// bridge; every lens must answer alike.
-//
-//     rayneo-io bridge                        # first, in another terminal
-//     bun cache-state.ts
 import { CacheLink, CfwTransport, RayNeoBridge } from "./rayneo-transport";
 import { control, describeReply, hash31, put, putObject, record, REPLY, show, state, type Reply } from "./object-cache";
 
@@ -30,7 +22,6 @@ const link = new CacheLink(transport, 3, ident.maxChunk);
 
 const ALL = Object.values(REPLY);
 const rect = (x: number) => record(3, 15, 0, x, 20, 40, 30);
-/** Send a cache message; every lens's reply must have `status` and satisfy `check`. Returns the replies. */
 async function expect(name: string, message: Uint8Array, status: number, check?: (r: Reply) => string | undefined): Promise<Map<number, Reply>> {
   const replies = await link.send(message, { allow: ALL });
   if (replies.size !== 2) throw new Error(`${name}: ${replies.size} replies`);
@@ -40,7 +31,6 @@ async function expect(name: string, message: Uint8Array, status: number, check?:
   }
   return replies;
 }
-/** A message with its own epoch/request bytes, sent as is (STATE with epoch 0, a bad epoch, a bad period). */
 async function raw(name: string, message: Uint8Array, status: number | "nack", check?: (r: Reply) => string | undefined) {
   const ok = await transport.send(message, 3);
   if (status === "nack") {

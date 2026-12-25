@@ -1,7 +1,5 @@
 //@category EvenG1Helpers
 //@menupath Tools.Decompiler Export.Dump All Decompiled C (per function)
-// Dumps all functions' decompiled C to files under a chosen directory.
-// Works in GUI, and with analyzeHeadless via: -postScript DumpDecompiled.java outDir=/path
 
 import ghidra.app.decompiler.*;
 import ghidra.app.script.GhidraScript;
@@ -20,7 +18,6 @@ public class DumpDecompiled extends GhidraScript {
             return;
         }
 
-        // Allow headless arg: outDir=/some/path
         Path outDir = null;
         for (String arg : getScriptArgs()) {
             if (arg.startsWith("outDir=")) {
@@ -53,12 +50,10 @@ public class DumpDecompiled extends GhidraScript {
             String name = f.getName();
             String comment = f.getComment();
 
-            // Skip explicitly excluded functions.
             if (comment != null && comment.startsWith("exclude_from_export")) {
                 continue;
             }
 
-            // Thunk will export as a duplicate function, so just ignore it.
             if (f.isThunk()){
                 continue;
             }

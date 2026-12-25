@@ -26,41 +26,31 @@ MSG_MAX = 4096
 MAX_PACKET = 255
 TEXT_MAX = 240
 MAX_OBJECTS, MAX_ASSETS = 96, 56
-# Objects kept retained before the rest of a frame is drawn directly: headroom under the 96-entry directory.
 RETAINED_BUDGET = 90
 ANIM_PERIOD_MS = 33
 ANIM_MAX_ENTRIES = 16
-# Font 0 is the 20 px proportional face on a 27 px pitch; 1 and 2 are the stock digit faces.
 FONT_CELL_ROWS = [27, 32, 39]
 
 LINE, RECT, RECT_FILL, CIRCLE, CIRCLE_FILL, TRI, TRI_FILL, QUAD, QUAD_FILL, BEZIER2, BEZIER3, ARC, PIE = range(1, 14)
 STROKED = {LINE, RECT, CIRCLE, TRI, QUAD, BEZIER2, BEZIER3, ARC}
-# Parameters a tween may target per type, as the firmware enforces.
 TWEEN_MASK = {LINE: 0x0F, RECT: 0x1F, RECT_FILL: 0x1F, ARC: 0x1F, PIE: 0x1F, CIRCLE: 0x07, CIRCLE_FILL: 0x07,
               TRI: 0x3F, TRI_FILL: 0x3F, BEZIER2: 0x3F, QUAD: 0xFF, QUAD_FILL: 0xFF, BEZIER3: 0xFF}
-# Parameters that are canvas lengths (coordinates, sizes, radii): everything but the ARC/PIE angles.
 SHAPE_COORD_MASK = {LINE: 0x0F, RECT: 0x1F, RECT_FILL: 0x1F, ARC: 0x07, PIE: 0x07, CIRCLE: 0x07, CIRCLE_FILL: 0x07,
                     TRI: 0x3F, TRI_FILL: 0x3F, BEZIER2: 0x3F, QUAD: 0xFF, QUAD_FILL: 0xFF, BEZIER3: 0xFF}
-# Parameters that are x coordinates (the y is the next one): what a move shifts.
 SHAPE_X_PARAMS = {LINE: (0, 2), RECT: (0,), RECT_FILL: (0,), ARC: (0,), PIE: (0,), CIRCLE: (0,), CIRCLE_FILL: (0,),
                   TRI: (0, 2, 4), TRI_FILL: (0, 2, 4), BEZIER2: (0, 2, 4), QUAD: (0, 2, 4, 6), QUAD_FILL: (0, 2, 4, 6), BEZIER3: (0, 2, 4, 6)}
 KIND_IMAGE, KIND_TEXT, KIND_RECT, KIND_SHAPES, KIND_SHAPE, KIND_PATH = range(6)
 ASSET_1BPP, ASSET_4BPP, ASSET_STRING, ASSET_PATH = range(4)
-# OBJ_ANIM value bits beyond the parameters: colour, stroke width, rotation (angle Q4, pivot x, pivot y).
 COLOR_BIT, WIDTH_BIT, ROTATE_BITS = 0x100, 0x200, 0x1C00
-PATH_TWEEN_MASK = 0x07  # kind 5: x, y, Q8 scale
+PATH_TWEEN_MASK = 0x07
 PATH_SCALE_MAX = 2048
 ROTATION_NONE = (0, 0, 0)
 
 SHAPE_TYPES = ['rect', 'circle', 'arc', 'pie', 'line', 'triangle', 'quad', 'bezier']
-# What the phone reports for a G1 on the CFW with the vector modes (G1CFW/39 also fills svg paths).
 CANVAS = {'width': FRAME_W, 'height': FRAME_H, 'shapes': list(SHAPE_TYPES) + ['svg'], 'animation': True, 'maxTextElements': 120}
 MAX_IMAGE_ELEMENTS = 16
-# Element fields the pipeline passes through untouched for the encoder.
 PASSTHROUGH = ('path', 'pathScale', 'fillRule', 'rotationQ8', 'pivotX', 'pivotY', 'depth', 'fontSize')
 
-
-# --- wire ------------------------------------------------------------------
 
 def record(cmd, payload):
     return bytes([cmd]) + struct.pack('<H', len(payload)) + payload
@@ -115,7 +105,7 @@ def stream_packets(message, seq=0):
         first = False
     packets = []
     for i, data in enumerate(chunks):
-        flags = (0x01 if i == 0 else 0) | (0x06 if i == len(chunks) - 1 else 0)   # last + once (G1CFW/41)
+        flags = (0x01 if i == 0 else 0) | (0x06 if i == len(chunks) - 1 else 0)
         packets.append(bytes([0xF0, STREAM, seq, flags]) + data)
         seq = (seq + 1) & 0xFF
     return packets, seq
@@ -148,7 +138,7 @@ def path_asset_payload(id_, commands, rule=0):
     return asset_put_payload(id_, ASSET_PATH, bytes(commands), w=rule)
 
 
-PATH_COORDS = {0: 2, 1: 2, 2: 4, 3: 6, 4: 0}  # M, L, Q, C, Z: int16 coordinates per command
+PATH_COORDS = {0: 2, 1: 2, 2: 4, 3: 6, 4: 0}
 
 
 def path_commands(commands):
@@ -295,7 +285,6 @@ def obj_control_payload(id_=None):
 
 
 EASE_CURVE = 0x80
-# CSS cubic-bezier control points x1 y1 x2 y2 scaled to 0..255: g2flash's EASE table, what the glasses take verbatim.
 CURVES = {'linear': (0, 0, 255, 255), 'ease-in-out': (107, 0, 148, 255), 'ease-out': (0, 0, 148, 255),
           'ease-in': (107, 0, 255, 255), 'ease': (64, 26, 64, 255)}
 
@@ -343,8 +332,6 @@ def transition_frames(ms):
 
 RESET_RECORDS = [record(OBJ_CONTROL, obj_control_payload()), record(ASSET_CLEAR, b'')]
 
-
-# --- host pipeline (mobile/modules/engine/src/utils/display/scene) -----------
 
 POINT_ARITY = {'line': [2], 'triangle': [3], 'quad': [4], 'bezier': [3, 4]}
 
@@ -541,7 +528,6 @@ def process_scene(elements, caps):
             out.append({**base, 'contentHash': element_content_hash(hashed)})
             continue
         if kind == 'image':
-            # The phone rasterizes these into cached tiles; this port has no rasterizer.
             if not box_shrunk(box, clamped) and image_budget > 0:
                 image_budget -= 1
             dropped.append(report_id(el, index))
@@ -555,8 +541,6 @@ def process_scene(elements, caps):
         if kind == 'rect':
             out.append({**base, 'contentHash': element_content_hash({'type': 'rect', 'style': el.get('style')})})
             continue
-        # Text: on the phone the default face is wrapped with the phone's metrics;
-        # here every face passes through as given and the glasses clip it.
         text = el.get('text') if el.get('text') is not None else ''
         out.append({**base, 'text': text, 'contentHash': element_content_hash({'type': 'text', 'text': text, 'style': el.get('style')})})
     return {'elements': out, 'degraded': degraded, 'dropped': dropped}
@@ -612,8 +596,6 @@ def evaluate_result(result, expectation):
         return {'pass': False, 'reason': f'degraded {js_str(degraded)}, expected {js_str(expectation["degraded"])}'}
     return {'pass': True, 'reason': f"dropped as expected: {', '.join(dropped)}" if dropped else 'displayed'}
 
-
-# --- object mirror (G1CfwScene.swift, with kind-4 shape objects) --------------
 
 def clamp_coord(value):
     return max(-1024, min(1023, math.trunc(value)))
@@ -720,9 +702,9 @@ class Retained:
     def __init__(self, object_id):
         self.object_id = object_id
         self.version = 0
-        self.definition = None   # the slot the resident version defines
-        self.state = None        # what the glasses show now; None after a hide mid-tween
-        self.rotation = ROTATION_NONE  # (angle Q4, pivot x, pivot y) the glasses hold; a PUT resets it
+        self.definition = None
+        self.state = None
+        self.rotation = ROTATION_NONE
         self.asset_id = None
         self.asset_bytes = 0
         self.anim_ends_at = 0.0
@@ -730,10 +712,10 @@ class Retained:
 
 class Mirror:
     def __init__(self):
-        self.retained = {}       # "type:id" -> [Retained], one per slot
+        self.retained = {}
         self.free_objects = list(range(MAX_OBJECTS, 0, -1))
         self.free_assets = list(range(MAX_ASSETS, 0, -1))
-        self.shown_ids = []      # the list the glasses last composed; empty after a hide
+        self.shown_ids = []
         self.arena_used = 0
         self.newest_asset = None
 
@@ -754,7 +736,6 @@ class G1Scene:
 
     def __init__(self, lens_sign=1):
         self.lens_sign = lens_sign
-        # What the glasses obtained for assets; 8 KiB is the smallest they settle for.
         self.arena_capacity = 8 * 1024
         self.mirror = Mirror()
         self.ids = []
@@ -782,8 +763,6 @@ class G1Scene:
         try:
             return self._plan(frame)
         except ArenaFull:
-            # The estimate says the string arena would overflow: clear the glasses'
-            # directory and arena first, then define the whole frame again.
             self.mirror = Mirror()
             return list(RESET_RECORDS) + self._plan(frame, allow_overflow=True)
 
@@ -849,9 +828,6 @@ class G1Scene:
                 objs = m.retained[key] = []
             mine = []
             for k, slot in enumerate(slots):
-                # One ANIM entry at most per object: a geometry tween, a rotation
-                # change, or both in one mask. A PUT resets the rotation on the
-                # glasses, so a rotated slot that was PUT snaps it back (frames 0).
                 mask, entry_frames = 0, frames
                 if k < len(objs):
                     obj = objs[k]
@@ -878,11 +854,10 @@ class G1Scene:
                     changed = True
                 rotation = self._rotation(el, dx) if slot.kind in (KIND_SHAPE, KIND_PATH) else ROTATION_NONE
                 if rotation[0] == 0:
-                    rotation = (0,) + obj.rotation[1:]   # the pivot is moot at angle 0: keep the glasses' value
+                    rotation = (0,) + obj.rotation[1:]
                 if rotation != obj.rotation:
                     snap_mask, glide_mask = rotation_masks(obj.rotation, rotation, entry_frames)
                     if snap_mask and entry_frames:
-                        # the pivot lands before the angle starts gliding: its own record, applied first
                         snaps.append(anim_entry(obj.object_id, snap_mask, 0, 0, slot_values(slot, snap_mask, rotation)))
                         snap_mask = 0
                     mask |= snap_mask | glide_mask
@@ -934,7 +909,6 @@ class G1Scene:
                     and obj.definition.type == slot.type and obj.definition.text == slot.text)
             if not same:
                 size = len(slot.text) if slot.kind == KIND_TEXT else path_arena_bytes(slot.text)
-                # Bytes of a replaced asset are only reclaimed when it was the newest.
                 reclaim = obj.asset_bytes if m.newest_asset == obj.asset_id else 0
                 if not allow_overflow and m.arena_used - reclaim + size > self.arena_capacity:
                     raise ArenaFull()
@@ -1007,7 +981,6 @@ class G1Scene:
         style = el.get('style') or {}
         color = style.get('color')
         gray = 15 if color is None or color < 0 else max(0, min(15, math.trunc(color)))
-        # Open strokes carry their width as `width`; closed shapes and boxes as `border`.
         border = style.get('border')
         if border is None:
             border = style.get('width')
@@ -1072,7 +1045,6 @@ class G1Scene:
                 out.append(slot)
             return out
         if kind == 'svg':
-            # A compiled path (the engine's svgPath output) filled at the box origin.
             commands = bytes(el.get('path') or b'')
             if not commands:
                 return []

@@ -33,8 +33,6 @@ class InputGateMachine(gates.GateMachine):
         self.min_sp = gates.STACK
         self.csr_fixture_active = False
         self.uc.mem_map(CSR_FIXTURE, 4096, gates.u.UC_PROT_READ | gates.u.UC_PROT_EXEC)
-        # Enable the native ilp32f floating-point context (FS=Dirty). Use real
-        # CSR instructions for initialization, observer clobber and assertion.
         self.uc.reg_write(gates.r.UC_RISCV_REG_MSTATUS, 0x6000)
         self.uc.mem_write(CSR_FIXTURE, struct.pack("<4I", 0x00329073, 0x003022f3, 0x00329073, 0x00008067))
         self.uc.mem_write(gates.ENVELOPE+6, struct.pack("<H", length))

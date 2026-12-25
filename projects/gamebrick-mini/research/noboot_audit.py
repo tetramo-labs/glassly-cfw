@@ -27,8 +27,6 @@ APPS = {
     'glassly': '495ce9131d2cadebd558ec6d5ebfd51b6afa1ba957cba5c7f5dd331fcba9f432',
 }
 WRITTEN_SHA = 'af4af1e63273fe2240deddd0cb57589e1cea27ddda45952e2da8bb17fbbdc8a7'
-# Oct 2025 hook sites and stock symbols (custom_image.py, firmware/payload.ld) and their Sep 2025 counterparts,
-# found by byte alignment of the two builds; each pair is checked here by disassembly.
 SEP_PORT = [
     ('gb_stock_att', 0x1e034b4, 0x1e03570, 'push {rets, r5, r4}'),
     ('gb_stock_ccc', 0x1e041b6, 0x1e04272, 'goto'),
@@ -148,7 +146,6 @@ apps = {'sep2025': Layout(images['tester']).application(), 'may2026': Layout(ima
         'oct2025': oem_application(), 'glassly': (ROOT.parent/'firmware/dist/glassly-gamebrick-app.bin').read_bytes()}
 for name, sha in APPS.items(): check(digest(apps[name]) == sha, f'{name} application hash')
 
-# The 2026-11-13 install wrote only the application area; plan() has since gained the USERIF migration.
 tester_sha = digest(images['tester'])
 target, stock = build(images['tester'], apps['glassly'], tester_sha), build(images['tester'], apps['oct2025'], tester_sha)
 check(digest(target) == WRITTEN_SHA, 'rebuilt written image differs from the verified flash')

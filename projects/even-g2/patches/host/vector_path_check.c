@@ -1,4 +1,3 @@
-/* Offline asset preparation uses the actual firmware compiler to check limits. */
 #define main unused_shapes_test_main
 #include "shapes_host_test.c"
 #undef main

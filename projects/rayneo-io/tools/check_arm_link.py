@@ -18,7 +18,7 @@ ENTRIES, FILE_BUSINESS = 24, 0x12
 QUERY = bytes([0x10, 0, 1, 0])
 RECEIVE = {CURRENT: 0x1068EA84, LEGACY: 0x1077634C}
 RUNTIME = {CURRENT: (0x104A93BA, 0x1049D198, 0x1097F5BC, 0x10674C00), LEGACY: (0x10760088,)}
-# Armv8.1-M DLS and LE in the stock registration's copy loop, which Unicorn does not decode.
+# external(Unicorn): it does not decode the Armv8.1-M DLS and LE instructions.
 LOOP_START, LOOP_END, LOOP_BODY = 0x1077641C, 0x10776432, 0x10776424
 DATA_FILE = {CURRENT: 0x40E20, LEGACY: 0x3D838}
 

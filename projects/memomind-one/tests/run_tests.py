@@ -496,8 +496,6 @@ def main():
         for name, scope, command in commands:
             if name == 'g2_compat':command.append('--include-volume-gate-reference')
     started = datetime.now(timezone.utc).isoformat()
-    # Record sources independently of pass/fail. Raw firmware/build identities
-    # are verified by the respective suites and their reports.
     source_hashes = source_snapshot()
     (out / 'source-sha256.json').write_text(json.dumps(source_hashes, indent=2) + '\n')
     results = []
@@ -524,15 +522,11 @@ def main():
                      if source_hashes.get(name) != final_hashes.get(name))
     (out / 'source-sha256-final.json').write_text(json.dumps(final_hashes, indent=2) + '\n')
     incomplete = [r['upstream_file'] for r in inventory['rows'] if r.get('parity_required', True) and r['status'] != 'ported']
-    # Keep each in-scope original orchestrator stage tied to a required local stage.
-    # A renamed/deleted runner must not silently drop mapped upstream coverage.
     mapped = {stage for row in inventory['rows']
               for stages in row.get('aggregate_stage_mapping', {}).values() for stage in stages}
     mapped.update(stage for boundary in inventory.get('native_command_regressions', [])
                   for stage in boundary['aggregate_stages'])
     missing_stages = sorted(mapped - {row['name'] for row in results})
-    # Every mixed suite remains incomplete even if some individual assertions
-    # already execute the MemoMind implementation.
     complete = bool(inventory['full_memo_suite_port_complete']) and not incomplete
     passed = all(r['result'] == 'passed' for r in results if r['parity_required']) and not changed and not missing_stages
     report = {

@@ -1,8 +1,3 @@
-// Offline fixtures generated from the independently implemented Python codec.
-// Generation: scripts/memomind_transport.py gm_frames; scripts/decode_memomind.py encode_ota/encode_chunk.
-// Source pins:
-// scripts/memomind_transport.py SHA256 3e0bcf1108a582359717216e6eea049bedd5dfa87277d20b9bb47bc4ba2859d0
-// scripts/decode_memomind.py SHA256 d5ae990e3de1177a713e68bb107415e063b99a47c0dd8909e96e74a6810943c0
 import Foundation
 
 enum PythonProtocolVectors {

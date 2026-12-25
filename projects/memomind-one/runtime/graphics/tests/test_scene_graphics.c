@@ -1,5 +1,3 @@
-/* Native queue/object integration with actual graphics + session + scene C.
- * Reuse only the explicit firmware mocks from the geometry adapter tests. */
 #define main geometry_legacy_main
 #include "test_graphics.c"
 #undef main
@@ -37,7 +35,6 @@ static void smoke(void) {
     scene_send(p,18);cache_reply(reply_bytes);assert(reply_bytes[3]==0 && pixel(6,6)==7);
     unsigned allocations=(unsigned)own_allocations;uint8_t keep[]={36,0};now_value=500;
     scene_send(keep,sizeof keep);assert(strstr(last_response,"scheduled") && pixel(6,6)==7 && (unsigned)own_allocations==allocations);
-    /* A new tagged SHOW replies first, then emits its settled notification. */
     p[3]=4;p[5]=5;unsigned sent=sends;scene_send(p,18);
     assert(sends==sent+2 && strstr(last_response,"\"settled\"") && strstr(last_response,"\"tag\":4"));
     now_value=1499;tick_once();assert(images);now_value=1500;tick_once();assert(!images && !timers && !own_allocations);
@@ -48,7 +45,6 @@ static void boundary_and_cleanup(void) {
     uint8_t reset[]={41,0,0,1,0,0};free_value=32000;
     r=command(reset,sizeof reset,1,&event);assert(r && strstr(r,"allocation-failed") && !queued);release(&r);
     free_value=1024*1024;epoch=0;scene_send(reset,sizeof reset);assert(images && own_allocations>2);
-    /* Parent object deletion owns all scene storage as well as pixels/timer. */
     delete_image(images);assert(!own_allocations && !timers);
     epoch=0;scene_send(reset,sizeof reset);launcher=0;tick_once();assert(!images && !own_allocations && !timers);launcher=1;
     uint8_t clear[]={11};scene_send(clear,sizeof clear);assert(strstr(last_response,"cleared"));

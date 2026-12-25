@@ -23,11 +23,9 @@ def main():
     args = parser.parse_args()
     upstream = json.loads((ROOT/'UPSTREAM.json').read_text())
     g2 = args.g2_source.resolve()
-    # The bundled reference records its commit beside it; no git is run.
     revision = json.loads((g2.parent/'UPSTREAM.json').read_text())['commit']
     if revision != upstream['source_commit']:
         raise RuntimeError('Reference checkout is not the pinned G2 commit')
-    # Every pinned source the tests read; the reference's own LICENSE is not an input.
     reference_pins = {k: v for k, v in upstream['files'].items() if k != 'LICENSE'}
     for name, digest in reference_pins.items():
         if hashlib.sha256((g2/name).read_bytes()).hexdigest() != digest:
@@ -58,7 +56,6 @@ def main():
     rle_result = subprocess.run([str(output/'test_rle'),str(output/'encoder-cases.bin')],check=True,capture_output=True,text=True)
     (output/'rle-test.stdout').write_text(rle_result.stdout)
     (output/'rle-test.stderr').write_text(rle_result.stderr)
-    # Extract the original pure TS encoder verbatim, avoiding its live demo entry.
     source=(g2/'demos/video-bench.ts').read_text()
     encoder=source[source.index('function rleEncode('):source.index('\n}\n',source.index('function rleEncode('))+3]
     script=encoder+"""
@@ -77,7 +74,6 @@ console.log(`PASS: ${cases} byte-identical original TypeScript encoder cases`);
     ts_result=subprocess.run(['bun',str(output/'encoder-reference.ts'),str(output/'encoder-cases.bin')],check=True,capture_output=True,text=True)
     (output/'encoder-reference.stdout').write_text(ts_result.stdout)
     (output/'encoder-reference.stderr').write_text(ts_result.stderr)
-    # Compile-only RV32 check using the pinned local compiler; no firmware calls or device.
     cross = [str(args.rvcc),*RV32,'-mstrict-align','-mno-relax',
              '-std=c11','-Os','-ffreestanding','-fno-builtin','-fno-jump-tables',
              '-ffunction-sections','-fdata-sections','-fstack-usage','-Wall','-Wextra','-Werror',

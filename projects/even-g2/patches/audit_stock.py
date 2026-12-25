@@ -21,7 +21,6 @@ def source_literals(directory=PATCHES):
             continue
         text = re.sub(r'/\*.*?\*/|//[^\n]*', '', path.read_text(), flags=re.S)
         values = Counter(int(s, 16) for s in re.findall(r'\b0x[0-9a-fA-F]+\b',
-            # C integer suffixes are not part of the address.
             re.sub(r'(0x[0-9a-fA-F]+)[uUlL]+\b', r'\1', text)))
         values = {f'0x{a:08x}': n for a, n in sorted(values.items())
                   if 0x00438000 <= a < 0x00800000 or 0x20000000 <= a < 0x20400000}

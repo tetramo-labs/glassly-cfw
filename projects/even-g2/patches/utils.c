@@ -37,7 +37,6 @@ static uint32_t strlcat(char *dst, const char *src, uint32_t len) {
 }
 
 
-/* little-endian unaligned reads (byte-wise; -mno-unaligned-access safe) */
 static uint32_t rd16(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8);
 }
@@ -47,12 +46,10 @@ static uint32_t rd32(const uint8_t *p) {
 }
 
 
-// Convert an unsigned int to string, and append it to a string. Truncated if
-// the resulting combined string is longer than maxlen.
 static void u_to_dec(char *out, uint32_t v, uint32_t maxlen) {
     uint32_t pos = strnlen(out, maxlen);
     uint32_t div = 1;
-    while (v / div >= 10) div *= 10;   // largest power of 10 <= v
+    while (v / div >= 10) div *= 10;
     do {
         if (pos >= maxlen-1) break;
         out[pos++] = (char)('0' + (v / div));

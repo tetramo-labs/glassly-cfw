@@ -23,13 +23,6 @@ public enum FirmwareImageError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// A byte-exact catalog release, validated natively before OTA eligibility.
-///
-/// This validates compressed-container framing, CRCs, LZMA headers and pinned
-/// bytes. It does not decompress, reconstruct patches, validate decoded image
-/// headers/body CRCs, establish signature policy, or guarantee a future boot.
-/// Decoded reconstruction and any historical boot evidence belong to catalog
-/// provenance; catalog membership alone does not mean hardware-tested. There is no public initializer/decoder or external trust file.
 public struct EligibleFirmware: Sendable {
     public let data: Data
     public let sha256: String
@@ -38,7 +31,6 @@ public struct EligibleFirmware: Sendable {
     public let releaseName: String
 
     private init(bytes: [UInt8], release: FirmwareRelease) {
-        // Own a snapshot; never retain caller-provided bytesNoCopy/NSMutableData.
         data = Data(bytes)
         sha256 = release.sha256
         modified = release.modified
@@ -58,7 +50,6 @@ public struct EligibleFirmware: Sendable {
         guard data.count == release.byteCount else {
             throw FirmwareImageError.wrongLength(expected: release.byteCount, actual: data.count)
         }
-        // Bound allocation by catalog length before copying untrusted input.
         let bytes = Array(data)
         let layout = try FirmwareContainer.inspect(bytes)
         guard FirmwareIntegrity.sha256(Data(bytes)) == expected else { throw FirmwareImageError.sha256Mismatch }
@@ -68,7 +59,6 @@ public struct EligibleFirmware: Sendable {
     }
 }
 
-/// Internal helpers are testable, but cannot manufacture an EligibleFirmware.
 struct FirmwareStreamPin: Equatable, Sendable {
     let offset: Int
     let packedSize: Int
@@ -109,7 +99,6 @@ struct FirmwareContainer {
         try require(little(0x22) == 344, "metadata unpacked length")
         var result = [FirmwareStreamPin]()
         var offset = 0x96
-        // The observed profile has one metadata stream and exactly six images.
         for index in 0 ... 6 {
             let table = index == 0 ? 0x22 : 0x32 + (index - 1) * 16
             let unpacked = UInt32(little(table))
@@ -128,7 +117,7 @@ struct FirmwareContainer {
             result.append(FirmwareStreamPin(offset: offset, packedSize: packed, unpackedSize: unpacked,
                                             flashStart: start, flashEnd: end,
                                             packedSHA256: FirmwareIntegrity.sha256(Data(bytes[offset ..< (offset + packed)]))))
-            offset += packed // bounded above by trailer; no unchecked addition
+            offset += packed
         }
         try require(offset == trailer, "unaccounted bytes before trailer")
         return FirmwareContainer(headerSHA256: FirmwareIntegrity.sha256(Data(bytes[0 ..< 0x96])), streams: result)
@@ -166,8 +155,6 @@ private struct FirmwareRelease {
     let headerSHA256: String
     let streams: [FirmwareStreamPin]
 
-    /// Deliberately compiled-in. No JSON, environment, signature supplied by a
-    /// caller, CLI flag or alternate initializer can add a trusted release.
     static let catalog: [FirmwareRelease] = [
         FirmwareRelease(name: "stock-1.0.3.127-jhv3-release",
                         sha256: "08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712",
@@ -179,61 +166,46 @@ private struct FirmwareRelease {
                         byteCount: 2_223_753, modified: true, profile: "H001Y-1.0.3.127-full-store-read-v1",
                         headerSHA256: "6d15986b6b44e8717e948c424e57dc7aff06eb351faa71f0ba53f57c2523417e",
                         streams: streamPins(.reader)),
-        // Reviewed offline reconstruction only; no canary hardware execution
-        // or successful boot is claimed by admitting these exact bytes.
         FirmwareRelease(name: "flash-canary-001",
                         sha256: "79a4158c5d82b97c248d0dd2b7e366df03206393c1c2a7275677b8985d81398a",
                         byteCount: 2_226_788, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "40a000fa3a707aff2a1376857bf88f62fd5db453caec3827f757c51768887993",
                         streams: streamPins(.canary)),
-        // Exact reviewed raster release; retained canary/owner/heap edits are
-        // included, but this image has no hardware boot/raster proof here.
         FirmwareRelease(name: "raster-commands-001",
                         sha256: "b89a6adab63bb8e09c2b05a261af4ae9b80f5b7fc4e81c15c016dc457dfba261",
                         byteCount: 2_227_971, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "5c86bd35693aba72250297f0e63fc568579d6f572cc3a1a93d7eaa3d9f65f85c",
                         streams: streamPins(.raster)),
-        // Exact reconstructed mode9 release; admission alone is not boot proof.
         FirmwareRelease(name: "rect-copy-001",
                         sha256: "680163e3789831cd3eda89a60b208cb0e85eaa61c46067dbd6d59ff26cee1885",
                         byteCount: 2_228_668, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "873f44726e712b0b3a2f234397db184b12073a55e23c3bc01a33aca488f8b55f",
                         streams: streamPins(.rectCopy)),
-        // Exact reconstructed mode8 release; admission alone is not boot proof.
         FirmwareRelease(name: "bundle-commands-001",
                         sha256: "0f54b4569ef2960e2916abfcff4a434c0f1164f05d059a8418100f3da3f8fce5",
                         byteCount: 2_229_182, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "aa42bd320c3aa574c9c4b04592698e699a57ee036f04ca49a356d01002917ffc",
                         streams: streamPins(.bundle)),
-        // Exact reconstructed mode15 release; admission alone is not boot proof.
         FirmwareRelease(name: "text-commands-001",
                         sha256: "e5409e0d42da0009b759852289915e92517a185c1255ad8de28a56c49c070d31",
                         byteCount: 2_229_380, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "f70265e4218854cd2abb66e3be39f6c128a47625f939388659a957afb8718feb",
                         streams: streamPins(.text)),
-        // Exact reconstructed diagnostics/cleanup release; admission alone is not boot proof.
         FirmwareRelease(name: "diagnostic-commands-001",
                         sha256: "a9c9b36e062066e5b363b625c9205c18753b905624708068b79da5b912b8d917",
                         byteCount: 2_230_267, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "7787494fdb8d50c1a0d578c2494cd0127a1cbcb954dc8aa2541faaa766baf016",
                         streams: streamPins(.diagnostic)),
-        // Six reviewed cold-boot UI gates; existing diagnostic runtime unchanged.
-        // Exact-byte admission is separate from successful hardware boot.
         FirmwareRelease(name: "dashboard-ram-002",
                         sha256: "f56376fde20515c0ad2a421eb352f774b4c21f274cda2d38f012a0d008c6d14a",
                         byteCount: 2_230_671, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "3e0ed487f355806dafd975fb2849c2e146ab8d7b8fc0e5431420c332434bc13c",
                         streams: streamPins(.dashboardRAM)),
-        // Standalone RESET scratch trimming; native mutation rollback required.
         FirmwareRelease(name: "reset-undo-trim-001",
                         sha256: "3bf52f5a2a6137759ddc3546c47b1ceed42a401953e75379712044d32e2206a9",
                         byteCount: 2_226_404, modified: true, profile: "H001Y-1.0.3.127-flash-canary-v1",
                         headerSHA256: "ebe404e8435d9a0fb469e43a0784ca4547cccf130fd6921530b43315749d99b8",
                         streams: streamPins(.resetUndoTrim)),
-        // Minimal launcher + 256KiB COW assets and 65535-byte raw carrier.
-        // Exact reviewed 96KiB RX allocation; catalog admission is not boot proof.
-        // Active light sampling: the CFW reads the sensor at a requested interval (GLASSLYCFW/14).
-        // BLE frames: 'G','m' fragments reassemble, replies to BLE requests (event 0) notify over BLE (GLASSLYCFW/24).
         FirmwareRelease(name: "ble-frames-001",
                         sha256: "17a69ad20d7e364f0185eb0d6ec61e34dd08ed2c057a76648d67c8c554b3d0a8", byteCount: 2_242_788, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "841c961e21bfc0b11c33c70101889ebe7e4bb614e5b88cd203b6cd972f1cd009",
@@ -242,12 +214,10 @@ private struct FirmwareRelease {
                         sha256: "ed480f8e99db2a08d7418533729ae21758a6de503eeecfda07143267effe7637", byteCount: 2_244_385, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "2adb15c19cce284393098a999bcbf50fef0eba32db456c97e48a75d0cdff6ae4",
                         streams: streamPins(.panels30)),
-        // The input observer reports the wear sensor's state under class mask 4 (GLASSLYCFW/29).
         FirmwareRelease(name: "wear-state-001",
                         sha256: "743a8fc0230e6281944e3264285511903f57704dfd3c927ab20d5a140c95f2f4", byteCount: 2_244_115, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "1ef581484c75283ac14b879b8be72d3ce9f96f2a57afe67518ff2ed73da6ae17",
                         streams: streamPins(.wearState29)),
-        // The input observer reports head raise and lower from the stock detector's state (GLASSLYCFW/28).
         FirmwareRelease(name: "head-lower-001",
                         sha256: "a1b9063bbe60a8e448e4f42c0c9e87a043fb946b455f8aedc4ee900361987df4", byteCount: 2_244_141, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "a639a829d8ce4f251f4265a2ecd8c20caa6004852d6209d871dce75bbb909d52",
@@ -264,47 +234,38 @@ private struct FirmwareRelease {
                         sha256: "9cdd04786fceee283c30dafc20a01d680894d60026fdc78dbb7a8195fe54fae1", byteCount: 2_243_544, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "e6b967699f3425c305b6fd5f5bf65004f0ebe697366429498d5b601614c2f8f5",
                         streams: streamPins(.bleLink25)),
-        // Eye-tagged objects (id bit 31; bit 30 right) render and present once per eye, so tweens run with depth; no record transport (GLASSLYCFW/23).
         FirmwareRelease(name: "stereo-002",
                         sha256: "a50afd695659cfebc44f1b13f61f71d991685d2ef33d25da5e348d97a1e01eb8", byteCount: 2_242_382, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "b6e1342e66f8c4585fbc1ae86703b73494dd3662de611d149539640ba9adcb92",
                         streams: streamPins(.stereo23)),
-        // A SHOW naming one eye (flag bits 4-5) is presented to that eye's panel only: per-element depth (GLASSLYCFW/22).
         FirmwareRelease(name: "stereo-001",
                         sha256: "ee9029bd3f75cb9ec203b77f3ec1f485dd2a72397df8c225cadd48b1378a4bb2", byteCount: 2_251_853, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "f3eaffb1435017dccc30e626ad45337fc342990a55a906b025580ff8bb306479",
                         streams: streamPins(.stereo22)),
-        // Glassly GATT service registered at boot inside the stock batch, so 0x9400 exists before any phone connects (GLASSLYCFW/21).
         FirmwareRelease(name: "ble-probe-006",
                         sha256: "35738944836157122267cb5c0250e33d49ea75a5aa6d953cf035bdf3f81f01a7", byteCount: 2_251_426, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "f879deeff433412fe14be442e6f66ba521ac2a45deba1644b7bb58ff94d6a292",
                         streams: streamPins(.bleProbe21)),
-        // BLE command ingress: 'G','M',command,TLV writes run through the service entry, replies notified (GLASSLYCFW/20).
         FirmwareRelease(name: "ble-probe-005",
                         sha256: "783c3d974026c0ea6422857afe2549565c80c82346dd6bf4ca78aca37cc862d1", byteCount: 2_251_457, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "c668ba07e7196bbfa5f27b38ffc69152c6b4654ab64af596a514d1492995ad49",
                         streams: streamPins(.bleProbe20)),
-        // GATT probe with a single registration kick, slot/link state in its status and a resume op (GLASSLYCFW/19).
         FirmwareRelease(name: "ble-probe-004",
                         sha256: "ff06f107b078d2c464f4c4f5e64189bccbfdcaab9b3650732863d33315a2826b", byteCount: 2_251_180, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "1d33a3c06552e26db4598f2de35b498bee4637c05f8c8699958d627ec1790b2e",
                         streams: streamPins(.bleProbe19)),
-        // GATT probe that leaves the characteristic's spare bytes alone until its handle exists (GLASSLYCFW/18).
         FirmwareRelease(name: "ble-probe-003",
                         sha256: "80364527bd91081bb31c36fa29899d958af827d6e04d2124ab5b9dd663e3b1bb", byteCount: 2_251_153, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "133ca7d69449be87f7c3629dcbe81e781ba29733e069df3a3030d13ac9bc1360",
                         streams: streamPins(.bleProbe18)),
-        // GATT probe whose registration kick mirrors the stock one (GLASSLYCFW/17).
         FirmwareRelease(name: "ble-probe-002",
                         sha256: "88cfc79005e75da0af10350d6d09088907c4aa55b9c4cf99e53798ce72afe507", byteCount: 2_250_786, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "2d0d89d1e06a9795a68f05f1a461ead51eb35165e9941e2ea3d1908e80479637",
                         streams: streamPins(.bleProbe17)),
-        // Raw presents plus the post-boot GATT service probe on command 0x74 (GLASSLYCFW/16).
         FirmwareRelease(name: "ble-probe-001",
                         sha256: "50400aadfecdd3c6693b3233613ba5e6b0b637c3156f4989f5fe0adb47473a84", byteCount: 2_251_154, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "6de746a501f08aea3e2e92eff13a597548c529ede2234686008fe33e4f450529",
                         streams: streamPins(.bleProbe16)),
-        // Raw presents: changed boxes go straight into the panel slices (GLASSLYCFW/15).
         FirmwareRelease(name: "raw-present-001",
                         sha256: "9d8a7bffc7804a923bd6f6cd9387cd5bd62a0b27dbace9219f0c21b5a54a4488", byteCount: 2_250_013, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "401a001fd8720b275ea792a7883723254094d2f965c6dcb07c2b5d840e736e77",
@@ -313,12 +274,10 @@ private struct FirmwareRelease {
                         sha256: "e9e42be73f1a45052d2091237a87c1131d6abfb896c0d48c3db7188ceddf553f", byteCount: 2_249_519, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "e950fee8585c60adb17f675c1cb846ddf6670e1456c246a6864e0133fec5d7eb",
                         streams: streamPins(.activeAls14)),
-        // Default text drawn at 4/5 of the resource font, the G2's 27 px line (GLASSLYCFW/13).
         FirmwareRelease(name: "text-scale-001",
                         sha256: "5c638151d3a29d7847e7e8cfbdcc3362648cf3c4185c61a054f79b73aef9a1de", byteCount: 2_249_152, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "547a16092929877521ca07a9a341b02703c5d7a6bc2ee7512f9d89bc102d2803",
                         streams: streamPins(.textScale13)),
-        // Partial scene renders and the relaxed 94,000-byte runtime (GLASSLYCFW/12).
         FirmwareRelease(name: "partial-render-001",
                         sha256: "fc6c4d1f14bdc1d04e610b25b80140d7e2b82375cf57b3f34b21ae54fd1df31c", byteCount: 2_248_988, modified: true,
                         profile: "H001Y-1.0.3.127-flash-canary-v1", headerSHA256: "88099a0bb7665f189c91a265b680476afb3e3548dc16e4a8e28f4495c0bc805f",

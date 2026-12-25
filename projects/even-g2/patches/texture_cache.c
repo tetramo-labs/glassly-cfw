@@ -4,31 +4,9 @@
 #include "debug.h"
 #include "texture_cache.h"
 
-/* Cached image format:
- *
- *   [width:u8][height:u8][4bpp RLE tokens...]
- *
- * RLE uses the same tokens as modes 3/6, but covers exactly width*height
- * pixels (there is no packed-row pad nibble). Since an image has no encoded
- * byte length, a valid stream ends at the first token that completes that
- * pixel count. The scanner never reads past the region it was given.
- *
- * Revision 38: nothing here knows about the asset store. The object cache
- * (scene.c) resolves a versioned asset id to a (base, size) region and these
- * helpers draw inside that region only. Revision 55: an asset's bytes are
- * validated once, when its upload completes (cfw_asset_content_valid), and
- * stay unchanged while it is resident, so the draws take a complete cached
- * asset as valid and check only what a message still chooses: the characters
- * and which glyphs they use. */
-
 #define CFW_TEXTURE_OPT_TRANSPARENT 0x10u
 #define CFW_TEXTURE_OPT_INVERSE     0x20u
 
-/* Stock LVGL font ABI (firmware 2.2.9.22, Thumb entry points). After building
- * the background chain, the font manager dereferences its private 12-byte
- * wrapper and publishes the live 20 px lv_font_t root in this SRAM slot.
- * Using lv_font_get_glyph_dsc with letter_next preserves each font's stock
- * pair-kerning behavior, including fallback selection. */
 typedef int (*cfw_font_dsc_fn)(const void *font, void *dsc,
                                uint32_t letter, uint32_t letter_next);
 typedef const uint8_t *(*cfw_font_bitmap_fn)(void *dsc, void *draw_buf);
@@ -39,10 +17,7 @@ typedef void (*cfw_font_release_fn)(void *dsc);
 #define CFW_FONT_RELEASE ((cfw_font_release_fn)0x004ea30dU)
 #define CFW_FONT20_ROOT (*(const uint8_t * volatile *)0x20077a54U)
 
-/* The stock build uses the embedded ARM short-enum ABI. Keep this opaque so
- * our compiler's enum-size flags cannot silently change the layout.
- * lv_font_glyph_dsc_t offsets: resolved font 0, metrics 4..12, format 14,
- * flags 15/20, glyph id 24, cache entry 28; total size 32. */
+// external(Even G2 firmware): it is built with short enums, so the struct stays opaque here.
 #define CFW_GLYPH_DSC_SIZE 32u
 #define CFW_GLYPH_ADV_W     4u
 #define CFW_GLYPH_BOX_W     6u
@@ -57,8 +32,6 @@ typedef void (*cfw_font_release_fn)(void *dsc);
 #define CFW_FONT_BASE_LINE   16u
 #define CFW_TEXT_CONTROL_FLAG 0x80000000u
 
-/* Decode one RLE token without reading beyond `len`. Return its byte length and
- * pixel count, rejecting zero counts and truncated escape forms. */
 static int cfw_texture_rle_token(const uint8_t *p, uint32_t len,
                                  uint32_t *used, uint32_t *count,
                                  uint8_t *color) {
@@ -86,9 +59,6 @@ static int cfw_texture_rle_token(const uint8_t *p, uint32_t len,
     return 1;
 }
 
-/* Validate one complete cached image at `offset` inside [base, base+size) and
- * determine exactly how many RLE bytes it occupies. This pass happens before
- * drawing so malformed contents cannot leave a partially modified shadow. */
 static int cfw_texture_image_in(const uint8_t *base, uint32_t size, uint32_t offset,
                                 cfw_cached_image *out) {
     if (base == 0 || size < 3u || offset > size - 3u) return 0;
@@ -120,9 +90,6 @@ static int cfw_texture_image_in(const uint8_t *base, uint32_t size, uint32_t off
     return 1;
 }
 
-/* Build the 4-bit color LUT. `top` 15 is the identity ramp; smaller values
- * scale the 0..15 source range proportionally into 0..top. Inverse reverses
- * the completed ramp. */
 static void cfw_texture_make_lut(uint8_t options, uint8_t *lut) {
     uint32_t top = options & 0x0fu;
     for (uint32_t i = 0; i < 16u; i++) {
@@ -131,11 +98,6 @@ static void cfw_texture_make_lut(uint8_t options, uint8_t *lut) {
     }
 }
 
-/* Render a previously validated image, clipping signed coordinates to the
- * physical packed-4bpp shadow. It stops after the image's last row, so
- * `rle_len` may run past the image (a glyph inside its font). Transparency
- * tests the original source value, before the LUT, so source color 0 is
- * skipped even for an inverse ramp. */
 static void cfw_texture_render(uint8_t *shadow, uint32_t stride,
                                uint32_t panel_w, uint32_t panel_h,
                                int32_t x0, int32_t y0,
@@ -147,7 +109,6 @@ static void cfw_texture_render(uint8_t *shadow, uint32_t stride,
     while (pos < image->rle_len && y < (int32_t)panel_h) {
         uint32_t used, count;
         uint8_t color;
-        /* The validation pass guarantees success here. */
         if (!cfw_texture_rle_token(image->rle + pos,
                                    image->rle_len - pos,
                                    &used, &count, &color))
@@ -178,19 +139,12 @@ static void cfw_texture_render(uint8_t *shadow, uint32_t stride,
     }
 }
 
-/* Render stock LVGL's raw A4-aligned glyph data (high nibble first, each row
- * byte-aligned). Unlike cached RLE images, glyph boxes can have signed offsets. */
 static void cfw_texture_render_a4(uint8_t *shadow, uint32_t stride,
                                   uint32_t panel_w, uint32_t panel_h,
                                   int32_t x0, int32_t y0,
                                   const uint8_t *bitmap,
                                   uint32_t width, uint32_t height,
                                   const uint8_t *lut, int transparent) {
-    /* Even's LV_FONT_FMT_PLAIN_ALIGNED encoder advances to a fresh byte after
-     * every row even when an even-width row already ended on a byte boundary.
-     * Thus every row occupies floor(width/2)+1 bytes, including a whole pad
-     * byte for even widths. This is verified by every embedded 20/22 px font
-     * and the external Source Han Sans font partition. */
     uint32_t row_stride = (width >> 1) + 1u;
     for (uint32_t sy = 0; sy < height; sy++) {
         int32_t y = y0 + (int32_t)sy;
@@ -224,7 +178,6 @@ static void cfw_texture_add_rect(cfw_rectlist *rl, int32_t x, int32_t y,
                (uint32_t)(right - left), (uint32_t)(bottom - top));
 }
 
-/* The validated image at `offset` of a complete cached asset. */
 static void cfw_texture_cached(const uint8_t *base, uint32_t size, uint32_t offset, cfw_cached_image *out) {
     out->rle = base + offset + 2u;
     out->rle_len = size - offset - 2u;
@@ -232,7 +185,6 @@ static void cfw_texture_cached(const uint8_t *base, uint32_t size, uint32_t offs
     out->height = base[offset + 1u];
 }
 
-/* Draw the complete cached image asset that starts at `data` (`size` bytes long). */
 static int cfw_texture_draw_image_region(uint8_t *shadow, uint32_t stride,
                                          uint32_t panel_w, uint32_t panel_h,
                                          const uint8_t *data, uint32_t size,
@@ -249,10 +201,6 @@ static int cfw_texture_draw_image_region(uint8_t *shadow, uint32_t stride,
     return 0;
 }
 
-/* A font asset is a 96-entry table of uint32 image offsets (characters
- * 32..127), each relative to the start of the asset, followed by the glyph
- * images. A zero entry means the glyph is absent. Every non-zero entry must
- * address a complete image inside the asset. */
 static int cfw_texture_font_valid(const uint8_t *font, uint32_t size) {
     if (font == 0 || size < CFW_FONT_TABLE_BYTES) return 0;
     for (uint32_t i = 0; i < CFW_FONT_TABLE_CHARS; i++) {
@@ -264,9 +212,6 @@ static int cfw_texture_font_valid(const uint8_t *font, uint32_t size) {
     return 1;
 }
 
-/* Draw `string` with the complete cached font asset at `font`. Bytes 1..31
- * adjust x by -10..20; byte 0, bytes above 127 and absent glyphs are invalid
- * and nothing is drawn. */
 static int cfw_texture_draw_string_region(uint8_t *shadow, uint32_t stride,
                                           uint32_t panel_w, uint32_t panel_h,
                                           const uint8_t *font, uint32_t font_size,
@@ -276,7 +221,6 @@ static int cfw_texture_draw_string_region(uint8_t *shadow, uint32_t stride,
     if (shadow == 0 || string == 0 || font == 0 || !cfw_fb_lease_active()) return -1;
     if (font_size < CFW_FONT_TABLE_BYTES) return -1;
 
-    /* Every character and glyph is checked before any glyph is drawn. */
     uint8_t lut[16];
     cfw_texture_make_lut(options, lut);
     int transparent = (options & CFW_TEXTURE_OPT_TRANSPARENT) != 0;
@@ -302,9 +246,6 @@ static int cfw_texture_draw_string_region(uint8_t *shadow, uint32_t stride,
     return 0;
 }
 
-/* Decode one strict UTF-8 scalar. Control bytes 1..31 are deliberately handled
- * by the caller before this function; NUL, malformed/overlong encodings,
- * surrogates, and values above U+10FFFF are rejected. */
 static int cfw_texture_utf8(const uint8_t *src, uint32_t len,
                             uint32_t *used, uint32_t *codepoint) {
     if (len == 0) return 0;
@@ -346,8 +287,6 @@ static int cfw_texture_utf8(const uint8_t *src, uint32_t len,
     return 0;
 }
 
-/* A string asset (or inline text) holds 1..CFW_SHAPE_INLINE_MAX bytes: strict
- * UTF-8 with the mode-15/20 control bytes 1..31 allowed and NUL rejected. */
 static int cfw_texture_string_valid(const uint8_t *s, uint32_t len) {
     if (s == 0 || len == 0 || len > 128u) return 0;
     uint32_t pos = 0;
@@ -378,10 +317,6 @@ static int32_t cfw_texture_s32(const uint8_t *p) {
     return (int32_t)value;
 }
 
-/* Load a descriptor and, when it has a visible bitmap, request and validate
- * stock's raw A4-aligned data. Missing glyphs retain LVGL's default advance but
- * have no bitmap. Returns 1 for a valid token and 0 for an unsupported format
- * or unavailable bitmap. `bitmap` may be null for spaces/missing glyphs. */
 static int cfw_builtin_glyph(const uint8_t *font, uint32_t letter,
                              uint32_t letter_next, uint8_t *dsc,
                              const uint8_t **bitmap) {
@@ -394,12 +329,7 @@ static int cfw_builtin_glyph(const uint8_t *font, uint32_t letter,
         return 1;
     if (dsc[CFW_GLYPH_FORMAT] != CFW_GLYPH_A4_ALIGNED) return 0;
     dsc[CFW_GLYPH_RAW_FLAG] |= 1u;
-    /* lv_font_get_bitmap_fmt_txt reads draw_buf->data before consulting the
-     * req_raw_bitmap flag. It does not use that value on the raw fast path, but
-     * the draw-buffer object itself must still be non-null. In the stock ABI
-     * its data pointer is at +16 and the complete struct is 28 bytes; an
-     * all-zero dummy is sufficient and avoids allocating an A8 conversion
-     * buffer. */
+    // external(LVGL): draw_buf->data is read before req_raw_bitmap is checked, so the pointer must not be null.
     uint8_t draw_buf[CFW_DRAW_BUF_SIZE];
     bzero(draw_buf, CFW_DRAW_BUF_SIZE);
     *bitmap = CFW_FONT_GET_BITMAP(dsc, draw_buf);
@@ -407,10 +337,6 @@ static int cfw_builtin_glyph(const uint8_t *font, uint32_t letter,
     return *bitmap != 0;
 }
 
-/* Mode 15 payload: [x:u16][y:u16][options:u8][strlen:u8][UTF-8 string].
- * It draws through the stock background 20 px font chain. Bytes 1..31 retain
- * mode 20's inline x adjustments (-10..20); all other text is strict UTF-8.
- * Supplying the next real glyph to LVGL applies the built-in default kerning. */
 static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
                                        uint32_t panel_w, uint32_t panel_h,
                                        const uint8_t *src, uint32_t len,
@@ -426,8 +352,6 @@ static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
     if (line_height <= 0 || line_height > 128 ||
         base_line < -128 || base_line > 128) return -1;
 
-    /* At most one token per input byte. Decode the complete payload before any
-     * font calls or shadow writes, preserving all-or-nothing syntax handling. */
     uint32_t token_count = 0;
     uint32_t pos = 0;
     const uint8_t *string = src + 6;
@@ -446,8 +370,6 @@ static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
         pos += used;
     }
 
-    /* Preflight every raw bitmap before drawing, so bad stock/fallback formats
-     * cannot leave a partially modified shadow. */
     for (uint32_t i = 0; i < token_count; i++) {
         if (tokens[i] & CFW_TEXT_CONTROL_FLAG) continue;
         uint8_t dsc[CFW_GLYPH_DSC_SIZE];
@@ -491,7 +413,6 @@ static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
     return 0;
 }
 
-/* Mode 15 entry: full 255-token scratch on the EvenHub worker's stack. */
 static int cfw_builtin_draw_string(uint8_t *shadow, uint32_t stride,
                                    uint32_t panel_w, uint32_t panel_h,
                                    const uint8_t *src, uint32_t len,

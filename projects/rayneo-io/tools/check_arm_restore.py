@@ -25,8 +25,6 @@ class Restore(Link):
         self.u.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
         self.u.reg_write(UC_ARM_REG_C1_C0_2, 0xF00000)
         self.u.mem_write(MESSAGE + 20, struct.pack("<I", BODY))
-        # Run the firmware's JSON parser and validators. Supply ROM routines,
-        # allocation, logging and the OTA event queue. Stop before storage I/O.
         for address, name in (
             (0x1081A548, "strlen"), (0x10819F48, "strcmp"), (0x1081A158, "memset"),
             (0x10819E00, "memcpy"), (0x10819758, "memmove"), (0x104B0374, "malloc"),

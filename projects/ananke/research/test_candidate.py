@@ -54,7 +54,6 @@ class CandidateTests(unittest.TestCase):
             with self.assertRaises(ValueError): read_elf(blob)
 
     def test_compiler_and_oem_call_encoding(self):
-        # Independent bytes emitted by the official compiler, including PC wrap.
         self.assertEqual(call_target(0x1e52c3c, bytes.fromhex('8dea4376')), 0x18c6)
         self.assertEqual(call_target(0x1e3b5b6, bytes.fromhex('8eea8631')), 0x18c6)
         self.assertEqual(encode_call(0x1e52c58, 0x1e169d8), bytes.fromhex('beeabe1e'))

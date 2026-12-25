@@ -129,7 +129,6 @@ def compile_blob(src, obj_dir, defines=()):
             if r_type in (R_ARM_THM_CALL, R_ARM_THM_JUMP24) and rs['info'] == text_idx and sym['shndx'] == text_idx:
                 thumb_branch(blob, pos, sym['value'] & ~1)
             elif r_type == R_ARM_REL32 and sym['shndx'] in base:
-                # PC-relative literal (size-optimized code): S + A - P, both inside the blob.
                 addend = struct.unpack_from('<i', blob, pos)[0]
                 struct.pack_into('<I', blob, pos, (base[sym['shndx']] + sym['value'] + addend - pos) & 0xFFFFFFFF)
             elif r_type in (R_ARM_THM_MOVW_PREL_NC, R_ARM_THM_MOVT_PREL) and sym['shndx'] in base:

@@ -26,7 +26,6 @@ class DashboardIslands(unittest.TestCase):
             self.assertEqual(body[entry-c.BODY_BASE:row['rx_start']-c.BODY_BASE], bytes.fromhex(row['gate']))
             for bad in (bytes(size+2), b'x', bytearray(2)):
                 with self.assertRaises(ValueError): c.apply_renderer_islands(self.body, {entry: bad})
-            # Witnesses cover both entry and the last retired instruction.
             for address in (entry, row['end']-1):
                 changed = bytearray(self.body); changed[address-c.BODY_BASE] ^= 1
                 with self.assertRaises(ValueError): c.apply_renderer_islands(changed)

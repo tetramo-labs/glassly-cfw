@@ -21,7 +21,7 @@ class Replay:
         self.incoming = deque()
 
     def write(self, frame):
-        if len(frame) == 9:  # GM fragment acknowledgment, not an extra request.
+        if len(frame) == 9:
             return
         body, reply = self.exchanges.popleft()
         assert tuple(frame[5:7]) == (15, 0x7b)
@@ -32,7 +32,6 @@ class Replay:
             raw = json.dumps(reply, separators=(',', ':')).encode()
             payload = b'\x05' + len(raw).to_bytes(3, 'big') + raw
         encoded = b''.join(gm_frames(frame[4], 15, 0x7b, payload))
-        # Exercise stream reassembly independently of GM fragment boundaries.
         self.incoming.extend(encoded[n:n + 13] for n in range(0, len(encoded), 13))
 
     def read(self, timeout):

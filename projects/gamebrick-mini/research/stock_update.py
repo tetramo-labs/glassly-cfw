@@ -9,7 +9,7 @@ from flash_layout import Layout,LAYOUTS
 from device_profile import NAME, BACKUP, ORIGINAL_SHA, STOCK_SHA, STOCK_OUT as OUT
 OEM_SHA='2fb44f4235bd4ed7183439f31ee2a31fb0052d19dd736e20d1d251fd5e1ff259'
 FACTORY_APP_SHA='902aedc30a84c9ae777e3cbdd12ff5737ac17b7ee3f5288f76c7aa86fe267c97'
-BASE=0x2020   # application area of the 2025 production layout; build() reads each image's own tables
+BASE=0x2020
 LIMIT=0x3e020
 KNOWN_APP_SIZES=(196224,198760,198824,199232)
 
@@ -31,7 +31,6 @@ def build(original,replacement,original_sha=None):
     plain=bytearray(original)
     jl_sfc_cipher(plain,base,limit-base,base,key)
     area=entry(plain,base);app=entry(plain,base+32);cfg=entry(plain,base+64)
-    # Factory (196224 or 198760), official update (198824) or Glassly custom (199232) application.
     require(area[2]==0x1e00120 and app[2]==0x120 and app[3] in KNOWN_APP_SIZES,'Unexpected application layout')
     require(app[-1].startswith(b'app.bin\0') and cfg[-1].startswith(b'cfg_tool.bin\0'),'Unexpected file table')
     p11=entry(plain,base+area[3]);used=area[3]+p11[3]
@@ -55,7 +54,6 @@ def build(original,replacement,original_sha=None):
     require(updated[cfg[2]+growth:]==region[cfg[2]:],'Config or P11 changed')
     output=bytearray(original);output[base:base+len(updated)]=updated
     jl_sfc_cipher(output,base,len(updated),base,key)
-    # A smaller application frees the tail of the active area; leave it erased, as the factory image does.
     if growth<0:
         output[base+len(updated):base+used]=b'\xff'*-growth
     end=base+max(len(updated),used)

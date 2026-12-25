@@ -1,4 +1,3 @@
-/* MIT. Portable G2 compatibility protocol/policy; see UPSTREAM_PORT.md. */
 #ifndef MM_PORTABLE_UPSTREAM_H
 #define MM_PORTABLE_UPSTREAM_H
 #include <stdint.h>
@@ -36,8 +35,6 @@ void mm_upstream_scan(const uint8_t *,unsigned,mm_upstream_control,void *);
 int mm_upstream_shadow(const uint8_t *,unsigned);
 unsigned mm_upstream_battery_append(uint8_t *,unsigned,unsigned,mm_upstream_battery);
 int mm_upstream_battery_query(const uint8_t *,unsigned,unsigned side,mm_upstream_battery,mm_upstream_send,void *);
-/* Caller supplies truthful capability/status extensions; no built-in revision claim.
- * Logical channel9 compatibility response; battery follows only successful send. */
 int mm_upstream_settings_send(int type,int channel,uint8_t *,unsigned length,unsigned capacity,
     const mm_upstream_extension *,unsigned count,unsigned side,mm_upstream_battery,mm_upstream_send,void *);
 void mm_upstream_capture_sample(mm_upstream_state *,unsigned index,uint32_t timestamp,const mm_upstream_capture *);

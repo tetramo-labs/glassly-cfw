@@ -1,8 +1,3 @@
-/* Geometry-only adaptation of G2 patches/shapes.c, commit
- * 1a6db4fd75de202a96599cc8f9f12fa721e7c3ce. Modified 2026-10-31:
- * explicit validated buffer API; removed firmware/cache/font/state dependencies.
- * Original primitive algorithms retained. See PROVENANCE.md and LICENSE (MIT).
- */
 #include "geometry_internal.h"
 typedef struct { uint8_t *buf; uint32_t stride; int32_t w, h; } cfw_raster;
 typedef struct { uint8_t type, flags, color, width; int16_t p[8]; } cfw_shape;
@@ -20,20 +15,6 @@ typedef struct { uint8_t type, flags, color, width; int16_t p[8]; } cfw_shape;
 #define CFW_SHAPE_BEZIER3 11u
 #define CFW_SHAPE_ARC 12u
 #define CFW_SHAPE_PIE 13u
-/* ---- Software vector rasterizer for the packed-4bpp shadow ------------------
- *
- * Everything here is integer math (no floats, no 64-bit division) and writes
- * through two clipped primitives: a single pixel and a horizontal span. Solid
- * spans fill whole bytes (two pixels) at a time. Circles, rings and rounded
- * corners are scan-converted exactly per row from an integer square root; every
- * polygonal shape (triangles, quads, wide lines, pie sectors) goes through one
- * even-odd scanline filler working in 1/16 px units (Q4), sampled at pixel
- * centers, so shared edges never gap or double-cover. Curves and arcs are
- * flattened to short line segments. Hairlines (width <= 1) use Bresenham.
- *
- * Coordinates are clamped to +-1024 px before any Q4 math so intermediate
- * products stay within 32 bits; anything that far outside the 640x480 panel is
- * invisible anyway. */
 
 #define CFW_Q4          16
 #define CFW_COORD_MAX   1023
@@ -59,7 +40,6 @@ static uint32_t cfw_isqrt(uint32_t v) {
     return res;
 }
 
-/* Floor division for den > 0 (C's / truncates toward zero). */
 static int32_t cfw_div_floor(int32_t num, int32_t den) {
     int32_t q = num / den;
     if ((num % den) != 0 && num < 0) q--;
@@ -70,8 +50,6 @@ static int32_t cfw_clamp(int32_t v, int32_t lo, int32_t hi) {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-/* ---- pixel + span ---------------------------------------------------------- */
-
 static void rs_pixel(const cfw_raster *r, int32_t x, int32_t y, uint8_t c) {
     if (x < 0 || y < 0 || x >= r->w || y >= r->h) return;
     uint8_t *p = r->buf + (uint32_t)y * r->stride + ((uint32_t)x >> 1);
@@ -79,7 +57,6 @@ static void rs_pixel(const cfw_raster *r, int32_t x, int32_t y, uint8_t c) {
     else       *p = (uint8_t)((*p & 0x0fu) | (uint8_t)(c << 4));
 }
 
-/* Inclusive [x0, x1] on row y; empty when x0 > x1. */
 static void rs_hspan(const cfw_raster *r, int32_t x0, int32_t x1, int32_t y, uint8_t c) {
     if (y < 0 || y >= r->h || x0 > x1 || x1 < 0 || x0 >= r->w) return;
     if (x0 < 0) x0 = 0;
@@ -99,11 +76,7 @@ static void rs_hspan(const cfw_raster *r, int32_t x0, int32_t x1, int32_t y, uin
     for (int32_t i = x0 >> 1; i <= (x1 >> 1); i++) row[i] = v;
 }
 
-/* ---- rectangles and circles ------------------------------------------------ */
 
-
-/* Half-width (Q4) of a circle of radius rad16 at vertical offset dy16 from its
- * center, or -1 when the row misses the circle. */
 static int32_t rs_chord_half(int32_t rad16, int32_t dy16) {
     if (dy16 < 0) dy16 = -dy16;
     if (dy16 >= rad16) return -1;
@@ -112,15 +85,12 @@ static int32_t rs_chord_half(int32_t rad16, int32_t dy16) {
     return (int32_t)cfw_isqrt(rr - dd);
 }
 
-/* First/last pixel covered by the continuous span [a16, b16). */
 static int rs_span_pixels(int32_t a16, int32_t b16, int32_t *first, int32_t *last) {
     *first = cfw_div_floor(a16 + 7, CFW_Q4);
     *last = cfw_div_floor(b16 + 7, CFW_Q4) - 1;
     return *first <= *last;
 }
 
-/* Pixel extents of the rounded rectangle (x,y,w,h,rad) on `row`. Corners are
- * quarter circles of radius rad (clamped to half the shorter side). */
 static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
                         int32_t row, int32_t *l, int32_t *rt) {
     if (w <= 0 || h <= 0 || row < y || row >= y + h) return 0;
@@ -145,7 +115,6 @@ static int rs_rrect_row(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
     return 1;
 }
 
-/* Rounded rectangle: filled when wd <= 0, else a border of width wd. */
 static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32_t h,
                      int32_t rad, int32_t wd, uint8_t c) {
     if (w <= 0 || h <= 0) return;
@@ -166,11 +135,8 @@ static void rs_rrect(const cfw_raster *r, int32_t x, int32_t y, int32_t w, int32
     }
 }
 
-/* Circle centered on pixel (cx,cy): filled when wd <= 0, else a ring of width wd. */
 static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int32_t wd, uint8_t c) {
     if (rad < 0) return;
-    /* radius r + 1/2 around the pixel center: an odd 2r+1 px diameter, so a
-     * radius-1 dot is a 3x3 block and a ring of width wd is exactly wd px thick */
     int32_t rad16 = rad * CFW_Q4 + 8;
     int32_t in16 = wd > 0 && rad > wd ? (rad - wd) * CFW_Q4 + 8 : -1;
     int32_t cx16 = cx * CFW_Q4 + 8;
@@ -191,8 +157,6 @@ static void rs_circle(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, 
         }
     }
 }
-
-/* ---- polygons (Q4 vertices, even-odd, center sampled) ---------------------- */
 
 static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_t *py,
                             uint32_t n, uint8_t c) {
@@ -221,7 +185,7 @@ static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_
             if (yc < ay || yc >= by) continue;
             xs[k++] = ax + cfw_div_floor((yc - ay) * (bx - ax), by - ay);
         }
-        for (uint32_t i = 1; i < k; i++) {          /* insertion sort */
+        for (uint32_t i = 1; i < k; i++) {
             int32_t v = xs[i];
             uint32_t j = i;
             while (j > 0 && xs[j - 1] > v) { xs[j] = xs[j - 1]; j--; }
@@ -234,8 +198,6 @@ static void rs_fill_poly_q4(const cfw_raster *r, const int32_t *px, const int32_
         }
     }
 }
-
-/* ---- lines ----------------------------------------------------------------- */
 
 static void rs_hairline(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t c) {
     int32_t dx = x1 > x0 ? x1 - x0 : x0 - x1;
@@ -252,9 +214,6 @@ static void rs_hairline(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1,
     }
 }
 
-/* Line between Q4 points. Widths >= 2 become a filled quad with square caps
- * (half a width past each end), so consecutive segments of a flattened curve
- * overlap instead of leaving wedge gaps at the joints. */
 static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
                        int32_t wd, uint8_t c) {
     if (wd <= 1) {
@@ -264,7 +223,7 @@ static void rs_line_q4(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, 
     }
     int32_t dx = x1 - x0, dy = y1 - y0;
     uint32_t len = cfw_isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
-    int32_t hw = wd * 8;                                 /* half width in Q4 */
+    int32_t hw = wd * 8;
     if (len == 0) {
         int32_t px[4] = { x0 - hw, x0 + hw, x0 + hw, x0 - hw };
         int32_t py[4] = { y0 - hw, y0 - hw, y0 + hw, y0 + hw };
@@ -285,7 +244,6 @@ static void rs_line(const cfw_raster *r, int32_t x0, int32_t y0, int32_t x1, int
     rs_line_q4(r, cfw_pix_q4(x0), cfw_pix_q4(y0), cfw_pix_q4(x1), cfw_pix_q4(y1), wd, c);
 }
 
-/* Closed polygon outline through integer vertices. */
 static void rs_stroke_poly(const cfw_raster *r, const int32_t *px, const int32_t *py,
                            uint32_t n, int32_t wd, uint8_t c) {
     for (uint32_t i = 0; i < n; i++) {
@@ -293,8 +251,6 @@ static void rs_stroke_poly(const cfw_raster *r, const int32_t *px, const int32_t
         rs_line(r, px[i], py[i], px[j], py[j], wd, c);
     }
 }
-
-/* ---- curves ---------------------------------------------------------------- */
 
 static void rs_bezier2(const cfw_raster *r, int32_t x0, int32_t y0, int32_t cx, int32_t cy,
                        int32_t x1, int32_t y1, int32_t wd, uint8_t c) {
@@ -321,7 +277,6 @@ static void rs_bezier3(const cfw_raster *r, int32_t x0, int32_t y0, int32_t ax, 
     }
 }
 
-/* sin(deg) * 32768 for 0..90 degrees. */
 static const uint16_t cfw_sin_q15[91] = {
     0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813,
     7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848,
@@ -343,8 +298,6 @@ static int32_t cfw_sin_deg(int32_t a) {
 
 static int32_t cfw_cos_deg(int32_t a) { return cfw_sin_deg(a + 90); }
 
-/* Q4 point on the circle (cx,cy,rad) at integer degrees. 0 = +x, angles grow
- * toward +y (clockwise on screen). */
 static void rs_arc_point(int32_t cx, int32_t cy, int32_t rad, int32_t deg, int32_t *x, int32_t *y) {
     int32_t r16 = rad * CFW_Q4;
     *x = cfw_pix_q4(cx) + ((r16 * cfw_cos_deg(deg) + 16384) >> 15);
@@ -389,7 +342,6 @@ static void rs_pie(const cfw_raster *r, int32_t cx, int32_t cy, int32_t rad, int
 }
 
 
-/* Original coordinate masks for geometric types only. */
 static const uint8_t xmask[14] = {0,5,1,1,1,1,0x15,0x15,0x55,0x55,0x15,0x55,1,1};
 static const uint8_t ymask[14] = {0,0x0a,2,2,2,2,0x2a,0x2a,0xaa,0xaa,0x2a,0xaa,2,2};
 static void cfw_shape_masks(uint8_t type, uint8_t *x, uint8_t *y) {
@@ -522,8 +474,6 @@ int mm_geometry_mode36(const mm_raster *t, const uint8_t *message, size_t length
     return MM_GEOMETRY_OK;
 }
 
-/* Private vector sharing: callers validate the target and clip stroke coordinates
- * before entering the original bounded integer primitive. */
 int32_t mm_geometry_private_sin_deg(int32_t angle) { return cfw_sin_deg(angle); }
 void mm_geometry_private_line_q4(const mm_raster *t, int32_t x0, int32_t y0,
                                 int32_t x1, int32_t y1, int32_t width, uint8_t color) {

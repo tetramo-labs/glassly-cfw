@@ -11,8 +11,6 @@ export interface KeyboardCallbacks {
   gap?(): void;
   error?(error: Error): void;
   servicesChanged?(): void;
-  /** display=true: choose a random six-digit value, show it to the user for
-   * typing on the keyboard, then return it. false: ask for the displayed PIN. */
   passkey?(display: boolean): Promise<number>;
   compare?(value: number): Promise<boolean>;
 }
@@ -22,8 +20,6 @@ export interface KeyboardConfiguration { version: 1; epoch: number; reports: Key
 interface Pending { op: number; resolve: (r: KeyboardRecord) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const error = (message: string) => new Error(message);
-/** ATT UUIDs are little endian. Normalize the Bluetooth base UUID as well as
- * the compact 16-bit encoding; leave vendor UUIDs as stable hex strings. */
 export function attributeUuid(bytes: Uint8Array): number | string {
   if (bytes.length === 2) return u16(bytes);
   if (bytes.length !== 16) throw error("Invalid ATT UUID length");
@@ -42,8 +38,6 @@ export class KeyboardClient {
   private configuration?: KeyboardConfiguration;
   private records = new KeyboardRecords(() => this.gap());
   constructor(private transport: KeyboardTransport, private callbacks: KeyboardCallbacks = {}) {}
-  /** Feed field 131 from RIGHT sid-09 notifications (including while the
-   * application's UI is suspended). Feed complete protobuf payloads only. */
   accept(data: Uint8Array): void {
     const r = this.records.push(data);
     if (!r) return;
@@ -92,8 +86,6 @@ export class KeyboardClient {
       clearTimeout(p.timer); p.reject(error("Keyboard stream gap during ATT transaction")); this.pending.delete(id);
     }
   }
-  /** Call on phone-link loss. Clear held state immediately. Restore the saved
-   * mapping before feeding notifications after CoreBluetooth restoration. */
   lostPhoneLink(): void { this.records.reset(); this.cancel(); }
   close(): void { this.lostPhoneLink(); }
   private cancel(): void {
@@ -124,8 +116,6 @@ export class KeyboardClient {
     await this.command(Op.connect, [addressType, ...address]);
     await this.until(() => this.status.connected, 32000);
     if (!this.status.encrypted) {
-      // A peripheral security request can have started pairing already. BUSY
-      // is not treated as success: still require the encrypted status below.
       try { await this.command(Op.pair); }
       catch (e) { if (!String(e).endsWith("firmware error 3")) throw e; }
       await this.until(() => this.status.encrypted, 65000);
@@ -152,8 +142,6 @@ export class KeyboardClient {
   }
   async read(handle: number): Promise<Uint8Array> {
     const parts: number[] = [];
-    // Read Blob until a short/empty response or Invalid Offset. Do not assume
-    // MTU=23; using one extra request works with every negotiated MTU.
     for (;;) {
       const r = await this.att(Op.read, [...le16(handle), ...le16(parts.length)]);
       const status = r.code >>> 8;
@@ -166,7 +154,6 @@ export class KeyboardClient {
     }
     return Uint8Array.from(parts);
   }
-  /** Read a short attribute once (Report Reference, declaration, service UUID). */
   private async shortRead(handle: number): Promise<Uint8Array> {
     const r = await this.att(Op.read, [...le16(handle), 0, 0]);
     if (r.code >>> 8) throw error(`ATT read ${handle}: ${r.code >>> 8}`);
@@ -182,7 +169,7 @@ export class KeyboardClient {
     let start = 1;
     while (start <= 65535) {
       const r = await this.att(Op.find, [...le16(start), 255, 255]);
-      if ((r.code >>> 8) === 10) break; // attribute not found: normal end
+      if ((r.code >>> 8) === 10) break;
       if (r.code >>> 8) throw error(`ATT Find Information: ${r.code >>> 8}`);
       const width = r.data[0] === 1 ? 4 : r.data[0] === 2 ? 18 : 0;
       if (!width || r.data.length <= 1 || (r.data.length - 1) % width) throw error("Malformed Find Information response");
@@ -195,8 +182,6 @@ export class KeyboardClient {
     }
     return attrs;
   }
-  /** Discover HIDS instances, Report Maps and each Report Reference; select
-   * Report Protocol and subscribe input reports. No fixed keyboard handles. */
   async configure(): Promise<KeyboardConfiguration> {
     const attrs = await this.attributes(), reports: KeyboardReport[] = [];
     const descriptorsFor = (handle: number) => {
@@ -229,7 +214,6 @@ export class KeyboardClient {
       const map = await this.read(mapAttr.handle), parsed = parseReportMap(map);
       for (const mode of members.filter(a => a.uuid === 0x2a4e)) await this.write(mode.handle, Uint8Array.of(1), true);
       for (const a of members.filter(a => a.uuid === 0x2a4d)) await addReport(service.handle,a,map,parsed);
-      // HOGP can refer to input reports in other services (commonly Battery).
       for (const ext of descriptorsFor(mapAttr.handle).filter(a => a.uuid === 0x2907)) {
         const uuid = attributeUuid(await this.shortRead(ext.handle));
         const matches = attrs.filter(a => a.uuid === uuid && (a.handle < service.handle || a.handle >= end));
@@ -254,9 +238,6 @@ export class KeyboardClient {
     } catch (e) { this.inputs.clear(); this.configuration = undefined; this.release(); throw e; }
     return config;
   }
-  /** Persist this with the G2 peripheral identity in the native app. A fresh
-   * firmware boot requires enable/connect/discover again; epoch alone must
-   * never be used as persistent proof of a matching keyboard after reboot. */
   restore(config: KeyboardConfiguration): void {
     if (config.version !== 1 || !config.reports.length || config.reports.length > 64) throw error("Invalid keyboard configuration");
     const inputs = new Map<number, { report: HidReport; id: number; service: number }>();

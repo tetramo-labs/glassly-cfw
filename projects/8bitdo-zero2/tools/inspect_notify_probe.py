@@ -35,7 +35,6 @@ def verify():
     stock = load_stock()[2][1]
     md = Cs(CS_ARCH_ARM, CS_MODE_THUMB | CS_MODE_MCLASS)
     incoming = []
-    # Conservative candidate scan includes halfword positions in literal pools.
     for offset in range(0, 0xda00, 2):
         ins = next(md.disasm(stock[offset:offset+4], BASE+offset), None)
         if ins and ins.mnemonic.startswith('b') and ins.op_str.startswith('#0x'):
@@ -44,7 +43,7 @@ def verify():
                 incoming.append(hex(ins.address))
     assert not incoming
     pointers = [i for i in range(0, TAIL, 4) if BASE+TAIL <= struct.unpack_from('<I', stock, i)[0] < BASE+len(stock)]
-    assert pointers == [0x1183c], pointers  # Zero initializer's unused source.
+    assert pointers == [0x1183c], pointers
     uc = machine(payload)
     tail_reads = []
     def read_tail(emu, access, address, size, value, _):
@@ -105,7 +104,6 @@ def verify():
             (b'', b'\x45', b'\x45\x23', b'\x45\x23\xa7', b'\x45\x23ab', b'\x46\x23\xa7', b'\x45\x23'+bytes(253))):
         event(value, len(value)>=2 and value[:2]==b'\x45\x23', 0, 0, sleep, mask)
         cases += 1
-    # Concrete bytes used by the host echo test.
     for value in (0x31, 0xa5, 0, 255):
         event(b'\x45\x23'+bytes([value]), True, 0, 29, 0, 0)
         cases += 1
@@ -115,7 +113,7 @@ def verify():
         cases += 1
     idle = []
     for state in (0, 1, 2, 3):
-        call(uc, 0x1023a5c)  # Arm actual watchdog/list state.
+        call(uc, 0x1023a5c)
         uc.mem_write(0x20682, bytes([state]))
         uc.mem_write(0x20198, struct.pack('<I', 123))
         call(uc, BASE+IDLE)

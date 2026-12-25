@@ -57,7 +57,6 @@ class FlasherTests(unittest.TestCase):
         back = plan(self.custom, self.oem, 'restore', flash_id=0xcd7113)
         self.assertEqual(back['target'], self.stock)
         self.assertEqual(plan(self.factory, self.oem, 'restore', flash_id=0xcd7113)['target'], self.stock)
-        # Live storage rides along untouched.
         drifted = bytearray(self.factory); drifted[0x7a123] ^= 0xFF
         live = plan(bytes(drifted), self.oem, 'install', flash_id=0xcd7113)
         self.assertEqual(live['target'][0x7a000:], bytes(drifted)[0x7a000:])
@@ -113,7 +112,6 @@ class IineLayoutTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.image = TESTER.read_bytes(); cls.oem = oem_application()
-        # The real dump keeps its Sep-format settings; the plan mechanics are exercised on a copy with erased settings.
         blank = bytearray(cls.image); blank[0x7d000:0x7f000] = b'\xff' * 0x2000; cls.blank = bytes(blank)
         cls.factory_a = (ROOT/'device-backup-20261028-192851/flash-pass1.bin').read_bytes()
 
@@ -183,7 +181,6 @@ class IineLayoutTests(unittest.TestCase):
         self.assertGreaterEqual(device.programmed[-1], 0x7d000, 'the settings record is written after the header')
         self.assertEqual(userif_record_size(Layout(bytes(device.data))), 0x40)
         self.assertEqual(classify(bytes(device.data)), 'custom')
-        # Interrupted right after the settings erase: the old application boots on erased defaults.
         class LostAfterSettings(Recording):
             def erase(self, a):
                 if a != 0x7d000: raise RuntimeError('Injected disconnect')
@@ -194,7 +191,6 @@ class IineLayoutTests(unittest.TestCase):
         self.assertEqual(interrupted.erased, [0x7d000])
         self.assertEqual(classify(bytes(interrupted.data)), 'factory-2025-09')
         self.assertEqual(userif_record_size(Layout(bytes(interrupted.data))), 'blank')
-        # Restore-backup returns the exact original from both states, settings included.
         for state in (device, Recording(bytes(interrupted.data), range(0, 0x80000, 4096))):
             with contextlib.redirect_stdout(io.StringIO()):
                 program_with_plan(state, lambda current: (lambda p: (current, p['target'], p['settings_sectors']))(

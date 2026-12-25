@@ -7,9 +7,6 @@ public enum SensorCaptureCommand: UInt8, Sendable {
         Data([0x53, 0x43, 1, rawValue] + (self == .start ? [3] : []))
     }
 
-    /// Revision 14: a start with an interval makes the glasses sample the light
-    /// sensor themselves at that cadence (100...5000 ms, light must be in the
-    /// mask) instead of waiting for the stock reader.
     public static func activeStart(mask: UInt8 = 3, intervalMilliseconds: Int) throws -> Data {
         try requireProtocol(mask & 2 != 0 && mask <= 3, "Active light sampling needs the light sensor in the mask")
         try requireProtocol((100 ... 5000).contains(intervalMilliseconds), "Light sampling interval is outside 100...5000 ms")
@@ -59,7 +56,6 @@ public struct SensorCaptureSnapshot: Codable, Equatable, Sendable {
         }
     }
 
-    /// Revision 14 advertises `sensors.activeAls:1` with the accepted interval range.
     public static func advertisesActiveSampling(_ message: GMMessage) -> Bool {
         guard message.tlvs.count == 1, let object = try? StrictDeviceJSON.decode(message.tlvs[0].value, maximumBytes: 8192).object,
               let sensor = object["sensors"]?.object else { return false }
@@ -117,7 +113,6 @@ public struct SensorCaptureSnapshot: Codable, Equatable, Sendable {
 }
 
 public extension GMSession {
-    /// Starts a capture with active light sampling (revision 14 `activeAls`).
     func sensorCaptureActiveStart(mask: UInt8 = 3, intervalMilliseconds: Int, event: inout UInt8) throws -> SensorCaptureSnapshot {
         let body = try SensorCaptureCommand.activeStart(mask: mask, intervalMilliseconds: intervalMilliseconds)
         event = event == 255 ? 1 : event + 1

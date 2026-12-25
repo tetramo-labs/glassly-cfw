@@ -1,37 +1,22 @@
 #ifdef MM_WAKE_CONTROL
 #include "wake_control.h"
 #endif
-/* Opt-in cooked input, serialized exclusively by the stock display worker.
- * A hidden source-less image child tags ownership without allocating a canvas.
- * Polling retains records until a later ACK; there are no unsolicited sends.
- */
 #include "input.h"
 #define IP mm_graphics_native
-/* The stock head-raise detector's state byte: 0 level, 3 raised, 4 dropping below
- * its threshold. The detector ends a raise without a gesture unless the head dips
- * under -10 degrees, and the stock worker reports no second raise until its raise
- * timeout, so the observer reports the state's own transitions. */
+// external(MemoMind firmware): a raise ends without a gesture unless the head dips under -10 degrees, and no second raise is reported before the raise timeout.
 #ifndef MM_INPUT_HEAD_STATE
 #define MM_INPUT_HEAD_STATE (*(const volatile uint8_t *)(uintptr_t)0x0200f9d4u)
 #endif
-/* The stock wear sensor's last report, stored by its handler (0x04225a7c) before
- * the wear-detection setting is consulted: 1 worn, 0 not worn. The stock class 8
- * events exist only while that setting is on, so the observer reports this byte. */
 #ifndef MM_INPUT_WEAR_STATE
 #define MM_INPUT_WEAR_STATE (*(const volatile uint8_t *)(uintptr_t)0x02011a70u)
 #endif
 #ifdef MM_GESTURE_CONTROL
-/* The stock firmware detects a nod or shake only while a notification or call is
- * showing, and left/right only in its own list screens. Bit 0 of this byte is
- * nod/shake detection, bit 1 left/right; the detector runs one pair at a time. */
 #ifndef MM_INPUT_DETECTORS
 #include "flash_canary.h"
 #define MM_INPUT_DETECTORS (*(const volatile uint8_t *)(uintptr_t)0x0200f9afu)
-/* Argument 1 leaves out the stock 60 s timeout. */
 #define MM_INPUT_NOD_ON() ((void (*)(uint32_t))(uintptr_t)0x0422877cu)(1)
 #define MM_INPUT_NOD_OFF() ((void (*)(void))(uintptr_t)0x04228892u)()
 #define MM_INPUT_TURN(on) ((void (*)(uint32_t))(uintptr_t)0x042286a2u)(on)
-/* Boot-zeroed byte after the canary's own record. */
 #define MM_INPUT_WAKE_HITS (*(volatile uint8_t *)(uintptr_t)(MM_CANARY_REGISTRY+56))
 #define MM_INPUT_WAKE_READY() glassly_canary_layout_valid()
 #define MM_INPUT_VOICE_FLAGS (*(volatile uint8_t *)(uintptr_t)0x02013cceu)
@@ -84,8 +69,7 @@ static void input_detect_stop(input_owner *o,unsigned pairs) {
     if (o->detecting&pairs&DETECT_TURN) MM_INPUT_TURN(0);
     o->detecting&=(uint8_t)~pairs;
 }
-/* A stock notification turns nod/shake detection off when it closes, so the
- * wanted pair is asserted again. Nod/shake wins when both pairs are asked for. */
+// external(MemoMind firmware): a notification turns nod and shake detection off when it closes.
 static void input_detect(input_owner *o,uint32_t now) {
     unsigned want=o->mask&8u ? DETECT_NOD:o->mask&16u ? DETECT_TURN:0;
     if (o->detecting==want && (uint32_t)(now-o->detect_at)<INPUT_DETECT_PERIOD) return;
@@ -129,7 +113,7 @@ static void input_tick(void *timer) {
     if (!o || o->magic!=INPUT_MAGIC) return;
     uint32_t now=IP.now();
     if (IP.screen()!=o->parent || input_expired(o,now)) {
-        IP.image_delete(o->image); /* DELETE owns timer and owner destruction. */
+        IP.image_delete(o->image);
         return;
     }
 #ifdef MM_GESTURE_CONTROL
@@ -162,8 +146,6 @@ static input_owner *input_create(void *parent,uint8_t mask,uint32_t nonce,uint32
 #endif
     o->image=IP.image_create(parent);
     if (!o->image) {IP.free(o);return 0;}
-    /* Hidden still participates in child ownership and can invalidate/layout.
-     * Hide immediately, on the display task, without any image source/pixels. */
     glassly_input_hide(o->image);
     if (!IP.on_delete(o->image,input_deleted,o)) {
         IP.image_delete(o->image);IP.free(o);return 0;
@@ -172,8 +154,6 @@ static input_owner *input_create(void *parent,uint8_t mask,uint32_t nonce,uint32
     if (!o->timer) {IP.image_delete(o->image);return 0;}
     return o;
 }
-/* Stock head raise (2), lower (3) and raise timeout (5) are not recorded: the tick
- * reports the raise and the lower from the detector's state. */
 void glassly_input_observe(const void *envelope) {
     const uint8_t *e=envelope;
     if (!e || e[6] || e[7]) return;
@@ -194,11 +174,10 @@ void glassly_input_observe(const void *envelope) {
     input_owner *o=input_find(IP.screen());
     if (!o || !(o->mask&mask)) return;
     uint32_t now=IP.now();
-    if (input_expired(o,now)) return; /* Observer never deletes or renews. */
+    if (input_expired(o,now)) return;
     if (cls==3 && (id==2 || id==3 || id==5)) return;
     input_push(o,cls,id,now);
 }
-/* Bounded integer-only JSON; no printf import, no writable static storage. */
 typedef struct {char *text;size_t used;int failed;} input_writer;
 static void input_char(input_writer *w,char c) {
     if (w->used+1>=MM_INPUT_REPLY_BYTES) {w->failed=1;return;}

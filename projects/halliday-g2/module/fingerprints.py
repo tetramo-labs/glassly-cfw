@@ -13,7 +13,6 @@ import struct
 import sys
 
 HERE = Path(__file__).resolve().parent
-# Build 2279: the AP image runs in place from 0x10190000 and its read-only data is visible at image offset + RODATA.
 CODE = 0x10190000
 RODATA = 0x17EEC7FC
 CODE_BYTES = 16

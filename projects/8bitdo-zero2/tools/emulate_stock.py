@@ -16,7 +16,6 @@ from startup import reconstruct
 from memory_layout import POOLS
 
 BASE, RAM, STOP = 0x1018000, 0x20000, 0x1018100
-# Observed input bank/bit -> stock mask bit. Physical button labels unresolved.
 INPUTS = ((0, 1, 5), (0, 0, 4), (0, 9, 13), (0, 10, 12),
           (0, 5, 11), (1, 14, 9), (1, 10, 8), (1, 13, 7),
           (1, 12, 6), (1, 11, 0), (2, 4, 3), (2, 1, 10))
@@ -87,8 +86,6 @@ def verify_memory_pools(uc):
 
 
 def verify_input_gates(uc):
-    # Isolate the stock task's mode-5 branch. Only unrelated preamble calls
-    # are stubbed; both capacity routines and all gate branches execute stock.
     stubs = {0x101c418: 0, 0x101f0bc: 1, 0x101a92c: 0,
              0x101fba0: 0, 0x101fc18: 0}
     stops = {0x101f718: 'gpio', 0x1020544: 'alternate_input'}
@@ -132,8 +129,6 @@ def verify_input_gates(uc):
 
 
 def verify_timer(uc):
-    # Install the actual run-loop vtable and execute its stock initializer.
-    # Tick scale below is synthetic, not a measured wall-clock period.
     call(uc, 0x1024044, 0x1029158)
     uc.mem_write(0x2058d, b'\x0a')
     uc.mem_write(0x20640, struct.pack('<I', 100))
@@ -188,11 +183,11 @@ def verify_ble_lifecycle(uc):
         call(uc, 0x101986c)
         require(word(0x20f94) == 0 and word(0x20020) == 0, 'Event not fully consumed')
 
-    call(uc, 0x1023f24)  # Actual run-loop initializer; vtable set by timer checks.
+    call(uc, 0x1023f24)
     uc.mem_write(0x21ebc, bytes(24))
     uc.mem_write(0x2058d, b'\x0a')
     uc.mem_write(0x20640, struct.pack('<I', 100))
-    uc.mem_write(0x20648, struct.pack('<H', 0x2345))  # Synthetic returned handle.
+    uc.mem_write(0x20648, struct.pack('<H', 0x2345))
     uc.mem_write(0x20182, b'\x55')
     event(2)
     require(bytes(uc.mem_read(0x20682, 1)) == b'\x02', 'Event 2 did not set BLE state')
@@ -206,8 +201,6 @@ def verify_ble_lifecycle(uc):
     require(word(0x2063c) == 0 and uc.mem_read(0x21ed0, 1)[0] == 0, 'Matching write did not cancel timer')
     require(word(0x20198) == 0, 'Matching write did not clear idle counter')
 
-    # Concrete payload used by the bounded host keepalive experiment. The
-    # unmodified handler must consume the byte and reset both idle mechanisms.
     event(2)
     uc.mem_write(0x20198, struct.pack('<I', 0x12345678))
     event(8, struct.pack('<H', 0x2345) + b'\x00')
@@ -226,7 +219,7 @@ def verify_ble_lifecycle(uc):
         uc.mem_write(0x201dc, bytes((flags,)))
         uc.mem_write(0x20640, struct.pack('<I', word(0x21ec0)))
         restarts.clear()
-        call(uc, 0x1023e80)  # Actual run-loop iteration removes then fires timer.
+        call(uc, 0x1023e80)
         require(len(restarts) == expected, 'Watchdog guard behavior differs')
         watchdog_cases.append(dict(disconnected=disconnected, mode=mode, flags=flags,
                                    restart_entry_calls=len(restarts)))
@@ -255,31 +248,27 @@ def verify(data):
     records, regions, consumed = reconstruct(data)
     for address, expected in regions.items():
         require(bytes(uc.mem_read(address, len(expected))) == expected, 'Startup reconstruction differs from actual Thumb execution')
-    # Outside scatter regions, only the emulated stack may have been written.
     require(bytes(uc.mem_read(0x22b18, 0x2fe00 - 0x22b18)) == b'\xa5' * (0x2fe00 - 0x22b18), 'Startup wrote outside declared regions')
     startup_hash = hashlib.sha256(uc.mem_read(RAM, 0x2b18)).hexdigest()
     memory_pools = verify_memory_pools(uc)
 
-    uc.mem_map(0xf8000, 0x1000)  # Simulated GPIO only; never physical memory.
+    uc.mem_map(0xf8000, 0x1000)
     for bits in range(1 << len(INPUTS)):
         expected = gpio(uc, bits)
         require(call(uc, 0x101f64c) == expected, f'GPIO mismatch for {bits:03x}')
-    # All unused bank bits driven low must still yield an empty input mask.
     used = [0, 0, 0]
     for bank, pin, _ in INPUTS:
         used[bank] |= 1 << pin
     uc.mem_write(0xf873c, struct.pack('<3H', *used))
     require(call(uc, 0x101f64c) == 0, 'Unused pins affected button mask')
 
-    # The stock predicate is movs r0,#1; bx lr. Earlier experiments forced it
-    # to zero, exercising an unreachable resample branch. Check the real path.
     require(data[0x709c:0x70a0] == bytes.fromhex('01207047'), 'Input predicate changed')
     require(call(uc, 0x101f09c) == 1, 'Stock predicate did not return one')
     delay_calls = []
 
     def observe_delay(emu, address, size, _):
         delay_calls.append(address)
-        emu.emu_stop()  # Unexpected path is a failure, never substituted behavior.
+        emu.emu_stop()
 
     hook = uc.hook_add(UC_HOOK_CODE, observe_delay, begin=0x101b238, end=0x101b238)
     uc.mem_write(0x20150, bytes.fromhex('a55aa55a'))
@@ -290,13 +279,13 @@ def verify(data):
     require(not delay_calls, 'Stock input unexpectedly used delay/resample')
     uc.hook_del(hook)
 
-    uc.mem_map(0xc0000, 0x10000)  # Simulated radio shared memory; no radio executes.
+    uc.mem_map(0xc0000, 0x10000)
     uc.mem_write(0x20034, struct.pack('<I', 0x24000))
-    uc.mem_write(0x20038, b'\0')  # Explicitly exclude sleep/wake handshake.
+    uc.mem_write(0x20038, b'\0')
     input_gates = verify_input_gates(uc)
     timer = verify_timer(uc)
     ble_lifecycle = verify_ble_lifecycle(uc)
-    packet = bytes.fromhex('0e00 4703000200000000')  # Opaque bytes, no BLE semantics asserted.
+    packet = bytes.fromhex('0e00 4703000200000000')
     uc.mem_write(0x24200, packet)
     size, count, exact_fill = 32, 0, 0
     for read in range(size):

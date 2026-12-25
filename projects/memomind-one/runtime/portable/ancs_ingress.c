@@ -1,4 +1,3 @@
-/* MIT. H001Y 1.0.3.127 pre-stock ANCS event adapter. */
 #include "ancs_ingress.h"
 static uint32_t u16(const uint8_t *p){return p[0]|((uint32_t)p[1]<<8);}
 static uint32_t u32(const uint8_t *p){return u16(p)|(u16(p+2)<<16);}
@@ -76,7 +75,6 @@ int mm_ancs_ingress_event(mm_ancs_ingress *s,uint16_t event,const uint8_t *p,siz
     }
     if(p[6]==1){
         if(!app_valid(b,bn))return reject(s);
-        /* Build chunks directly; no 1024-byte native stack buffer. */
         uint8_t *copy=s->relay->platform.allocate(s->relay->platform.user,bn+1);
         if(!copy)return reject(s);
         copy[0]=1;for(size_t i=0;i<bn;i++)copy[i+1]=b[i];

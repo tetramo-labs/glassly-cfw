@@ -1,4 +1,3 @@
-// Host stub for the subset of the AB202x charger driver used by the board.
 typedef enum {
     CHARGE_DC_STATUS_OFF, CHARGE_DC_STATUS_ONLINE_BUT_ERR, CHARGE_DC_STATUS_ONLINE
 } CHARGE_DC_STATUS_TYPEDEF;

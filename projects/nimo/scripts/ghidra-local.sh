@@ -1,5 +1,4 @@
 #!/bin/sh
-# Task-local Ghidra installation and settings; no global Java or Ghidra setup.
 set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export JAVA_HOME=/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home

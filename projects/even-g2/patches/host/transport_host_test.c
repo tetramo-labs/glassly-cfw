@@ -1,12 +1,3 @@
-/* SID-0xf0 message transport on the host: two simulated lenses (left is the
- * BLE ingress, right hangs off the frame bridge), a host zlib inflater and
- * stubbed stock entry points. Covers revision 41's subset-lens records: a
- * both-lens stream whose records each address one lens draws exactly one ACK
- * per lens, at the record's ordinal, and a record outside the stream's lens
- * set still NACKs.
- *
- *   cc -std=c11 -O1 -Wall -Ipatches -o /tmp/transport_host_test patches/host/transport_host_test.c -lz
- */
 #include <stdint.h>
 #include "utils.c"
 #include "memory.h"
@@ -22,9 +13,8 @@ static uint32_t g_slept[2];
 #define FW_MS_TICK (g_tick[g_here - 1])
 static void pass(uint32_t ms) { g_tick[0] += ms; g_tick[1] += ms; }
 
-/* ---- two lenses ------------------------------------------------------------ */
-static customCfwContext g_ctx[2];               /* index = lens bit - 1 */
-static uint8_t g_here = CFW_MESSAGE_LEFT;       /* the lens whose code is running */
+static customCfwContext g_ctx[2];
+static uint8_t g_here = CFW_MESSAGE_LEFT;
 static customCfwContext *peekCustomCfwContext(void) { return &g_ctx[g_here - 1]; }
 static customCfwContext *getCustomCfwContext(void) { return &g_ctx[g_here - 1]; }
 static int stub_delay(uint32_t ms);
@@ -34,7 +24,6 @@ static uint32_t stub_lens_side(void) { return g_here == CFW_MESSAGE_RIGHT ? 1 : 
 static uint32_t stub_stock_receive(uint8_t pipe, const uint8_t *p, uint16_t n) { (void)pipe; (void)p; (void)n; return 77; }
 static uint32_t stub_stock_bridge(uint32_t id, const uint8_t *p, uint32_t n, uint16_t e) { (void)id; (void)p; (void)n; (void)e; return 78; }
 
-/* Bridge envelopes queued toward the other lens, delivered by the test. */
 typedef struct { uint8_t body[300]; uint16_t len; uint8_t from; uint32_t due; } envelope;
 static uint32_t g_bridge_ms;
 static envelope g_bridge[32];
@@ -49,7 +38,6 @@ static int stub_bridge_send(uint16_t sid, const uint8_t *body, uint16_t len, voi
     g_bridge_n++;
     return 0;
 }
-/* Notifications the phone sees (only the left lens, the BLE ingress, sends). */
 typedef struct { uint8_t body[300]; uint16_t len; } notification;
 static notification g_ble[32];
 static unsigned g_ble_n;
@@ -79,7 +67,6 @@ static void stub_free(void *p) { if (p) g_live--; free(p); }
 #define CFW_ZINFLATE(s) inflate((z_stream *)(s), Z_NO_FLUSH)
 #define CFW_ZEND(s) inflateEnd((z_stream *)(s))
 
-/* What each lens's handler saw, in order. */
 typedef struct { uint8_t body[64]; uint16_t len; uint32_t start, at; } handled;
 static handled g_handled[2][16];
 static unsigned g_handled_n[2];
@@ -100,7 +87,6 @@ int cfw_message_received(const uint8_t *data, uint16_t size, uint16_t checksum, 
 
 #include "message_transport.c"
 
-/* ---- phone side ------------------------------------------------------------ */
 static uint8_t g_stream[2048];
 static unsigned g_stream_len;
 static z_stream g_deflate;
@@ -109,7 +95,6 @@ static void phone_reset_context(void) {
     if (g_deflate_ready) deflateEnd(&g_deflate);
     g_deflate_ready = 0;
 }
-/* One record: [flags][len LE16][crc LE16][body]; compressed bodies end in a SYNC_FLUSH. */
 static void record(uint8_t lenses, int compressed, int reset_context, const uint8_t *msg, uint16_t len) {
     uint8_t body[1024];
     uint32_t n = len;
@@ -139,8 +124,6 @@ static void record(uint8_t lenses, int compressed, int reset_context, const uint
     memcpy(out + 5, body, n);
     g_stream_len += 5 + n;
 }
-/* The stream as SID-0xf0 packets of `chunk` stream bytes, delivered to the
- * left lens, with every bridge envelope relayed until both lenses are idle. */
 static void deliver_one(void) {
     envelope e = g_bridge[0];
     for (unsigned i = 1; i < g_bridge_n; i++) g_bridge[i - 1] = g_bridge[i];
@@ -193,7 +176,6 @@ static void send_stream(uint8_t options, uint8_t stream_id, unsigned chunk) {
     g_stream_len = 0;
 }
 
-/* ---- assertions ------------------------------------------------------------ */
 static void reset(void) {
     for (unsigned l = 0; l < 2; l++) {
         g_here = (uint8_t)(l + 1);
@@ -211,9 +193,6 @@ static void reset(void) {
     phone_reset_context();
     g_stream_len = 0;
 }
-/* Index of the one reply matching, or -1. Reply order depends on packet
- * splits (the left lens answers its own records before the bridge delivers
- * the right lens's), so the assertions below look replies up. */
 static int ack(uint8_t kind, uint8_t stream, uint16_t ordinal, uint8_t lens) {
     int found = -1;
     for (unsigned i = 0; i < g_ble_n; i++) {
@@ -242,10 +221,6 @@ static const uint8_t LEFT_MSG[] = {38, 1, 2, 3, 4, 'L'};
 static const uint8_t RIGHT_MSG[] = {38, 1, 2, 3, 4, 'R'};
 static const uint8_t BOTH_MSG[] = {38, 1, 2, 3, 4, 'B', 'B'};
 
-/* A both-lens stream of [left-only, right-only]: one ACK per lens, ordinals 0
- * and 1. The phone frames every exclusive record, and the record after it,
- * with RESET_CONTEXT (G2CfwTransport.Encoder), so the lens a record addresses
- * always sees a reset even when it skipped the stream's earlier records. */
 static void subset_records(unsigned chunk) {
     reset();
     record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
@@ -259,8 +234,6 @@ static void subset_records(unsigned chunk) {
     assert(ack(CFW_MESSAGE_ACK, 0x10, 1, CFW_MESSAGE_RIGHT) >= 0);
     assert(g_ctx[0].nack_count == 0 && g_ctx[1].nack_count == 0);
 
-    /* The ordinal keeps counting across skipped records: a both-lens record
-     * after the pair is ordinal 2 on both lenses, in the same stream. */
     record(CFW_MESSAGE_RIGHT, 0, 1, RIGHT_MSG, sizeof RIGHT_MSG);
     record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
     record(CFW_MESSAGE_BOTH, 0, 1, BOTH_MSG, sizeof BOTH_MSG);
@@ -275,7 +248,6 @@ static void subset_records(unsigned chunk) {
     assert(g_handled_n[0] == 3 && g_handled_n[1] == 3);
     assert(saw(CFW_MESSAGE_LEFT, 1, LEFT_MSG, sizeof LEFT_MSG) && saw(CFW_MESSAGE_RIGHT, 1, RIGHT_MSG, sizeof RIGHT_MSG));
     assert(saw(CFW_MESSAGE_LEFT, 2, BOTH_MSG, sizeof BOTH_MSG) && saw(CFW_MESSAGE_RIGHT, 2, BOTH_MSG, sizeof BOTH_MSG));
-    /* An ACK history never names a record its lens skipped. */
     for (unsigned i = 0; i < g_ble_n; i++) {
         const uint8_t *b = g_ble[i].body;
         uint16_t skipped = b[4] == CFW_MESSAGE_LEFT ? 0 : 1;
@@ -284,7 +256,6 @@ static void subset_records(unsigned chunk) {
     }
 }
 
-/* A record addressed to a lens outside the stream's options still NACKs, as does an empty lens set. */
 static void outside_records(void) {
     reset();
     record(CFW_MESSAGE_RIGHT, 0, 1, RIGHT_MSG, sizeof RIGHT_MSG);
@@ -301,15 +272,12 @@ static void outside_records(void) {
     assert(ack(CFW_MESSAGE_NACK, 0x31, 0, CFW_MESSAGE_LEFT) >= 0 && ack(CFW_MESSAGE_NACK, 0x31, 0, CFW_MESSAGE_RIGHT) >= 0);
     assert(g_ctx[0].nack_reason == CFW_NACK_FLAGS && g_ctx[1].nack_reason == CFW_NACK_FLAGS);
 
-    /* A left-only stream to a left-only record: unchanged. */
     reset();
     record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
     send_stream(CFW_MESSAGE_LEFT, 0x32, 64);
     assert(g_ble_n == 1 && ack(CFW_MESSAGE_ACK, 0x32, 0, CFW_MESSAGE_LEFT) >= 0 && g_handled_n[0] == 1 && g_handled_n[1] == 0);
 }
 
-/* Compressed exclusive records as the phone frames them (fresh context each),
- * then a shared context that the skipping lens never touched. */
 static void compressed_records(unsigned chunk) {
     reset();
     record(CFW_MESSAGE_LEFT, 1, 1, LEFT_MSG, sizeof LEFT_MSG);
@@ -322,8 +290,6 @@ static void compressed_records(unsigned chunk) {
     assert(saw(CFW_MESSAGE_LEFT, 0, LEFT_MSG, sizeof LEFT_MSG) && saw(CFW_MESSAGE_LEFT, 1, BOTH_MSG, sizeof BOTH_MSG));
     assert(saw(CFW_MESSAGE_RIGHT, 0, RIGHT_MSG, sizeof RIGHT_MSG) && saw(CFW_MESSAGE_RIGHT, 1, BOTH_MSG, sizeof BOTH_MSG));
 
-    /* A plain right-only record between two records of one shared context:
-     * the left lens skips it and continues the context it was in. */
     g_ble_n = 0;
     record(CFW_MESSAGE_BOTH, 1, 0, BOTH_MSG, sizeof BOTH_MSG);
     record(CFW_MESSAGE_RIGHT, 0, 0, RIGHT_MSG, sizeof RIGHT_MSG);
@@ -338,9 +304,6 @@ static void compressed_records(unsigned chunk) {
     assert(g_ctx[0].nack_count == 0 && g_ctx[1].nack_count == 0);
 }
 
-/* A skipped record leaves the lens's context alone: a fresh stream whose
- * first record the right lens skips still needs the right lens's own first
- * record to carry RESET_CONTEXT (the phone always does). */
 static void skipped_reset_is_not_borrowed(void) {
     reset();
     record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
@@ -351,7 +314,6 @@ static void skipped_reset_is_not_borrowed(void) {
     assert(g_ctx[0].nack_count == 0 && g_ctx[1].nack_reason == CFW_NACK_CONTEXT);
 }
 
-/* A handler failure on the addressed lens NACKs only there; the other lens's record is unaffected. */
 static void handler_failure(void) {
     reset();
     record(CFW_MESSAGE_LEFT, 0, 1, LEFT_MSG, sizeof LEFT_MSG);
@@ -467,9 +429,6 @@ static void an_unfinished_stream_drops_its_parked_half(void) {
     assert(g_handled_n[0] == 1 && g_handled_n[1] == 1 && ack(CFW_MESSAGE_ACK, 0x30, 0, CFW_MESSAGE_LEFT) >= 0 && clean());
 }
 
-/* The table CRC against the bitwise CRC-16/CCITT-FALSE it replaced. Two bytes
- * from the initial value reach every 16-bit state, and a third byte steps each
- * of them by every byte value, so all inputs of any length agree by induction. */
 static uint16_t ref_crc_step(uint16_t crc, uint8_t byte) {
     crc ^= (uint16_t)byte << 8;
     for (unsigned bit = 0; bit < 8; ++bit)

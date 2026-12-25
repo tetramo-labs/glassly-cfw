@@ -1,7 +1,5 @@
 import Foundation
 
-/// A connected byte stream. Reads may return partial or multiple protocol frames.
-/// Throw on EOF; callers never retry an ambiguous write or transaction.
 public protocol MemoMindTransport: AnyObject {
     func read(timeout: TimeInterval) throws -> Data
     func write(_ data: Data) throws
@@ -70,7 +68,6 @@ public struct GMMessage: Equatable {
 
 public enum GMCodec {
     public static let maximumLogicalLength = 80 * 1024
-    /// Default/public body is 503 bytes. H001Y ingress explicitly uses 642.
     public static func frames(event: UInt8, service: UInt8, command: UInt8,
                               body: Data = Data(), fragmentPayload: Int = 503) throws -> [Data]
     {
@@ -106,7 +103,6 @@ public enum GMCodec {
     }
 }
 
-/// Reply-side 503-byte fragments; accepts legacy repeated FA only when requested.
 public final class GMStream {
     public let legacyRepeatFA: Bool
     public let fragmentACKs: Bool
@@ -121,7 +117,6 @@ public final class GMStream {
         buffer.removeAll(); body.removeAll(); key = nil; fragment = 0
     }
 
-    /// head/logical length/event/service/command
     private static func describe(_ head: UInt8, _ key: [UInt32]) -> String {
         String(format: "%02X/%u/%u/%u/%u", head, key[0], key[1], key[2], key[3])
     }
@@ -178,7 +173,6 @@ public enum OTACodec {
         return Data([0x70, 0x07, 0x6E, flags, command] + beBytes(UInt32(parameters.count + 1), 2) + [sequence]) + parameters + Data([0x33])
     }
 
-    /// RFC1952/zlib CRC32, initial and final XOR FFFFFFFF.
     public static func crc32(_ data: Data) -> UInt32 {
         var crc: UInt32 = 0xFFFF_FFFF
         for byte in data {

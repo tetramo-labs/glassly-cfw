@@ -1,5 +1,3 @@
-/* Host ownership/scheduling tests. Native routines are explicit mocks, not an
- * assertion that stock LVGL handles OOM gracefully. ASan/UBSan catch lifetimes. */
 #include "graphics.h"
 #include <stdint.h>
 static uint8_t head_state,wear_state;
@@ -18,7 +16,7 @@ static void turn(unsigned on) {if(on){turn_on++;if(!detect_refused)detectors|=2;
 #define MM_INPUT_WAKE_READY() (!wake_unready)
 #define MM_INPUT_VOICE_FLAGS voice_flags
 #endif
-#include "../input.c" /* Production TU included for explicit sequence-exhaustion boundary injection. */
+#include "../input.c"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -208,9 +206,6 @@ static void filter_and_masks(void) {
     subscribe(123,3,"ok");assert(images->hidden && !images->source && own_allocations==1);
     input_owner *o=current();assert(o && !o->count && !o->sequence);
     now_value=99;
-    /* All class byte/id combinations: only 80 combinations admitted, including
-     * the four high-bit aliases of each known low-six-bit class; the head raise,
-     * lower and raise timeout (class 3 ids 2, 3 and 5) of each alias are not. */
     for(unsigned cls=0;cls<256;cls++) for(unsigned id=0;id<65536;id++) observe(cls,id,0);
     assert(o->sequence==80 && o->count==32 && o->drops==48 && o->ack==0);
     for(unsigned cls=2;cls<=3;cls++) for(unsigned len=1;len<65536;len++) observe(cls,cls==2?0x1f7b:1,len);
@@ -328,7 +323,6 @@ static void overflow_and_sequence_exhaustion(void) {
     assert(o->count==32 && o->sequence==40 && o->drops==8 && o->records[o->head].sequence==9);
     poll(7,1,"ok");assert(o->count==32 && o->ack==1);
     poll(7,16,"ok");assert(o->count==24 && o->records[o->head].sequence==17);
-    /* Explicit internal boundary injection, not a wire operation. */
     o->head=0;o->count=0;o->sequence=UINT32_MAX-1;o->ack=UINT32_MAX-1;o->drops=UINT32_MAX-1;
     now_value=UINT32_MAX;o->renewed=now_value;
     observe(2,0x1fb9,0);assert(o->sequence==UINT32_MAX && o->count==1 && o->exhausted);
@@ -342,18 +336,18 @@ static void lifecycle_and_failures(void) {
     for(unsigned scenario=0;scenario<5;scenario++) {
         clear_all();now_value=UINT32_MAX-100;launcher=0;subscribe(1,3,"ok");
         input_owner *o=current();assert(o && images->hidden);now_value=100;
-        tick_once();observe(2,0x1f7b,0);assert(o->sequence==1); /* no launcher guard */
+        tick_once();observe(2,0x1f7b,0);assert(o->sequence==1);
         if(scenario==0) {now_value=o->renewed+29999u;tick_once();assert(images);
             now_value++;observe(2,0x1f7b,0);assert(o->sequence==1);tick_once();}
         else if(scenario==1) {now_value=o->renewed+30000u;poll(1,0,"no-session");}
         else if(scenario==2) {screen_value=(void *)0x5678;observe(2,0x1f7b,0);assert(o->sequence==1);tick_once();}
-        else if(scenario==3) delete_image(images); /* stock ancestor DELETE */
+        else if(scenario==3) delete_image(images);
         else {now_value+=20000;subscribe(1,3,"ok");now_value+=29999;tick_once();assert(images);stop(1,"ok");}
         assert(!images && !timers && !own_allocations);
     }
     for(unsigned failure=0;failure<6;failure++) {
         clear_all();
-        if(failure==0)fail_alloc_number=2; /* job succeeds, owner allocation fails */
+        if(failure==0)fail_alloc_number=2;
         if(failure==1)fail_image=1;
         if(failure==2)fail_event=1;
         if(failure==3)fail_timer=1;
@@ -361,7 +355,7 @@ static void lifecycle_and_failures(void) {
         if(failure==5)screen_value=0;
         subscribe(1,3,"allocation-failed");assert(!images && !timers && !own_allocations);
     }
-    clear_all();fail_alloc_number=3; /* JSON buffer failure after committed creation */
+    clear_all();fail_alloc_number=3;
     subscribe(1,3,"allocation-failed");assert(current());fail_alloc_number=0;
     subscribe(1,3,"ok");stop(1,"ok");
     clear_all();subscribe(1,3,"ok");fail_json=1;fail_status=1;

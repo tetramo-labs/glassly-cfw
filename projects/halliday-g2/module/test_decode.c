@@ -1,4 +1,3 @@
-/* Host test: frame.py output through glf_blit and glf_blit_rect into a fake 688x660 page. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,7 +57,6 @@ int main(int argc, char **argv) {
     CHECK(glf_blit(&p565, one, 2) == 0);
     CHECK(f565[90 * PW * 2 + 24 * 2] == 0xe0 && f565[90 * PW * 2 + 24 * 2 + 1] == 0x07);
 
-    /* A rectangle repaints only its own area of the page and leaves the rest of the frame alone. */
     CHECK(glf_blit(&pg, frame + GLF_HDR, fn - GLF_HDR) == 0);
     unsigned rn;
     uint8_t *rect = slurp(argv[3], &rn);
@@ -80,7 +78,6 @@ int main(int argc, char **argv) {
     CHECK(bad == 0);
     for (int i = 0; i < 64; i++) CHECK(fb[STRIDE * PH + i] == 0xAA);
 
-    /* Runs shorter than the rectangle leave the rest of it black; runs past it are ignored. */
     uint8_t shortrun[] = { 3, 0x80 };
     CHECK(glf_blit_rect(&pg, 0, 0, 2, 2, shortrun, 2) == 0);
     CHECK(fb[90 * STRIDE + 24 * 3 + 1] == 0x80 && fb[90 * STRIDE + 25 * 3 + 1] == 0x80);
@@ -90,7 +87,6 @@ int main(int argc, char **argv) {
     CHECK(glf_blit_rect(&pg, 638, 479, 2, 1, longrun, 2) == 0);
     CHECK(fb[(90 + 479) * STRIDE + (24 + 639) * 3 + 1] == 0x70 && fb[(90 + 479) * STRIDE + (24 + 640) * 3 + 1] == 0);
 
-    /* A rectangle that leaves the frame is refused without writing. */
     memset(fb, 0x55, 32);
     CHECK(glf_blit_rect(&pg, 639, 0, 2, 1, longrun, 2) < 0 && glf_blit_rect(&pg, 0, 479, 1, 2, longrun, 2) < 0);
     CHECK(glf_blit_rect(&pg, 640, 0, 1, 1, longrun, 2) < 0 && glf_blit_rect(&pg, 0, 0, 0, 1, longrun, 2) < 0);

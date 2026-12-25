@@ -83,7 +83,6 @@ final class RecordDeflater {
     }
 }
 
-/// Serialized session; any failed or ambiguous send poisons it. No automatic retries.
 public final class GraphicsRecordSession {
     private let session: GMSession
     private let deflater: RecordDeflater

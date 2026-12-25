@@ -62,16 +62,13 @@ class BundleTests(unittest.TestCase):
         m=BundleMachine();reset=bytes([0xa9,23,0,1,0,0]);put=bytearray(epoch_packet(S.put_packet(),23,2));put[0]|=128
         show=bytearray(epoch_packet(S.show_packet(),23,3));show[0]|=128
         hide_no_tag=bytes([0xa7,23,0,4,0,0,0]);state=bytes([0xa8,23,0])+bytes(6)
-        # Render SHOW into shared shadow without intermediate native presentation.
         cache,v=m.bundle(wire([reset,bytes(put),bytes(show),hide_no_tag,state,bytes([0xa4,0])]))
         self.assertEqual(len(m.image_sources),1);self.assertEqual(m.pixel(6,6),7);self.assertEqual(cache[0],40);self.assertEqual(len(v),1)
-        # Two assetPUTs, image19 and cachedfont20 use normalized highbit opcodes.
         image=bytes([1,1,0x17]);font=struct.pack('<96I',*([384]*96))+image
         image_draw=bytes([0x93])+struct.pack('<IhhB',1,10,10,15)
         text_draw=bytes([0x94])+struct.pack('<IhhBB',2,20,20,15,1)+b' '
         n=len(m.image_sources);cache,v=m.bundle(wire([asset(23,5,1,0,image,True),asset(23,6,2,1,font,True),image_draw,text_draw]))
         self.assertEqual(cache[0],37);self.assertEqual(len(v),1);self.assertEqual(len(m.image_sources),n+1);self.assertEqual(m.pixel(10,10),7);self.assertEqual(m.pixel(20,20),7)
-        # Late failure suppresses scratch response but does not roll back assetPUT.
         cache,v=m.bundle(wire([asset(23,7,3,0,image),R.packet(599,349,0,0,2,2)]));self.assertIsNone(cache);self.assertEqual(v[0]['result'],'invalid')
         m.send_scene(bytes([19])+struct.pack('<IhhB',3,30,30,15));self.assertEqual(m.pixel(30,30),7)
         m.assert_clear()
@@ -81,7 +78,6 @@ class BundleTests(unittest.TestCase):
         cache,v=m.bundle(wire([hide(m.epoch,tag) for tag in tags]))
         self.assertEqual(cache[0],39);self.assertEqual(len(v),257);self.assertEqual([x['tag'] for x in v[1:]],[initial,*tags])
         self.assertEqual(len(m.image_sources),n+1);self.assertEqual(m.owned_live(),old)
-        # Successful flush leaves neither borrowed collector pointer nor heap live.
         m.assert_clear()
     def test_single_segment_fills_exact_two_tag_capacity(self):
         m=BundleMachine();m.establish();m.send_scene(S.animate_packet());pending=m.request_number
@@ -111,8 +107,6 @@ class BundleTests(unittest.TestCase):
         malformed=[b'\x08\x01',b'\x08\x01\0\0',b'\x08\x01\xff\xff\x24',wire([b'\x08\0']),wire([b'\x88\0']),wire([b'\x0b']),wire([b'\x0f'+bytes(6)]),wire([b'\x85\0'])]
         for data in malformed:
             _,v=m.bundle(data);self.assertEqual(v[0]['result'],'invalid');self.assertEqual(m.pixels(),old);self.assertEqual(len(m.image_sources),n)
-        # Every existing core-owned span is rejected before prepare/collector use
-        # when invoking the public session API directly.
         m.establish();owner=m.images[next(iter(m.images))]['owner'];session=owner+32;pixels=m.image_sources[-1][4]+64
         snapshots={p:m.read(p,m.allocations[p]['size']) for p in m.owned_live()};count=0
         for p,data in snapshots.items():

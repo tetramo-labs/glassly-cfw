@@ -27,21 +27,10 @@ PACKAGE = "com.halliday.oasis"
 MMKV = f"/data/data/{PACKAGE}/app_flutter/mmkv/mmkv.default"
 DEVELOPER = "GLASSLY_FLASHER_DEVELOPER"
 MIN_BATTERY = 50
-# The startup hook runs this in the background. While /data/glassly.dev exists it runs each NuttShell script that
-# arrives as /tmp/glassly.cmd, which is how a computer gets a shell on glasses that have no USB data line. A NuttShell
-# script stops at the first failing command unless it starts with `set +e`, and each command script runs as a
-# background task so one that hangs leaves the loop running.
 DEVELOPMENT = "/data/glassly.dev"
-# A testing aid, on only after the `watchdog on` command: while this script exists the glasses restart themselves
-# every WATCH_SECONDS in which no command arrived, so a session that lost them gets them back without anyone pressing
-# the power button. The startup script that `hook` and the phone app store never starts it; `watchdog on` stores
-# WATCH_AGENT in its place and `watchdog off` puts AGENT back.
 WATCHDOG, KEEPALIVE, WATCH_SECONDS = "/data/glassly.watch", "/tmp/glassly.keep", 300
 WATCH = (f"set +e\nwhile [ -f {WATCHDOG} ]\ndo\nsleep {WATCH_SECONDS}\nif [ -f {KEEPALIVE} ]\nthen\nrm {KEEPALIVE}\n"
          f"else\nif [ -f {WATCHDOG} ]\nthen\nreboot\nfi\nfi\ndone\n").encode()
-# The native module draws frames that arrive as /data2/upload/g.fr. It loads LOAD_DELAY seconds after startup so
-# that a module that takes the glasses down still leaves time to delete it over Bluetooth and FTP: nothing run from
-# a startup shell task can keep a marker, because writing /data from one takes the glasses down too.
 MODULE, LOADER, LOAD_DELAY = "/data/glassly.o", "/data/glassly.load", 45
 MODULE_FILE = Path(__file__).resolve().parents[2] / "projects" / "halliday-g2" / "module" / "glassly.o"
 MODULE_REVISION = "3"

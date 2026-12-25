@@ -1,4 +1,3 @@
-/* Real bundle/session/core/native adapter; test-only native callbacks captured. */
 #define main legacy_graphics_main
 #include MM_BUNDLE_MOCKS_SOURCE
 #undef main
@@ -27,12 +26,10 @@ static void collection(void){
     assert(source_calls==presents+1 && own_allocations==owned && history_count==257);
     assert(strstr(history[0],"replyHex\":\"27") && tag(history[1])==100);
     for(unsigned i=0;i<255;i++)assert(tag(history[i+2])==1+i%2);
-    /* Collector allocation failure occurs before prepare/dispatch or takeover. */
     setup_animation();owned=own_allocations;presents=source_calls;
     fail_alloc_number=alloc_attempts+2;submit(p,n);assert(history_count==1 && strstr(history[0],"allocation-failed"));
     assert(own_allocations==owned && source_calls==presents);fail_alloc_number=0;
     now_value+=400;history_count=0;tick_once();assert(history_count==1 && tag(history[0])==100);
-    /* Existing display owner; fail specifically the display collector reserve. */
     setup_animation();uint8_t e=52;assert(!command(p,n,1,&e));free_value=32768+1019;history_count=0;presents=source_calls;deliver();
     assert(history_count==1 && strstr(history[0],"allocation-failed") && source_calls==presents);free_value=1024*1024;
     now_value+=400;history_count=0;tick_once();assert(history_count==1 && tag(history[0])==100);
@@ -44,10 +41,8 @@ static void empty_pending_and_failure(void){
     now_value+=400;history_count=0;tick_once();assert(history_count==1 && tag(history[0])==100);
     uint8_t hide[]={39,23,0,17,0,4,0},badrect[17]={9};uint8_t p[64]={8,2};size_t n=add(p,2,hide,sizeof hide);n=add(p,n,badrect,sizeof badrect);
     presents=source_calls;submit(p,n);assert(source_calls==presents && history_count==2 && strstr(history[0],"invalid") && tag(history[1])==17 && !strstr(history[0],"replyHex"));
-    /* cache -> highbit raster preserves final scratch; count0 clears it. */
     uint8_t reset[]={0xa9,23,0,19,0,0},empty[]={0xa4,0};p[1]=2;n=add(p,2,reset,sizeof reset);n=add(p,n,empty,sizeof empty);submit(p,n);
     assert(history_count==1 && strstr(history[0],"replyHex\":\"29"));submit(zero,sizeof zero);assert(history_count==1 && !strstr(history[0],"replyHex"));
-    /* Final response creation failure cannot leak the collected tag buffer. */
     int owned=own_allocations;fail_json=1;p[1]=1;n=add(p,2,hide,sizeof hide);submit(p,n);assert(own_allocations==owned);fail_json=0;
     clear_all();
 }
@@ -83,8 +78,6 @@ static void final_scratch_clear(void){
     mm_raster r={frame,105000,600,350,300};assert(!mm_scene_session_init(s,&h,&r,170*1024,48*1024,64*1024));
     uint8_t empty[]={8,0};assert(!mm_scene_session_dispatch(s,empty,2) && !core_allocs && core_presents==1);
     uint8_t reset[]={41,23,0,1,0,0};assert(!mm_scene_session_dispatch(s,reset,sizeof reset) && s->core.cache_reply_len==13);
-    /* Public portable core permits a smaller link capacity. STATE cannot fit
-     * a page and clears earlier RESET scratch; following raster preserves zero. */
     s->core.cache_reply_cap=20;uint8_t state[]={40,0,0,0,0,0,0,0,0},raster[]={36,0},p[64]={8,3};
     size_t n=add(p,2,reset,sizeof reset);n=add(p,n,state,sizeof state);n=add(p,n,raster,sizeof raster);
     unsigned before=core_presents;int result=mm_scene_session_dispatch(s,p,n);

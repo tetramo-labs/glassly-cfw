@@ -43,7 +43,6 @@ def main():
         require(len(backup) == SIZE and classify(backup) != 'unknown', 'The backup is not a complete read of a known Gamebrick image')
         print(f'Backup carries the {classify(backup)} application.', flush=True)
     if args.mode != 'backup':
-        # Verify both applications before touching the controller.
         oem = oem_application(oem_archive(args.oem_zip)) if args.oem_zip else oem_application()
         custom = custom_application(oem if args.oem_zip else None)
         print('Official and Glassly applications verified.', flush=True)
@@ -65,7 +64,6 @@ def main():
             require(first == second, 'Backups differ; do not flash')
             report = {'sha256': digest(first), 'state': classify(first), 'passes_match': True, 'flash_modified': False}
         else:
-            # program_live reads twice, keeps the live storage and refuses any other difference.
             planned = {}
             def source_and_target(current):
                 planned.update(plan(current, oem, args.mode, custom, backup, device.flash_id, args.unverified_kind_developer_only))

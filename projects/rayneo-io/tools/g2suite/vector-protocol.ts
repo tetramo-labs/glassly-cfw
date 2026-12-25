@@ -1,14 +1,9 @@
-/** Revision 38 path/rotation helpers on the object cache. No mobile dependencies; mirrors patches/VECTOR_PROTOCOL.md. */
 import { EASE, hash31, ops, pathRecord, putObject, record as geometricRecord, show, type Ref } from "./object-cache";
 export { u16, i16, u32 } from "./object-cache";
 function integer(v: number, min: number, max: number, name: string): number {
   if (!Number.isInteger(v) || v < min || v > max) throw new Error(`${name} outside ${min}..${max}: ${v}`);
   return v;
 }
-/** sid 0x09 field 101 framebuffer control, paired with a basic-settings read.
- * The firmware applies control before decoding the stock message. The read
- * body (field 4) makes it send the reply that the demo waits for; field 101
- * alone changes the lease silently and does not produce an ACK. */
 export function framebufferLease(op: 5 | 6, magic: number): Uint8Array {
   integer(op, 5, 6, "framebuffer lease operation");
   integer(magic, 0, 255, "request id");
@@ -16,9 +11,7 @@ export function framebufferLease(op: 5 | 6, magic: number): Uint8Array {
   return Uint8Array.from([8, 2, 16, ...id, 0x22, 2, 8, 1, 0xaa, 6, 6, 70, 67, 1, op, 1, 0]);
 }
 
-/** A scene slot as the fixtures address it: slot n is object id n + 1. */
 export const slotId = (n: number) => integer(n, 0, 255, "slot") + 1;
-/** An object definition for `scene()`: slot + record; the version is the record's content hash. */
 export interface SlotDef { slot: number; record: number[] }
 export const shape = (slot: number, type: number, params: number[], color = 15, width = 1): SlotDef =>
   ({ slot, record: geometricRecord(type, color, width, ...params) });
@@ -31,11 +24,6 @@ export const tween = (slot: number, mask: number, frames: number, curve: readonl
 export const freeze = (slot: number) => ops.freeze(slotId(slot));
 export const finish = (slot: number) => ops.finish(slotId(slot));
 
-/**
- * One SHOW: the definitions become embedded PUTs and the active list (in slot
- * order, each version = content hash), `keep` continues the current list with
- * ops only, and `refs` names previously defined slots to keep on the list.
- */
 export function scene(defs: SlotDef[], o: { ops?: number[][]; keep?: boolean; refs?: SlotDef[]; bg?: number; request?: number } = {}): Uint8Array {
   if (o.keep && (defs.length || o.refs?.length)) throw new Error("a KEEP scene carries only ops");
   const all = [...(o.refs ?? []), ...defs].sort((a, b) => a.slot - b.slot);
@@ -45,8 +33,6 @@ export function scene(defs: SlotDef[], o: { ops?: number[][]; keep?: boolean; re
   return show({ request: o.request ?? 0, bg: o.bg ?? 0, puts, refs: o.keep ? [] : refs, keep: o.keep, ops: o.ops });
 }
 
-/** SVG d subset: absolute/relative M L H V Q C S T Z; implicit repetitions.
- * Unsupported syntax is rejected. Each filled contour must explicitly close. */
 export function svgPath(d: string): number[] {
   const u16 = (v: number) => [v & 255, (v >>> 8) & 255];
   const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?\d*)(?:[eE][-+]?\d+)?/g) ?? [];
@@ -94,8 +80,6 @@ export function svgPath(d: string): number[] {
 }
 
 export interface Point {x: number; y: number}
-/** Exact pixel-boundary contours, retaining holes. At diagonal contacts choose
- * the right turn to keep the two white regions separate. Collinear runs merge. */
 export function traceBitmap(bits: Uint8Array, width: number, height: number): Point[][] {
   if (bits.length !== width * height) throw new Error("Invalid bitmap dimensions");
   interface Edge {x: number; y: number; nx: number; ny: number; dir: number; used: boolean}

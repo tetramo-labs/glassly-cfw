@@ -100,7 +100,6 @@ final class SensorCaptureTests: XCTestCase {
         XCTAssertThrowsError(try SensorCaptureCommand.activeStart(mask: 4, intervalMilliseconds: 500))
         XCTAssertThrowsError(try SensorCaptureCommand.activeStart(intervalMilliseconds: 99))
         XCTAssertThrowsError(try SensorCaptureCommand.activeStart(intervalMilliseconds: 5001))
-        // Extra capability keys (activeAls) do not disturb the revision 10 contract.
         let sensors: [String: Any] = ["command": 118, "version": 1, "capture": "passive-buffered", "capacity": 32, "batch": 4, "batchVersion": 2, "finish": 5, "release": 6, "drainTicks": 30000, "imu": "icm42670-registers",
                                       "als": "native-0-1000", "leaseTicks": 90000, "activeAls": 1, "activeAlsMinMs": 100, "activeAlsMaxMs": 5000]
         let caps = try messageJSON(["glassly": "graphics-runtime", "abi": 1, "version": "GLASSLYCFW/14", "sensors": sensors], command: 0x7E)

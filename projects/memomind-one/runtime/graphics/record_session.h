@@ -1,4 +1,3 @@
-/* MIT. Serialized display-worker carrier for G2 message records. */
 #ifndef MM_RECORD_SESSION_H
 #define MM_RECORD_SESSION_H
 #include <stddef.h>
@@ -17,8 +16,6 @@ typedef struct {
 } mm_record_platform;
 int mm_record_valid(const uint8_t *,size_t);
 mm_record_session *mm_record_create(const mm_record_platform *);
-/* process/finish must pair. close during dispatch defers destruction to finish;
- * callbacks must not reenter process. The returned JSON is borrowed until finish. */
 const char *mm_record_process(mm_record_session *,uint8_t event,const uint8_t *,size_t);
 void mm_record_finish(mm_record_session *);
 void mm_record_close(mm_record_session *);

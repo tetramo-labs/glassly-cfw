@@ -1,7 +1,3 @@
-/* MIT. Adapted from G2 commit
- * 1a6db4fd75de202a96599cc8f9f12fa721e7c3ce keyboard_core.h and keyboard.c
- * (kick/schedule/tick). Exact algorithm provenance in KEYBOARD.md.
- * Explicit platform state; normalized bounded events; no native ABI hooks. */
 #include "keyboard.h"
 typedef mm_keyboard mmk_state;
 typedef mm_keyboard_record mmk_record;
@@ -24,9 +20,6 @@ static void mmk_schedule(mmk_state *s) {
     __atomic_store_n(&s->active,active,__ATOMIC_RELEASE);
     if (active || __atomic_load_n(&s->head,__ATOMIC_ACQUIRE)!=__atomic_load_n(&s->tail,__ATOMIC_ACQUIRE)) mmk_kick(s);
 }
-/* Queue an entire event or none of it. Long ATT values are fragmented without
- * truncation. A sequence is consumed even on overflow; a heartbeat exposes a
- * final lost release even when no further keys are pressed. */
 static void mmk_emit(mmk_state *s, uint8_t kind, uint16_t request, uint16_t code,
                     uint16_t value, const uint8_t *data, uint16_t len) {
     uint32_t seq=++s->sequence;
@@ -71,8 +64,6 @@ static void mmk_poll(mmk_state *s) {
     if (s->deadline && (int32_t)(now-s->deadline)>=0) {
         mmk_status(s,s->pending,KB_TIMEOUT);
         s->deadline=0; s->pending=s->pending_event=0;
-        /* Do not reuse the ATT transaction or connection id after a timeout.
-         * Keep ownership until DM_CLOSE; a late callback stays isolated. */
         mmk_disconnect(s);
     }
     if (s->scanning && (int32_t)(now-s->scan_deadline)>=0 && s->platform.scan_available(s->platform.user)) {
@@ -107,7 +98,6 @@ static void mmk_control(mmk_state *s, const uint8_t *p, uint32_t n) {
     if (epoch!=s->epoch) { mmk_status(s,req,KB_STALE); return; }
     if (op==KB_DISABLE) {
         s->enabled=0; mmk_disconnect(s);
-        /* A bounded scan is allowed to finish; never stop somebody else's scan. */
     } else if (!s->enabled) error=KB_OFF;
     else if (op==KB_SCAN) {
         if (s->scanning || s->conn || !s->platform.scan_available(s->platform.user)) error=KB_BUSY;
@@ -148,12 +138,10 @@ static void mmk_control(mmk_state *s, const uint8_t *p, uint32_t n) {
         s->deadline=s->platform.now_ms(s->platform.user)+30000;
         if (!s->platform.request(s->platform.user,s->conn,op,handle,arg,b+4,(uint16_t)(n-12))) {
             s->pending=s->pending_event=0; s->deadline=0; error=KB_NO_MEMORY;
-        } else return; /* asynchronous ATT response, not a premature success */
+        } else return;
     }
     mmk_status(s,req,error);
 }
-/* Return 1 only for events owned by the keyboard. All other links and global
- * events retain the original stock dispatch path. */
 static int mmk_event(mmk_state *s, const mm_keyboard_event *h) {
     if (!s || !h) return 0;
     uint8_t e=h->event;
@@ -190,7 +178,6 @@ static int mmk_event(mmk_state *s, const mm_keyboard_event *h) {
         }
         return 1;
     }
-    /* Connection-scoped DM only: don't interpret global HCI params as IDs. */
     if ((e>=0x27 && e<=0x33) || e==0x35 || e==0x36 || e==0x39 || e==0x40 || e==0x57) {
         s->platform.master_dm(s->platform.user,h);
         if (!s->platform.master_security(s->platform.user,h)) mmk_disconnect(s);
@@ -203,11 +190,10 @@ static int mmk_event(mmk_state *s, const mm_keyboard_event *h) {
         else if (e==0x2c) { s->encrypted=h->status==0; s->deadline=0; }
         else if (e==0x2b || e==0x2d) { s->deadline=0; mmk_disconnect(s); }
         else if (e==0x2e) {
-            if (h->data[0]) mmk_disconnect(s); /* OOB is not a passkey */
+            if (h->data[0]) mmk_disconnect(s);
             else s->auth=1;
         }
         else if (e==0x35) s->compare=1;
-        /* Never relay bonding keys. Only auth prompts have payloads. */
         const uint8_t *body=h->data;
         mmk_emit(s,KB_DM,0,(uint16_t)(e|(h->status<<8)),0,body,e==0x2e?2:e==0x35?4:0);
         mmk_status(s,0,KB_OK);
@@ -224,11 +210,9 @@ static void mmk_tick(void *arg) {
         mmk_record *r=&s->queue[t%KB_SLOTS];
         uint8_t *p=s->notify_buf;
         p[0]=8; p[1]=3; p[2]=16; p[3]=0;
-        /* Field 131; max body120 guarantees single-byte length. */
         p[4]=0x9a;p[5]=8;p[6]=r->len;
         mmk_copy(p+7,r->data,r->len);unsigned len=7u+r->len;
         s->platform.send(s->platform.user,p,len);
-        /* A failed send is a visible sequence gap; don't replay stale typing. */
         __atomic_store_n(&s->tail,t+1,__ATOMIC_RELEASE);
     }
     if (!__atomic_exchange_n(&s->poll_pending,1,__ATOMIC_ACQ_REL))
@@ -272,8 +256,6 @@ void mm_keyboard_control(mm_keyboard *s,const uint8_t *p,size_t n) {
 int mm_keyboard_handle_event(mm_keyboard *s,const mm_keyboard_event *h) {
     if(!ready(s) || !h || !disjoint(s,h,sizeof *h))return 0;
     uint8_t e=h->event;
-    /* Only data actually consumed by an owned event needs its payload checked.
-     * Oversized ATT records retain upstream drop/sequence accounting. */
     if(s->conn && h->param==s->conn) {
         if(e==0x2e && (!h->data || h->len!=2))return 0;
         if(e==0x35 && (!h->data || h->len!=4))return 0;

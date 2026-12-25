@@ -174,7 +174,6 @@ class InputClient:
         def check(result):
             if not result['active'] or result['nonce'] != nonce or result['mask'] != mask or result['records']:
                 raise InputProtocolError('Subscribe identity mismatch')
-            # A nonce collision must never silently attach to an existing log.
             if result['sequence'] or result['ack'] or result['drops']:
                 raise InputProtocolError('Subscribe returned an existing nonempty session')
         result = self._request(struct.pack('<BBBI', 1, 1, mask, nonce), check)

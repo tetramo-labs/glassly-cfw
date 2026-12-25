@@ -58,7 +58,6 @@ class BootAuditTests(unittest.TestCase):
         end = APP_BASE + len(self.candidate)
         self.assertEqual(report['execution_ranges'][0], [hex(APP_BASE), hex(end)])
         self.assertEqual(report['execution_ranges'][1:], [['0x40c0','0x61a8'],['0x100000','0x110000']])
-        # Every hook destination and the stock BLE call stay inside the configured range.
         for address in report['destinations'].values():
             self.assertTrue(APP_BASE <= int(address,16) < end)
         self.assertEqual(report['destinations']['0x1e05274'], '0x1e0520c')
@@ -79,7 +78,6 @@ class BootAuditTests(unittest.TestCase):
                 app = bytearray(self.candidate)
                 struct.pack_into('<I', app, offset-APP_BASE, value)
                 self.assertIn(code, self.codes(app))
-        # Stock keeps its original limit; a stock-sized image with a raised limit is rejected.
         app = bytearray(self.stock)
         struct.pack_into('<I', app, 0x1e10a92-APP_BASE, APP_BASE+len(self.candidate))
         self.assertIn('FLASH_TEXT_LIMIT_MISMATCH', self.codes(app))
@@ -110,8 +108,7 @@ class BootAuditTests(unittest.TestCase):
                     self.assertEqual(m.read('ram',state+0x36,2),0xaaaa)
                     self.assertEqual(m.reg('sp'),0x9000)
                     self.assertEqual(m.stub_calls,[])
-                    self.assertEqual(m.read('ram',0x40b8,4),5)  # Epoch untouched when state is unchanged.
-                # A changed state on the candidate sends the event and advances the epoch once.
+                    self.assertEqual(m.read('ram',0x40b8,4),5)
                 m = PayloadMachine(); m.app = self.candidate
                 m.reg('sp',0x9000); m.reg('rets',0x1e001d0)
                 m.reg('r0',7); m.reg('r1',9); m.write('ram',0x84b,1,(state+1)&0xff if state==7 else state+8)
@@ -127,7 +124,6 @@ class BootAuditTests(unittest.TestCase):
         control, ranges = execution_limits(self.failed)
         self.assertEqual(control, 0x80000017)
         self.assertEqual(ranges, [(0x1e00120,0x1e2dfc8),(0x40c0,0x61a8),(0x100000,0x110000)])
-        # In-memory experiment only: widening the limit does not fix the branch.
         widened = bytearray(self.failed)
         struct.pack_into('<I', widened, 0x1e10a92-APP_BASE, APP_BASE+len(widened))
         self.assertEqual(self.codes(widened), {'BRANCH_INTO_INSTRUCTION'})
@@ -138,7 +134,6 @@ class BootAuditTests(unittest.TestCase):
                 m = ProtectedPayload();m.app = self.failed
                 _,m.execution_ranges = execution_limits(m.app)
                 m.reg('sp',0x9000);m.reg('rets',0x1e001d0)
-                # The lifecycle state differs so this path takes the new tail.
                 m.reg('r0',7);m.reg('r1',9);m.write('ram',0x84b,1,0)
                 with self.assertRaisesRegex(RuntimeError,'PC outside configured'):
                     m.execute(site,0x1e001d0)
@@ -152,9 +147,8 @@ class BootAuditTests(unittest.TestCase):
                 m.write('ram',state+0x36,2,0xaaaa)
                 m.execute(0x1e05248,0x1e05278,max_steps=20)
                 self.assertEqual(m.read('ram',state+0x36,2),state)
-                self.assertEqual(m.reg('sp'),0x8ff0)  # Saved frame was not popped.
+                self.assertEqual(m.reg('sp'),0x8ff0)
                 self.assertEqual(m.stub_calls,[])
-                # Same input on stock returns, preserving both RAM and the stack.
                 s = PayloadMachine();s.app = self.stock
                 s.reg('sp',0x9000);s.reg('rets',0x1e001d0)
                 s.reg('r0',state);s.reg('r1',9);s.write('ram',0x84b,1,state)

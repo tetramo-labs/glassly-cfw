@@ -1,8 +1,3 @@
-/* MIT. G2 1a6db4fd75de202a96599cc8f9f12fa721e7c3ce
- * patches/ancs_relay.c: queue, chunking, lease, framing and control semantics.
- * Adaptation: explicit context/platform, bounded record inputs, serialized queue.
- * Native ANCC hooks/struct offsets/absolute addresses intentionally excluded.
- * Exact upstream license is LICENSE in this directory. */
 #include "notifications.h"
 #define ANCS_PROTO_VERSION 1u
 #define ANCS_RELAY_FIELD   125u
@@ -19,13 +14,13 @@
 #define ANCS_KIND_STATUS 4u
 
 #define ANCS_LEASE_MS    90000u
-#define ANCS_RING_BYTES  4096u                 /* power of two; divides the 16-bit index space */
+#define ANCS_RING_BYTES  4096u
 #define ANCS_RING_MASK   (ANCS_RING_BYTES - 1u)
-#define ANCS_MSG_MAX     150u                  /* field-125 payload bytes, 'A','N' header included */
-#define ANCS_HDR_LEN     4u                    /* 'A','N', version, kind */
-#define ANCS_ATTR_FIXED  (ANCS_HDR_LEN + 9u)   /* uid, attr id, total, offset */
-#define ANCS_APP_FIXED   (ANCS_HDR_LEN + 5u)   /* total, offset, id_len */
-#define ANCS_APP_ID_MAX  64u                   /* stock keeps bundle ids in a 64-byte field */
+#define ANCS_MSG_MAX     150u
+#define ANCS_HDR_LEN     4u
+#define ANCS_ATTR_FIXED  (ANCS_HDR_LEN + 9u)
+#define ANCS_APP_FIXED   (ANCS_HDR_LEN + 5u)
+#define ANCS_APP_ID_MAX  64u
 #define ANCS_TICK_MS     20u
 #define ANCS_RETRY_MS    100u
 #define ANCS_BURST       2u
@@ -45,8 +40,6 @@ static int ancs_lease_live(const mm_notifications *ctx) {
            (int32_t)(ctx->ancs_lease_deadline - ANCS_NOW()) > 0;
 }
 
-/* Producer side: true when a hook may append. Read-only on purpose; the hooks
- * never clear an expired deadline, the consumer does. */
 static int ancs_relay_armed(const mm_notifications *ctx) {
     return ctx->ancs_ring != 0 && ancs_lease_live(ctx);
 }
@@ -57,9 +50,6 @@ static void ancs_kick(mm_notifications *ctx) {
     if (ANCS_TIMER_START(ctx->ancs_timer, ANCS_TICK_MS) != 0) ctx->ancs_idle = 1;
 }
 
-/* Append one record [len][epoch][payload...]: the field-125 payload is
- * hdr+body. Space is checked before any byte is written and the head index is
- * published last, so the consumer only ever sees complete records. */
 static int ancs_push(mm_notifications *ctx, const uint8_t *hdr, uint32_t hdr_len,
                      const uint8_t *body, uint32_t body_len) {
     uint32_t len = hdr_len + body_len;
@@ -133,7 +123,6 @@ static void relay_app(mm_notifications *ctx,const uint8_t *buf,uint32_t n) {
 static uint32_t ancs_frame_len(uint32_t body_len) { return body_len >= 0x80u ? 8u : 7u; }
 
 static void ancs_frame_notify(uint8_t *p, uint32_t body_len) {
-    /* G2SettingPackage{commandId=3, magic=0, field 125}; tag 1002 = ea 07. */
     p[0] = 0x08; p[1] = 0x03;
     p[2] = 0x10; p[3] = 0x00;
     p[4] = 0xEA; p[5] = 0x07;
@@ -146,7 +135,6 @@ static void relay_tick(void *arg) {
     if (!ctx || ctx->magic != MM_NOTIFICATIONS_MAGIC || !ctx->ancs_ring) return;
     uint8_t *ring = ctx->ancs_ring;
     if (!ancs_lease_live(ctx)) {
-        /* Lease lapsed or DISABLE: discard everything queued and park. */
         ctx->ancs_lease_deadline = 0;
         ctx->ancs_tail = ctx->ancs_head;
         ctx->ancs_idle = 1;
@@ -160,7 +148,6 @@ static void relay_tick(void *arg) {
         if (used == 0) break;
         uint32_t len = ring[r & ANCS_RING_MASK];
         if (len == 0 || len > ANCS_MSG_MAX || used < len + 2u) {
-            /* Not a record boundary: resynchronise on the producer's index. */
             ctx->ancs_tail = ctx->ancs_head;
             break;
         }
@@ -169,7 +156,7 @@ static void relay_tick(void *arg) {
         uint32_t hdr = ancs_frame_len(len);
         for (uint32_t i = 0; i < len; i++) p[hdr + i] = ring[(r + 2u + i) & ANCS_RING_MASK];
         ctx->ancs_tail = (uint16_t)(r + 2u + len);
-        if (epoch != ctx->ancs_epoch) continue;   /* queued before the current ENABLE */
+        if (epoch != ctx->ancs_epoch) continue;
         ancs_frame_notify(p, len);
         if (ANCS_SEND(p, hdr + len) != 0) {
             if (ctx->ancs_send_errs != 0xffu) ctx->ancs_send_errs++;
@@ -183,13 +170,9 @@ static void relay_tick(void *arg) {
         ANCS_TIMER_START(ctx->ancs_timer, failed ? ANCS_RETRY_MS : ANCS_TICK_MS);
         return;
     }
-    /* Park, then re-check: a push that landed between the emptiness test and
-     * the park would otherwise wait for the next push to restart the timer. */
     ctx->ancs_idle = 1;
     if ((uint16_t)(ctx->ancs_head - ctx->ancs_tail) != 0) ancs_kick(ctx);
 }
-
-/* ---- control plane (settings thread) --------------------------------------- */
 
 static void ancs_send_status(mm_notifications *ctx) {
     uint8_t *p = ctx->ancs_status_buf;
@@ -205,8 +188,6 @@ static void ancs_send_status(mm_notifications *ctx) {
     ANCS_SEND(p, 18);
 }
 
-/* Allocate the ring and the drain timer before the lease can arm, so a hook
- * never has to create anything. Returns 0 (and leaves the relay off) on OOM. */
 static int ancs_arm(mm_notifications *ctx) {
     if (ctx->ancs_ring == 0) {
         ctx->ancs_ring = (uint8_t *)ANCS_ALLOC(ANCS_RING_BYTES);
@@ -237,7 +218,7 @@ static void apply_control(mm_notifications *ctx, const uint8_t *data, uint32_t l
         ancs_send_status(ctx);
     } else if (op == ANCS_OP_DISABLE) {
         ctx->ancs_lease_deadline = 0;
-        ancs_kick(ctx);            /* the tick discards whatever is queued */
+        ancs_kick(ctx);
         ancs_send_status(ctx);
     } else if (op == ANCS_OP_QUERY) {
         ancs_send_status(ctx);
@@ -264,12 +245,10 @@ int mm_notifications_init(mm_notifications *ctx,const mm_notifications_platform 
     if (!ctx || !p || !p->allocate || !p->deallocate || !p->now_ms || !p->side ||
         !p->timer_new || !p->timer_start || !p->timer_stop || !p->timer_delete ||
         !p->send || !p->action || !p->queue_enter || !p->queue_leave) return 0;
-    /* Platform must not alias fresh context storage. */
     uintptr_t a=(uintptr_t)ctx,b=(uintptr_t)p;
     if (a<=b ? b-a<sizeof *ctx : a-b<sizeof *p) return 0;
     volatile uint8_t *v=(volatile uint8_t *)ctx;
     for(size_t i=0;i<sizeof *ctx;i++) v[i]=0;
-    /* Individual assignments avoid freestanding memcpy imports. */
     ctx->platform.user=p->user;
 #define COPY(name) ctx->platform.name=p->name
     COPY(allocate); COPY(deallocate); COPY(now_ms); COPY(side); COPY(timer_new);
@@ -278,7 +257,6 @@ int mm_notifications_init(mm_notifications *ctx,const mm_notifications_platform 
 #undef COPY
     ctx->magic=MM_NOTIFICATIONS_MAGIC; return 1;
 }
-/* Caller-owned input must stay immutable and must not alias context/ring storage. */
 static int input_ok(mm_notifications *ctx,const uint8_t *p,size_t n) {
     if (!p) return n==0;
     uintptr_t a=(uintptr_t)p,b=(uintptr_t)ctx;
@@ -297,7 +275,6 @@ void mm_notifications_source(mm_notifications *ctx,const uint8_t *p,size_t n) {
 }
 void mm_notifications_attribute(mm_notifications *ctx,uint32_t uid,uint8_t id,const uint8_t *p,size_t n) {
     if (!valid(ctx) || (!p && n) || n>MM_NOTIFICATIONS_ATTRIBUTE_MAX) return;
-    /* Empty null input uses a stable byte to avoid null+0 pointer arithmetic. */
     const uint8_t empty=0; if(!p) p=&empty;
     enter(ctx); if(input_ok(ctx,p,n)) relay_attribute(ctx,uid,id,p,(uint32_t)n); leave(ctx);
 }

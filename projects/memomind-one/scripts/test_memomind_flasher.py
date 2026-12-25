@@ -148,7 +148,6 @@ class ManifestEligibilityTests(unittest.TestCase):
         cls.source = IMAGE.read_bytes()
         _, streams = unpack_ota(cls.source)
         body = streams[3]['raw'][32:]
-        # In-memory byte fixture only: no output file or live transport.
         changed = bytes([body[0] ^ 1]) + body[1:]
         cls.image = repack(cls.source, {3: changed})
         cls.manifest = {'format': 'memomind-body-patch-v1', 'source_sha256': sha(cls.source),
@@ -276,7 +275,7 @@ class RuntimeEligibilityTests(unittest.TestCase):
     def setUpClass(cls):
         from build_memomind_runtime import construct_runtime
         cls.source = (ROOT / 'captures/firmware/ota-1.0.3.127-glassly-text.bin').read_bytes()
-        cls.blob = bytes.fromhex('8280') + b'\0' * 14  # In-memory fixture only; never emitted or flashed.
+        cls.blob = bytes.fromhex('8280') + b'\0' * 14
         cls.image, cls.manifest, _ = construct_runtime(cls.source, cls.blob)
         cls.rows, cls.device = read_transcript(TRANSCRIPT)
 

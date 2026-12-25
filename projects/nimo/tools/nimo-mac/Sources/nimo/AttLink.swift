@@ -1,8 +1,6 @@
 import Foundation
 import IOBluetooth
 
-/// A minimal GATT client over the classic ATT bearer (L2CAP PSM 0x1F), which is how the
-/// NIMO exposes service 0x7033 to a paired host. IOBluetooth delivers on the main run loop.
 final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
     enum Failure: Error, CustomStringConvertible {
         case open(IOReturn), closed, timeout(String), att(UInt8, UInt8), notFound(String)
@@ -45,8 +43,6 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
         channel = nil
     }
 
-    // MARK: delegate (main thread)
-
     func l2capChannelData(_: IOBluetoothL2CAPChannel!, data: UnsafeMutableRawPointer!, length: Int) {
         let pdu = Data(bytes: data, count: length)
         onTraffic?("att-rx", pdu)
@@ -55,7 +51,7 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
             onNotify?(UInt16(pdu[1]) | UInt16(pdu[2]) << 8, pdu.subdata(in: 3 ..< pdu.count))
             return
         }
-        if op == 0x1D, pdu.count >= 3 { // indication: confirm, then treat like a notification
+        if op == 0x1D, pdu.count >= 3 {
             send(Data([0x1E]))
             onNotify?(UInt16(pdu[1]) | UInt16(pdu[2]) << 8, pdu.subdata(in: 3 ..< pdu.count))
             return
@@ -85,7 +81,6 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
         }
     }
 
-    /// One ATT request; the bearer allows a single outstanding request.
     func request(_ pdu: Data, timeout: Double = 5) async throws -> Data {
         try await withCheckedThrowingContinuation { cont in
             DispatchQueue.main.async {
@@ -95,7 +90,6 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
                 self.send(pdu)
                 DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                     if let waiting = self.pending, self.pendingOpcode == pdu[0] {
-                        // Only our own request can still be pending with this opcode.
                         self.pending = nil
                         _ = waiting
                         cont.resume(throwing: Failure.timeout(String(format: "0x%02X", pdu[0])))
@@ -122,7 +116,6 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
         var uuid16: UInt16? { uuid.count == 2 ? UInt16(uuid[0]) | UInt16(uuid[1]) << 8 : nil }
     }
 
-    /// Primary services as (uuid, start, end) via Read By Group Type.
     func services() async throws -> [(uuid: Data, start: UInt16, end: UInt16)] {
         var out: [(Data, UInt16, UInt16)] = []
         var start = 1
@@ -168,7 +161,6 @@ final class AttLink: NSObject, IOBluetoothL2CAPChannelDelegate {
         return out
     }
 
-    /// The Client Characteristic Configuration descriptor after `valueHandle`, up to `end`.
     func cccd(after valueHandle: UInt16, end: UInt16) async throws -> UInt16 {
         var from = Int(valueHandle) + 1
         while from <= Int(end) {

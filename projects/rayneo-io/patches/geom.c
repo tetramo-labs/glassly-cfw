@@ -1,17 +1,3 @@
-/* Geometry rasterizer for the 540x220 L8 lens canvases: the 20-byte shape
- * records of the object cache (types 1..13), ported from the G2 Glassly CFW
- * shapes.c and retargeted from a 1-bit panel to 16 gray levels with
- * anti-aliased edges. Every primitive is scan-converted per pixel row at four
- * sub-rows, each sub-row's spans in 1/16 px (Q4), into a coverage row
- * (0..64 per pixel) that is then blended over the canvas with the record's
- * gray: edges get up to 4x16 shades, axis-aligned integer rectangles stay
- * crisp. Integer math only (no floats, no 64-bit division).
- *
- *   1 LINE x1 y1 x2 y2 (width)      2 RECT x y w h r (width)   3 RECT_FILL x y w h r
- *   4 CIRCLE cx cy r (width)        5 CIRCLE_FILL cx cy r
- *   6 TRI / 7 TRI_FILL x1 y1 .. x3 y3   8 QUAD / 9 QUAD_FILL x1 y1 .. x4 y4
- *  10 BEZIER2 x0 y0 cx cy x1 y1    11 BEZIER3 x0 y0 c0x c0y c1x c1y x1 y1
- *  12 ARC cx cy r a0 a1 (width)    13 PIE cx cy r a0 a1    (degrees, 0 = +x, clockwise) */
 #include "cfw.h"
 
 #define GQ4           16
@@ -21,8 +7,8 @@
 #define GPOLY_MAX     8u
 #define GBEZIER_SEGS  16u
 #define GARC_MAX_SEGS 72u
-#define GSUB          4            /* sub-rows per pixel row */
-#define GCOV_FULL     (GSUB * GQ4) /* coverage of a fully covered pixel */
+#define GSUB          4
+#define GCOV_FULL     (GSUB * GQ4)
 
 static uint32_t g_isqrt(uint32_t v) {
     uint32_t res = 0, bit = 1u << 30;
@@ -43,23 +29,18 @@ static int32_t g_div_floor(int32_t num, int32_t den) {
 
 static int32_t g_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-/* ---- coverage row ----------------------------------------------------------- */
-/* One pixel row being rasterized: per-pixel coverage in 1/16 of a sub-row,
- * accumulated by the sub-row spans, then blended into the canvas once. */
 typedef struct {
     uint8_t cov[CFW_W];
-    int32_t lo, hi;                /* pixel range touched (lo > hi: none) */
+    int32_t lo, hi;
 } g_row;
 
 static void g_row_begin(g_row *r) { r->lo = CFW_W; r->hi = -1; }
 
-/* Add the Q4 span [a, b) of one sub-row (weight +16 per fully covered pixel). */
 static void g_row_add(g_row *r, int32_t a, int32_t b, int32_t sign) {
     if (a < 0) a = 0;
     if (b > CFW_W * GQ4) b = CFW_W * GQ4;
     if (a >= b) return;
     int32_t first = a >> 4, last = (b - 1) >> 4;
-    /* extend the touched range, zeroing newly covered pixels */
     if (r->hi < r->lo) { for (int32_t i = first; i <= last; i++) r->cov[i] = 0; r->lo = first; r->hi = last; }
     else {
         for (int32_t i = first; i < r->lo; i++) r->cov[i] = 0;
@@ -82,7 +63,6 @@ static void g_row_add(g_row *r, int32_t a, int32_t b, int32_t sign) {
     r->cov[last] = (uint8_t)g_clamp(c, 0, 255);
 }
 
-/* Blend the row into the canvas: dst += (gray - dst) * cov / 64. */
 static void g_row_flush(customCfwContext *ctx, g_row *r, int32_t y) {
     if (y < 0 || y >= CFW_H || r->hi < r->lo) return;
     uint8_t *row = ctx->canvas_buf + (uint32_t)y * CFW_W;
@@ -96,10 +76,8 @@ static void g_row_flush(customCfwContext *ctx, g_row *r, int32_t y) {
     }
 }
 
-/* Q4 y of sub-row s (0..3) of pixel row `row`. */
 static int32_t g_sub_y(int32_t row, int32_t s) { return row * GQ4 + 2 + 4 * s; }
 
-/* ---- circles and rounded rectangles ------------------------------------------- */
 static int32_t g_chord_half(int32_t rad16, int32_t dy16) {
     if (dy16 < 0) dy16 = -dy16;
     if (dy16 >= rad16) return -1;
@@ -107,7 +85,6 @@ static int32_t g_chord_half(int32_t rad16, int32_t dy16) {
     return (int32_t)g_isqrt(rr - dd);
 }
 
-/* Q4 horizontal extent [l, r) of a rounded rect at Q4 y; 0 outside. */
 static int g_rrect_span(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad, int32_t y16, int32_t *l, int32_t *r) {
     if (w <= 0 || h <= 0 || y16 < y * GQ4 || y16 >= (y + h) * GQ4) return 0;
     int32_t maxr = (w < h ? w : h) / 2;
@@ -127,7 +104,6 @@ static int g_rrect_span(int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad,
     return *l < *r;
 }
 
-/* Write gray over the pixel span [a, b) of row y, clipped to the canvas. */
 static void g_hspan(customCfwContext *ctx, int32_t y, int32_t a, int32_t b) {
     if (y < 0 || y >= CFW_H) return;
     if (a < 0) a = 0;
@@ -136,11 +112,6 @@ static void g_hspan(customCfwContext *ctx, int32_t y, int32_t a, int32_t b) {
     memset(ctx->canvas_buf + (uint32_t)y * CFW_W + (uint32_t)a, ctx->draw_gray, (size_t)(b - a));
 }
 
-/* Rounded rectangle: filled when wd <= 0, else a border of width wd. Rows
- * between the corner arcs are straight runs at integer coordinates, so the
- * coverage pass would only ever find full pixels there: they are written
- * directly (a full-canvas card border used to cost more than eight lines
- * of text). The corner rows keep the anti-aliased pass. */
 static void g_rrect(customCfwContext *ctx, int32_t x, int32_t y, int32_t w, int32_t h, int32_t rad, int32_t wd) {
     if (w <= 0 || h <= 0) return;
     int inner = wd > 0 && w > 2 * wd && h > 2 * wd;
@@ -148,12 +119,12 @@ static void g_rrect(customCfwContext *ctx, int32_t x, int32_t y, int32_t w, int3
     if (y1 > CFW_H) y1 = CFW_H;
     int32_t maxr = (w < h ? w : h) / 2;
     int32_t crad = rad > maxr ? maxr : (rad < 0 ? 0 : rad);
-    int32_t straight0 = y + crad, straight1 = y + h - crad;   /* rows [straight0, straight1) have no corner arc */
+    int32_t straight0 = y + crad, straight1 = y + h - crad;
     g_row r;
     for (int32_t row = y0; row < y1; row++) {
         if (row >= straight0 && row < straight1) {
             if (!inner) { g_hspan(ctx, row, x, x + w); continue; }
-            if (row < y + wd || row >= y + h - wd) { g_hspan(ctx, row, x, x + w); continue; }   /* top / bottom band */
+            if (row < y + wd || row >= y + h - wd) { g_hspan(ctx, row, x, x + w); continue; }
             g_hspan(ctx, row, x, x + wd);
             g_hspan(ctx, row, x + w - wd, x + w);
             continue;
@@ -169,7 +140,6 @@ static void g_rrect(customCfwContext *ctx, int32_t x, int32_t y, int32_t w, int3
     }
 }
 
-/* Circle centered on pixel (cx,cy), odd 2r+1 px diameter: filled when wd <= 0, else a ring. */
 static void g_circle(customCfwContext *ctx, int32_t cx, int32_t cy, int32_t rad, int32_t wd) {
     if (rad < 0) return;
     int32_t rad16 = rad * GQ4 + 8;
@@ -191,7 +161,6 @@ static void g_circle(customCfwContext *ctx, int32_t cx, int32_t cy, int32_t rad,
     }
 }
 
-/* ---- polygons (Q4 vertices, even-odd, four sub-rows per pixel row) ---------- */
 static void g_fill_poly_q4(customCfwContext *ctx, const int32_t *px, const int32_t *py, uint32_t n) {
     if (n < 3 || n > GPOLY_MAX) return;
     int32_t ymin = py[0], ymax = py[0];
@@ -229,8 +198,6 @@ static void g_fill_poly_q4(customCfwContext *ctx, const int32_t *px, const int32
     }
 }
 
-/* ---- lines ----------------------------------------------------------------- */
-/* Line between Q4 points as a filled quad with square caps; width 1 for hairlines. */
 static void g_line_q4(customCfwContext *ctx, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int32_t wd) {
     if (wd < 1) wd = 1;
     int32_t dx = x1 - x0, dy = y1 - y0;
@@ -244,7 +211,6 @@ static void g_line_q4(customCfwContext *ctx, int32_t x0, int32_t y0, int32_t x1,
     }
     int32_t ex = dx * hw / (int32_t)len, ey = dy * hw / (int32_t)len;
     int32_t nx = -ey, ny = ex;
-    /* a hairline keeps its endpoints (no caps), wider strokes get square caps */
     int32_t cx = wd > 1 ? ex : 0, cy = wd > 1 ? ey : 0;
     int32_t px[4] = { x0 - cx + nx, x1 + cx + nx, x1 + cx - nx, x0 - cx - nx };
     int32_t py[4] = { y0 - cy + ny, y1 + cy + ny, y1 + cy - ny, y0 - cy - ny };
@@ -264,7 +230,6 @@ static void g_stroke_poly(customCfwContext *ctx, const int32_t *px, const int32_
     }
 }
 
-/* ---- curves ---------------------------------------------------------------- */
 static void g_bezier2(customCfwContext *ctx, int32_t x0, int32_t y0, int32_t cx, int32_t cy, int32_t x1, int32_t y1, int32_t wd) {
     int32_t px = g_q4(x0), py = g_q4(y0);
     for (uint32_t i = 1; i <= GBEZIER_SEGS; i++) {
@@ -289,7 +254,6 @@ static void g_bezier3(customCfwContext *ctx, int32_t x0, int32_t y0, int32_t ax,
     }
 }
 
-/* sin(deg) * 32768 for 0..90 degrees. */
 static const uint16_t g_sin_q15[91] = {
     0, 572, 1144, 1715, 2286, 2856, 3425, 3993, 4560, 5126, 5690, 6252, 6813,
     7371, 7927, 8481, 9032, 9580, 10126, 10668, 11207, 11743, 12275, 12803, 13328, 13848,
@@ -336,14 +300,11 @@ static void g_arc(customCfwContext *ctx, int32_t cx, int32_t cy, int32_t rad, in
     }
 }
 
-/* Pie sector: one polygon (centre + rim points), so the seams between the
- * flattening segments blend instead of double-covering. */
 static void g_pie(customCfwContext *ctx, int32_t cx, int32_t cy, int32_t rad, int32_t a0, int32_t a1) {
     if (rad <= 0) return;
     int32_t span = g_clamp(a1 - a0, -360, 360);
     if (span == 0) return;
     uint32_t n = g_arc_segments(span);
-    /* GPOLY_MAX vertices per polygon: draw the sector as fans of up to 6 rim points */
     int32_t px[GPOLY_MAX], py[GPOLY_MAX];
     px[0] = g_q4(cx);
     py[0] = g_q4(cy);
@@ -361,9 +322,6 @@ static void g_pie(customCfwContext *ctx, int32_t cx, int32_t cy, int32_t rad, in
     }
 }
 
-/* ---- dispatch -------------------------------------------------------------- */
-/* Draw one geometry record (type 1..13) with its eight i16 parameters and
- * stroke width in ctx->draw_gray. */
 void cfw_geom_draw(customCfwContext *ctx, uint8_t type, uint8_t width, const int16_t *params) {
     if (!ctx->canvas_buf) return;
     int32_t p[8];

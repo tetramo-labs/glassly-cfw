@@ -1,18 +1,3 @@
-//
-//  main.swift
-//
-//  rayneo-io-suite: the on-device acceptance run for the Glassly CFW, in the
-//  spirit of the G2 shapes/vector suites. Flash first, then:
-//
-//    swift run rayneo-io-suite                 # every case, in order
-//    swift run rayneo-io-suite cfw page        # by group
-//    swift run rayneo-io-suite ident stale     # by id (connect is implied)
-//    swift run rayneo-io-suite --list
-//
-//  Options: --name <BLE name>  --verbose  --hold S (stability seconds, 15)
-//           --revision N (expected minimum, default the SDK's)  --out results.json
-//
-
 import Foundation
 
 var filters: [String] = []
@@ -67,7 +52,6 @@ Task { @MainActor in
         }
         exit(0)
     }
-    // A filtered run still has to connect first.
     if !filters.isEmpty, !filters.contains("connect"), !filters.contains("link") {
         filters.insert("connect", at: 0)
     }

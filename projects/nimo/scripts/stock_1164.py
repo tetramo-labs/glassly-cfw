@@ -28,7 +28,6 @@ HOOKS = [
     {"name": "frame-kick", "kind": "jump", "address": 0x042059D8, "witness": "83c7117691cf0111",
      "target": "glassly_kick_gate", "function": [0x042059D8, 122],
      "replay": ["lbu\ta5,1889(gp)", "c.addi\tsp,-32"]},
-    # The first three whole instructions span ten bytes. The jump is followed by a c.nop.
     {"name": "ui-dispatch", "kind": "jump", "address": 0x0421C37C, "witness": "2571232c8118232a9118",
      "target": "glassly_input_gate", "function": [0x0421C37C, 0x2400], "listing": 40,
      "replay": ["c.addi16sp\tsp,-416", "sw\ts0,408(sp)", "sw\ts1,404(sp)"]},
@@ -61,7 +60,6 @@ FB_USERS = [
 FB_INDEX_WRITERS = [(0x0420E4E0, 0x904)]
 FB_INDEX_READ_ONLY_TAKES = [0x0420DA10]
 
-# A single 1 bpp Hangul face. Preserve its bitmaps, cmaps and glyph IDs.
 RECORDS, RUNTIME, FONT = 0x0443EA88, 0x04445C80, 0x04455310
 COUNT = (FONT - RECORDS) // 8
 

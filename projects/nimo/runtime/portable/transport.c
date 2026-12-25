@@ -1,5 +1,3 @@
-/* MIT. G2 record/ACK algorithms adapted with explicit context.
- * Source pin, platform boundaries and deliberate hardening: TRANSPORT.md. */
 #include "transport.h"
 static void copy(void *dst, const void *src, size_t n) {
     uint8_t *d=dst; const uint8_t *s=src; while(n--) *d++=*s++;
@@ -43,9 +41,6 @@ static int message_reply(mm_transport *ctx, mm_transport_stream *stream, uint8_t
     reply[7]=(uint8_t)stream->checksum; reply[8]=(uint8_t)(stream->checksum>>8);
     uint16_t length = MM_ACK_SIZE;
     if (kind == MM_MESSAGE_ACK) {
-        /* Explicit successes, newest first; never imply success across a gap.
-         * Remember processing even if enqueueing this reply fails, so a later
-         * reply can repair that loss without executing the command again. */
         unsigned count = (stream->ack_capacity - MM_ACK_SIZE) / MM_ACK_ENTRY_SIZE;
         if (count > stream->ack_count) count = stream->ack_count;
         length += count * MM_ACK_ENTRY_SIZE;
@@ -62,8 +57,6 @@ static int message_reply(mm_transport *ctx, mm_transport_stream *stream, uint8_t
     return ctx->platform.send(ctx->platform.user, origin, reply, length);
 }
 
-/* A RESET may declare the link's notification capacity (scene.c); the streams
- * otherwise learn it from the request packets they see. */
 void mm_transport_reply_capacity_hint(mm_transport *ctx, uint8_t capacity) {
     if (!ctx || !ctx->ready) return;
     for (uint8_t origin = MM_MESSAGE_LEFT; origin <= MM_MESSAGE_RIGHT; origin++) {
@@ -72,8 +65,6 @@ void mm_transport_reply_capacity_hint(mm_transport *ctx, uint8_t capacity) {
     }
 }
 
-/* Kind-5 reply: [5][stream][ordinal LE16][lens][payload], the payload already
- * in place in stream->reply. Same route as the ACK. */
 static int message_send_reply(mm_transport *ctx, mm_transport_stream *stream, uint8_t here, uint8_t origin,
                                   uint8_t length) {
     uint8_t *reply = stream->reply;
@@ -87,9 +78,6 @@ static int message_send_reply(mm_transport *ctx, mm_transport_stream *stream, ui
     return ctx->platform.send(ctx->platform.user, origin, reply, total);
 }
 
-/* An incomplete record will never reach the decoded-CRC check. Report the
- * original attempt before discarding it, otherwise the phone waits 3.5 seconds
- * for an ACK while later messages fill its window. Only report once per abort. */
 static void message_abort(mm_transport *ctx, mm_transport_stream *stream, uint8_t here, uint8_t origin) {
     if (!stream || !stream->active) return;
     message_reply(ctx, stream, here, origin, MM_MESSAGE_NACK, 0);
@@ -105,15 +93,6 @@ static void message_consumed(mm_transport *ctx, mm_transport_stream *stream) {
     ++stream->message_id;
 }
 
-/* ACK identifies the stream and message ordinal, independent of packet splits.
- * Several messages ending in one packet must still have distinct ACKs.
- *
- * Revision 41: a record may address a subset of the stream's lenses, so a
- * frame's left and right SHOWs travel as the records of one stream and both
- * lenses apply them on the same packet arrival. A lens the record does not
- * address consumes it without inflating, running or answering it; its
- * inflate context is untouched (the phone brackets exclusive records with
- * RESET_CONTEXT). The ordinal still counts every record of the stream. */
 static uint32_t message_complete(mm_transport *ctx, mm_transport_stream *stream, uint8_t here,
                                      uint8_t origin) {
     uint8_t empty = 0;
@@ -132,7 +111,6 @@ static uint32_t message_complete(mm_transport *ctx, mm_transport_stream *stream,
     }
     if (stream->flags & MM_MESSAGE_RESET_CONTEXT) {
         inflate_reset(ctx, stream);
-        /* Also bounds history across reconnects, retries and target changes. */
         stream->ack_count = 0;
         stream->ack_capacity = stream->packet_capacity;
         stream->context_valid = 1;
@@ -159,7 +137,7 @@ static uint32_t message_complete(mm_transport *ctx, mm_transport_stream *stream,
     if (!valid) {
         ++ctx->nack_count; ctx->nack_reason = reason;
         inflate_reset(ctx, stream);
-        stream->context_valid = 0; /* only an explicit record reset can recover */
+        stream->context_valid = 0;
     }
     int result = message_reply(ctx, stream, here, origin,
         valid ? MM_MESSAGE_ACK : MM_MESSAGE_NACK, (uint16_t)size);
@@ -172,7 +150,6 @@ int mm_transport_init(mm_transport *ctx, const mm_transport_platform *p,
                       uint8_t endpoint, uint16_t max_record) {
     if (!ctx || !p || !p->allocate || !p->release || !p->send || !p->handle ||
         (!!p->decode != !!p->end) || (endpoint!=1 && endpoint!=2) || !max_record) return -1;
-    /* Copy platform before clearing ctx: caller may pass &ctx->platform. */
     mm_transport_platform platform;
     copy(&platform,p,sizeof platform);
     zero(ctx,sizeof *ctx);
@@ -202,7 +179,7 @@ uint32_t mm_transport_receive(mm_transport *ctx,uint8_t origin,uint8_t sequence,
         mm_transport_abort(ctx,origin); return 10;
     }
     uint8_t options=flags & MM_MESSAGE_BOTH, here=ctx->endpoint;
-    if (!(options & here)) return 0; /* caller delivers only selected endpoints */
+    if (!(options & here)) return 0;
     if (flags & MM_MESSAGE_RESET) {
         if (s->length_bytes) message_abort(ctx,s,here,origin);
         message_discard(ctx,s);
@@ -212,7 +189,7 @@ uint32_t mm_transport_receive(mm_transport *ctx,uint8_t origin,uint8_t sequence,
     if (!s->active || s->next_sequence!=sequence || s->options!=options) {
         message_abort(ctx,s,here,origin); message_discard(ctx,s); return 10;
     }
-    ++s->next_sequence; /* uint8 wrap is intentional. */
+    ++s->next_sequence;
     if (reply_capacity>s->reply_capacity) s->reply_capacity=reply_capacity;
     if (reply_capacity>MM_ACK_MAX_SIZE) reply_capacity=MM_ACK_MAX_SIZE;
     if (reply_capacity>s->packet_capacity) s->packet_capacity=reply_capacity;

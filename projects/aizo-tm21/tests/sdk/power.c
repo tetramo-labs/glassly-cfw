@@ -37,12 +37,11 @@ int main(int argc, char **argv)
     cell = !strcmp(argv[1], "floor") ? 3400 : 3500;
     if (!strcmp(argv[1], "no-reference")) reference = 0;
     RTCCON = dock ? (1u << 20) : 0;
-    RTCCON8 = 1u << 6; // Simulate retained charger output at reset.
+    RTCCON8 = 1u << 6;
     PWRCON1 = 1u << 29;
     bsp_charge_init();
     assert(!output_enabled());
     bsp_vbat_detect_init();
-    // Same ordering as bsp_sys_init / power_on_vbat_check.
     for (int i = 0; i < 20; ++i) assert(bsp_vbat_proc());
     assert(!output_enabled() && !ring_charging());
     if (!dock || !reference || cell == 3400) {

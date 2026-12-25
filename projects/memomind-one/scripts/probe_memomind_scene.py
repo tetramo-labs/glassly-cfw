@@ -33,7 +33,6 @@ def smoke(client,hold_ms=0):
 def verify(transport,address,*,run_smoke=False,fixture_data=None,clip_fixture=False,hold_ms=0,timeout=10):
     if run_smoke and fixture_data is not None:raise ValueError('Choose smoke or fixture, not both')
     if type(hold_ms) is not int or not 0<=hold_ms<=60000 or (hold_ms and not run_smoke):raise ValueError('Hold requires smoke and0..60000ms')
-    # Full fixture structural/size validation occurs before any phone operation.
     records=None if fixture_data is None else parse_fixture(fixture_data,allow_clip=clip_fixture)
     initial=probe(transport,address,legacy_repeat_fa=True)
     client=SceneClient(transport,timeout=timeout)
@@ -43,7 +42,6 @@ def verify(transport,address,*,run_smoke=False,fixture_data=None,clip_fixture=Fa
         result['operations']='reset-put-show-state-clear'
         result['smoke']=smoke(client,hold_ms)
     elif records is not None:
-        # Revalidate against advertised capacity, without modifying coordinates.
         records=parse_fixture(fixture_data,max_message=client.message_limit,allow_clip=clip_fixture)
         if any(r['kind']=='delay' and r['milliseconds']>=400 for r in records) and client.capabilities.get('emptyGeometry')!='lease-only':
             raise SceneProtocolError('Fixture delays require advertised lease-only keepalive')

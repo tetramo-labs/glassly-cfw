@@ -26,7 +26,6 @@ def prepare(sdk):
         raise SystemExit(f'Expected Bluetrum SDK {SDK_REV}, saw {rev}')
     app = BUILD / 'app'
     project = app / 'project/ble_peripheral'
-    # Recreate only our disposable SDK overlay. Exclude upstream demo binaries.
     if app.exists():
         shutil.rmtree(app)
     for folder in ['header', 'driver', 'libs', 'project/ble_peripheral']:
@@ -42,7 +41,6 @@ def prepare(sdk):
         text, count = re.subn(rf'(?m)^#define\s+{name}\s+\S+', f'#define {name} {value}', text)
         if count != 1:
             raise ValueError(name)
-    # Stock H25_017 4.17.06 DEV and DATA records. Keep the last 8 KiB for CM.
     anchor = '#if (FLASH_SIZE == FSIZE_256K)'
     if text.count(anchor) != 1:
         raise ValueError('Unexpected SDK flash layout')
@@ -51,8 +49,6 @@ def prepare(sdk):
 #define FOT_PACK_SIZE  0x4D000
 #elif (FLASH_SIZE == FSIZE_256K)""")
     config.write_text(text, encoding='utf-8')
-    # Sample voltage and die temperature in one conversion, with a shared
-    # reference. The standalone SDK temperature task competes for the ADC.
     adc = project / 'bsp/bsp_saradc_vbat.c'
     text = adc.read_text(encoding='utf-8')
     channels = 'ADC_CHANNEL_VBAT | VBAT_DETECT_ASSIST_CHANNEL'
@@ -70,7 +66,6 @@ def prepare(sdk):
         u32 ref = VBAT_DETECT_ASSIST_VOLTAGE;
         vbat_cur = adc_val * ref / adc_vbg;
         ring_charge_sample(vbat_cur, saradc_get_data(ADC_CHANNEL_TSEN) * ref / adc_vbg);""")
-    # Dock detection alone does not mean the battery is receiving current.
     dc_check = 'charge_in = (charge_detect_dc() == CHARGE_DC_STATUS_ONLINE) ? true : false;'
     if text.count(dc_check) != 1:
         raise ValueError('Unexpected SDK low-voltage shutdown logic')
@@ -79,8 +74,6 @@ def prepare(sdk):
     text = text.replace('.vbat_max_power = 4200', '.vbat_max_power = RING_STOP_CHARGE_MV')
     adc.write_text('#include "include.h"\n#include "bsp_charge.h"\n' +
                    text.removeprefix('#include "include.h"\n'), encoding='utf-8')
-    # Keep the negotiated BLE timing. The demo requests latency 60 and
-    # may restore an unset advertising interval after a sleeping disconnect.
     proc = project / 'ble/ble_proc.c'
     text = proc.read_text(encoding='utf-8')
     start = text.index('#define BLE_ADV_SLEEP_INTERVAL')
@@ -89,8 +82,6 @@ def prepare(sdk):
 void ble_exit_sleep_proc(void) {}
 
 """ + text[end:], encoding='utf-8')
-    # The ADC task is suspended in sleep. Resume it at least once per
-    # 60 SDK sleep timer callbacks (nominally 500 ms each).
     sleep = project / 'app/func_lowpwr.c'
     text = sleep.read_text(encoding='utf-8')
     anchor = 'uint32_t sleep_timer(void)\n{\n    uint32_t ret = 0;'
@@ -116,8 +107,6 @@ void ble_exit_sleep_proc(void) {}
     for source in (ROOT / 'firmware').glob('*.[ch]'):
         folder = 'bsp' if source.stem.startswith('bsp_') else 'ble'
         shutil.copyfile(source, project / folder / source.name)
-    # The SDK copies .comm into SRAM before enabling the radio. Keep the
-    # callbacks, the foreground handoff and the frame literals together there.
     linker = project / 'ram.ld'
     text = linker.read_text()
     marker = '*(.vector)'
@@ -131,7 +120,6 @@ void ble_exit_sleep_proc(void) {}
     for src in ('ble/ring.c', 'bsp/bsp_indicator.c'):
         unit = ET.SubElement(tree.find('Project'), 'Unit', filename=src)
         ET.SubElement(unit, 'Option', compilerVar='CC')
-    # Upstream's post-build hook can program hardware. Never run it here.
     hooks = tree.find('Project/ExtraCommands')
     hooks.remove(hooks.find('Add[@after]'))
     tree.write(project / 'ble_peripheral.cbp', encoding='utf-8', xml_declaration=True)
@@ -150,7 +138,6 @@ def build(project, xml, cc, wine):
 
     def compile_one(src):
         obj = Path(src).stem + '.o'
-        # Keep the FE02 path executable in the RV32IMAC instruction tests.
         extra = ['-march=rv32imac', '-mno-save-restore'] if src in (
             'ble/ring.c', 'ble/ble_user_service.c', 'bsp/bsp_touch_key.c', 'bsp/bsp_indicator.c') else []
         run(*flags, *extra, '-c', src, '-o', obj)

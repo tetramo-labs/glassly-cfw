@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-/** Convert a downloaded video into smooth paths, checked by the firmware C compiler. */
 import {mkdir} from "node:fs/promises";
 import {resolve} from "node:path";
 import {potracePath, type SvgVideo} from "./svg-video";
@@ -60,8 +59,6 @@ for (let f = 0; f < count; f++) {
   trace(0, 0, width, height);
   const edges = paths.reduce((n, p) => n + p.edges, 0);
   if (paths.length > 128 || edges > 4096) throw new Error(`Frame ${f} exceeds the scene budget (${edges} edges)`);
-  // Source probes stay well inside solid regions; smooth contours deliberately
-  // differ from the source at antialiased edges and tiny removed speckles.
   const probes: [number, number, number][] = [];
   let seed = f + 1;
   for (let attempt = 0; attempt < 1000 && probes.length < 24; attempt++) {

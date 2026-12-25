@@ -13,14 +13,10 @@ from ..jieli.vendored import chipkeybin_decode, jl_crc16, jl_enc_cipher, jl_sfc_
 
 SIZE = 0x80000
 HEADER_KEY = 0xffff
-STORAGE_FLAGS = (0x12, 0x92)  # VM, BTIF, EXIF, USERIF: partitions the application owns at runtime
+STORAGE_FLAGS = (0x12, 0x92)
 PRODUCTION_2025 = '384c62f51d2c68e1d3199bdbc6599ff139cd4c66defeafa298411eb47de96b7a'
 IINE_UPDATE = '44db9021b1dbf99f282741d18d66744c09b1909adb96c38a4a62d1b051d908fd'
-# Combinations of flash layout and flash part on which the Glassly and official applications have been
-# flashed and seen booting. Any other kind may only be backed up and have its own backup restored: the
-# first flash of a new kind happens on a developer-owned unit with recovery proven, never on a user's.
-# A unit on the IINE update layout with flash part cd7013 showed no lights after a verified flash on
-# 2026-11-13 and could not be recovered.
+# external(Gamebrick firmware): only a layout and flash part seen booting may be written: a cd7013 unit on the IINE layout never came up again after a verified flash. See AGENTS.md.
 HARDWARE_VERIFIED = {(PRODUCTION_2025, 0xcd7113)}
 LAYOUTS = {PRODUCTION_2025}
 LAYOUTS = {
@@ -30,11 +26,11 @@ LAYOUTS = {
         'one application slot, VM at 0x34000, EXIF (IINE update layout)',
 }
 APPLICATIONS = {
-    '902aedc30a84c9ae777e3cbdd12ff5737ac17b7ee3f5288f76c7aa86fe267c97': 'factory',          # May 26 2026 build
-    'e858401635ddbc953ef5f6bc5a6d17dff9635a7536bb0d7a91c8d7824ffb21af': 'factory-2025-09',  # Sep 4 2025 build
-    '2fb44f4235bd4ed7183439f31ee2a31fb0052d19dd736e20d1d251fd5e1ff259': 'stock',            # IINE update, Oct 29 2025
-    '495ce9131d2cadebd558ec6d5ebfd51b6afa1ba957cba5c7f5dd331fcba9f432': 'custom',           # Glassly
-    '8b3cf5bff313e27c4da630bf8759df7217f8a8ed88bcbf83d18c280c09b43221': 'withdrawn',        # 2026-10-25; reset loop
+    '902aedc30a84c9ae777e3cbdd12ff5737ac17b7ee3f5288f76c7aa86fe267c97': 'factory',
+    'e858401635ddbc953ef5f6bc5a6d17dff9635a7536bb0d7a91c8d7824ffb21af': 'factory-2025-09',
+    '2fb44f4235bd4ed7183439f31ee2a31fb0052d19dd736e20d1d251fd5e1ff259': 'stock',
+    '495ce9131d2cadebd558ec6d5ebfd51b6afa1ba957cba5c7f5dd331fcba9f432': 'custom',
+    '8b3cf5bff313e27c4da630bf8759df7217f8a8ed88bcbf83d18c280c09b43221': 'withdrawn',
 }
 CFG_SHA = '0ccc2fd579597ca9d91e485457673d7f2525e00d5bfe8d081920e95e4062a0f1'
 P11_SHA = 'd37e34cc8200cae2a372c1a83f46c1f65db756984e2470b7437734e7b5c5fc4c'
@@ -73,7 +69,7 @@ class Layout:
             jl_enc_cipher(raw, 0, 32, HEADER_KEY)
             self.top.append(entry(bytes(raw), 0))
             off += 32
-            if off >= self.top[0][2]:  # the table ends where its first file begins
+            if off >= self.top[0][2]:
                 break
         top = {name(e): e for e in self.top}
         require(name(self.top[0]) == 'uboot.boot' and {'isd_config.ini', 'app_dir_head', 'key_mac'} <= set(top),
@@ -176,10 +172,7 @@ def classify(image):
     return examine(image)['state']
 
 
-# sizeof(m_storage) of the application that wrote the USERIF settings record, by application build. The
-# record is followed by 0xc8-byte LiteEMF list maps; an application reading a record of the other size
-# loads a map header byte as a divisor and resets in a loop (glassly-gamebrick-mini-cfw
-# docs/no-boot-investigation.md).
+# external(Gamebrick firmware): an application that reads a USERIF record of another size takes a map header byte as a divisor and resets in a loop.
 APPLICATION_RECORD_SIZE = {'factory': 0x40, 'stock': 0x40, 'custom': 0x40, 'withdrawn': 0x40, 'factory-2025-09': 0x38}
 MAP_MAX = 0xc8
 
@@ -199,7 +192,6 @@ RECORD_GROWTH = 0x40 - 0x38
 
 
 def valid_map(region):
-    # Both builds' check_map: max 0xc8, 8 <= len <= 0xc0, a multiple of 4, CRC-16/MODBUS.
     crc, _, mx, ml = struct.unpack_from('<HHHH', region, 0)
     return mx == MAP_MAX and 8 <= ml <= MAP_MAX - 8 and ml % 4 == 0 and crc16_modbus(region[2:8+ml]) == crc
 

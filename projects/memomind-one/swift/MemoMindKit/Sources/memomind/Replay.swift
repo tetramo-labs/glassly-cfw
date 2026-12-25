@@ -2,8 +2,6 @@ import CryptoKit
 import Foundation
 import MemoMindCore
 
-/// The original capture resumes a stock update. This reproduces its exact ordering,
-/// including the two normal-service records before switching to the OTA channel.
 final class CapturedTransport: MemoMindTransport {
     struct Row {
         let frame: Int

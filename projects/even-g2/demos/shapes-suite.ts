@@ -1,41 +1,8 @@
 #!/usr/bin/env bun
-// The glassly example-miniapp "shapes" test suite, run straight against the
-// glasses over BLE. Every case is the same data as the miniapp's
-// src/shared/shapesSuite.ts; what the phone does between render() and the
-// radio (anchor resolution, validate / clamp / budget, frame diffing, the
-// object-cache encoder from G2CfwScene.swift) is ported below, so
-// the verdicts mean the same thing here as in the tester page.
-//
-// What differs from the phone: default-font text is not wrapped or measured
-// (the CFW draws it inline, one slot per line, and clips), so a truncated
-// text box never marks a frame degraded here. Images are not supported.
-//
-// Pacing: a step's frame is sent `holdMs` after the previous step's frame was
-// sent (never before that frame was acked), so each frame is on the glasses
-// for about its hold and a later frame never waits for an earlier frame's
-// transitions to finish — captions scroll while they glide, a readout ticks
-// beside a tweening gauge, a second glide composes with the first. Only a
-// case's last frame waits for its transitions before the hold and blank.
-//
-//     bun shapes-suite.ts                    # every case
-//     bun shapes-suite.ts rect animation     # by group
-//     bun shapes-suite.ts anim-glide         # by id
-//     bun shapes-suite.ts --list             # ids and groups, no connection
-//     bun shapes-suite.ts --self-test        # encoder vs the phone's unit-test vectors
-//     bun shapes-suite.ts --dump FILE        # write every payload + wait for the host replay
-//     G2_TRACE=1 bun shapes-suite.ts         # per-frame op counts and timings
-//     G2_DRY_RUN=1 bun shapes-suite.ts       # host pipeline only, no glasses
-//     G2_HOLD_SCALE=0.5 G2_OUT=results.json bun shapes-suite.ts
-//
-// Needs the glassly-cfw firmware, revision 38 or later (object cache).
 
 import { G2Session, buildCreateStartUpPageContainer, querySettings } from "g2-kit/ble";
 import { describeCfw, queryGlasslyCfw, REQUIRED_REVISION } from "./glassly-cfw";
 import { startHeartbeat } from "g2-kit/ui";
-
-// ============================================================================
-// Render API types (the subset of @glassly/miniapp the suite uses)
-// ============================================================================
 
 type Anchor = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 interface Box { x: number; y: number; w: number; h: number; anchor?: Anchor }
@@ -46,9 +13,7 @@ interface Style {
   border?: number;
   radius?: number;
   fill?: boolean;
-  /** Gray level 0..15 (15 = brightest). Default 15. */
   color?: number;
-  /** Stroke width for open strokes (line, bezier, arc). */
   width?: number;
   overflow?: "clip" | "ellipsis";
   font?: "default" | "mono" | "builtin";
@@ -73,10 +38,6 @@ interface RenderResult {
   presented?: boolean;
   reason?: string;
 }
-
-// ============================================================================
-// Suite data — src/shared/shapesSuite.ts, verbatim where the types allow
-// ============================================================================
 
 interface ShapesCanvas {
   width: number;
@@ -121,7 +82,6 @@ function center(canvas: ShapesCanvas, w: number, h: number): Box {
 }
 
 const SHAPE_CASES: ShapesCase[] = [
-  // ── rect ──────────────────────────────────────────────────────────────
   {
     id: "rect-outline",
     group: "rect",
@@ -160,7 +120,6 @@ const SHAPE_CASES: ShapesCase[] = [
     },
   },
 
-  // ── circle ────────────────────────────────────────────────────────────
   {
     id: "circle-outline",
     group: "circle",
@@ -194,7 +153,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: single("circle", "c"),
   },
 
-  // ── arc + pie ─────────────────────────────────────────────────────────
   {
     id: "arc-quarter",
     group: "arc",
@@ -228,7 +186,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: single("pie", "p"),
   },
 
-  // ── line ──────────────────────────────────────────────────────────────
   {
     id: "line-hairline",
     group: "line",
@@ -263,7 +220,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: (c) => ({ ...unsupported(c, [["l", "line"]]), degraded: true }),
   },
 
-  // ── polygons ──────────────────────────────────────────────────────────
   {
     id: "triangle",
     group: "polygon",
@@ -294,7 +250,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: (c) => unsupported(c, [["q-out", "quad"], ["q-fill", "quad"]]),
   },
 
-  // ── bezier ────────────────────────────────────────────────────────────
   {
     id: "bezier-quadratic",
     group: "bezier",
@@ -324,7 +279,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: single("bezier", "b"),
   },
 
-  // ── scene composition ─────────────────────────────────────────────────
   {
     id: "scene-painters-order",
     group: "scene",
@@ -361,15 +315,12 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: () => ok,
   },
 
-  // ── limits + validation ───────────────────────────────────────────────
   {
     id: "limits-budget",
     group: "limits",
     title: "element budget",
     description: "More discs than the budget: the tail is dropped and reported, the rest draws.",
     steps: (c) => {
-      // Small enough discs that budget + 4 of them fit on the canvas: the
-      // budget, not the clamp, must be what drops the tail.
       const n = c.maxTextElements + 4;
       const pitch = 24;
       const cols = Math.max(1, Math.floor((c.width - 8) / pitch));
@@ -435,7 +386,6 @@ const SHAPE_CASES: ShapesCase[] = [
       ]),
   },
 
-  // ── animation ─────────────────────────────────────────────────────────
   {
     id: "anim-glide",
     group: "animation",
@@ -573,7 +523,6 @@ const SHAPE_CASES: ShapesCase[] = [
     expect: single("circle", "ball"),
   },
 
-  // ── text: fast updates + animation ──────────────────────────────────
   {
     id: "text-counter",
     group: "text",
@@ -685,14 +634,11 @@ const SHAPE_CASES: ShapesCase[] = [
   },
 ];
 
-// ── stages: the g2flash shapes-demo, stage for stage, through render() ──
-
 const STAGE_EASE = {
   linear: { durationMs: 660, easing: "linear" } as Transition,
   inOut: { durationMs: 1500, easing: "ease-in-out" } as Transition,
 };
 
-/** What the host drops from `elements` on this device: unsupported shapes, then text/rect past the budget, in element order. */
 function budgeted(canvas: ShapesCanvas, elements: RenderElement[]): ShapesExpectation {
   const dropped: string[] = [];
   let pool = canvas.maxTextElements;
@@ -929,12 +875,6 @@ function evaluateResult(result: RenderResult, expectation: ShapesExpectation): V
   return { pass: true, reason: dropped.length ? `dropped as expected: ${dropped.join(", ")}` : "displayed" };
 }
 
-// ============================================================================
-// Host pipeline — what the phone does to a scene before it reaches the radio
-// (mobile/modules/engine/src/utils/display/scene/{anchor,process,differ}.ts)
-// ============================================================================
-
-/** What the phone reports for a G2 on the Glassly CFW with the vector modes (effectiveCapabilities.ts). */
 const CANVAS: ShapesCanvas = { width: 576, height: 288, shapes: [...SHAPE_TYPES], animation: true, maxTextElements: 120 };
 const MAX_IMAGE_ELEMENTS = 16;
 
@@ -1118,7 +1058,6 @@ function processScene(input: RenderElement[], caps: ShapesCanvas): Processed {
     }
 
     if (el.type === "image") {
-      // The phone rasterizes these into cached tiles; this port has no rasterizer.
       if (shrunk || imageBudget <= 0) {
         dropped.push(reportId(el, index));
         degraded = true;
@@ -1140,8 +1079,6 @@ function processScene(input: RenderElement[], caps: ShapesCanvas): Processed {
       out.push({ id: el.id, type: "rect", box: clamped, style: el.style, ...(transition ? { transition } : {}), contentHash: elementContentHash({ type: "rect", style: el.style }) });
       continue;
     }
-    // Text: on the phone the default face is wrapped with the phone's metrics;
-    // here every face passes through as given and the glasses clip it.
     const text = el.text ?? "";
     out.push({ id: el.id, type: "text", box: clamped, text, style: el.style, ...(transition ? { transition } : {}), contentHash: elementContentHash({ type: "text", text, style: el.style }) });
   }
@@ -1199,19 +1136,13 @@ function diffScene(prev: FrameElement[], next: Diffable[], nextSyntheticId: () =
   return { elements, removed: [...prevUnmatched].map((j) => prev[j].id) };
 }
 
-// ============================================================================
-// Object-cache encoder — G2CfwScene.swift
-// ============================================================================
-
 import { control, EASE as CURVES, FRAME_PERIOD_MS, hash31, hide, inlineText, MAX_INLINE_BYTES, MAX_OBJECTS, ops, putObject, record as geometricRecord, show, T, textBytes, type Ref } from "./object-cache";
 import { CacheLink, CfwTransport, StaleEpochError } from "./cfw-transport";
 const TEXT_LINE_HEIGHT = 27;
 const TEXT_INSET = 2;
 
-/** The 576×288 canvas sits in the 640×480 panel at the default height level (4) and the pinned middle depth (1), same on both lenses. */
 const ORIGIN = { x: 32, y: 128 };
 
-/** One drawable of an element: the record the glasses store, kept in decoded form for diffing. */
 interface Slot { type: number; color: number; width: number; params: number[]; text: number[] }
 
 const slot = (type: number, color: number, width: number, params: number[], text: number[] = []): Slot => {
@@ -1226,7 +1157,6 @@ const clampCoord = (v: number) => Math.max(-1024, Math.min(1023, Math.trunc(v)))
 const clampDim = (v: number) => Math.max(0, Math.min(2047, Math.trunc(v)));
 const idiv = (a: number, b: number) => Math.trunc(a / b);
 
-/** Parameters a TWEEN may target per type, as the firmware enforces (shapes.c cfw_shape_tween_mask without color/width). */
 function tweenableMask(type: number): number {
   switch (type) {
     case T.LINE: return 0x0f;
@@ -1258,7 +1188,6 @@ function transitionFrames(ms: number): number {
 function slotsFor(el: FrameElement): Slot[] {
   const style = el.style ?? {};
   const gray = style.color === undefined || style.color < 0 ? 15 : Math.max(0, Math.min(15, Math.trunc(style.color)));
-  // Open strokes carry their width as `width`; closed shapes and boxes as `border`.
   const border = Math.trunc(style.border ?? style.width ?? 0);
   const stroke = Math.max(1, Math.min(255, border));
   const x = clampCoord(el.box.x + ORIGIN.x);
@@ -1312,7 +1241,6 @@ function slotsFor(el: FrameElement): Slot[] {
       return [slot(n === 3 ? T.BEZIER2 : T.BEZIER3, gray, stroke, params)];
     }
     case "text": {
-      // One TEXT_INLINE object per line, drawn by the glasses' font at a 2 px inset, clipped to the box.
       const out: Slot[] = [];
       if (border > 0) out.push(slot(T.RECT, gray, stroke, [x, y, w, h, radius]));
       const options = 0x10 | gray;
@@ -1333,25 +1261,13 @@ function slotsFor(el: FrameElement): Slot[] {
   }
 }
 
-/** The shape record the object cache stores for a slot (shapes.h layouts). */
 function slotRecord(s: Slot): number[] {
   if (s.type === T.TEXT_INLINE) return inlineText(s.color, s.params[0], s.params[1], s.params[2], s.params[3], s.text.slice(0, MAX_INLINE_BYTES));
   return geometricRecord(s.type, s.color, s.width, ...s.params);
 }
-/** Content version: a hash of everything the record carries. */
 const slotVersion = (s: Slot) => hash31(`${s.type}/${s.color}/${s.width}/${s.params.join(",")}/${s.text.join(",")}`);
-/** Object id of the k-th slot of an element: stable across frames and reopenings. */
 const objectId = (elementId: string, k: number) => hash31(`${elementId}#${k}`);
 
-/**
- * A TWEEN op from `old` (what the glasses currently show) to `next`, or null when
- * the change is not a pure geometry/stroke change of the same type.
- *
- * The mask always covers every tweenable parameter (plus color and width where
- * the type allows), not just the ones that changed: the firmware takes an
- * unmasked parameter's end value from the object's CURRENT value, which is
- * mid-flight when a previous tween is still running.
- */
 function tweenOp(id: number, old: Slot, next: Slot, frames: number, curve: number[]): number[] | null {
   if (old.type !== next.type || old.text.length !== next.text.length || old.text.some((v, i) => v !== next.text[i])) return null;
   const tweenable = tweenableMask(next.type);
@@ -1371,32 +1287,23 @@ function tweenOp(id: number, old: Slot, next: Slot, frames: number, curve: numbe
   return ops.tween(id, mask, frames, curve, values);
 }
 
-/** What the phone knows the glasses hold for one object. */
 interface Known {
-  version: number;          /* the definition version resident on the glasses */
-  definition: Slot;         /* the content that version defines */
-  state: Slot | undefined;  /* the geometry the glasses currently show; undefined after a hide mid-flight */
-  animEndsAt: number;       /* performance.now() when its last tween ends */
+  version: number;
+  definition: Slot;
+  state: Slot | undefined;
+  animEndsAt: number;
 }
 interface Encoded { payload: Uint8Array; sets: number; deletes: number; tweens: number; refs: number; animMs: number }
 
-/**
- * Mirror of the object cache for one session: every element slot is an object
- * with a stable id; a frame is one SHOW of references plus the PUTs it needs
- * (new or changed definitions) and the TWEENs for animated changes. Objects
- * that leave a frame stay cached; when they come back they are pure references.
- */
 class ObjectScene {
   private known = new Map<number, Known>();
   private ids: number[][] = [];
   private activeIds: number[] = [];
 
-  /** Forget everything (a failed send, a stale epoch): the next frame redefines what it shows. */
   invalidate() { this.known.clear(); this.ids = []; this.activeIds = []; }
   indices(): number[][] { return this.ids; }
   resident(): number { return this.known.size; }
 
-  /** One SHOW for the frame, or null when it does not fit the object table. */
   encode(frame: FrameElement[]): Encoded | null {
     const now = performance.now();
     const puts: number[][] = [], refs: Ref[] = [], opList: number[][] = [];
@@ -1410,7 +1317,7 @@ class ObjectScene {
       const mine: number[] = [];
       slots.forEach((s, k) => {
         const id = objectId(el.id, k);
-        if (seen.has(id)) return;                     /* a synthetic id collision: draw it once */
+        if (seen.has(id)) return;
         seen.add(id);
         mine.push(id);
         const version = slotVersion(s);
@@ -1434,9 +1341,6 @@ class ObjectScene {
           return;
         }
         if (version === k0.version) {
-          /* Back to the resident definition after a tween moved it: a PUT with the
-           * same (id, version) is a firmware no-op and would leave the tweened
-           * geometry on the lens, so snap with a 0-frame TWEEN instead. */
           const snap = tweenOp(id, base, s, 0, curve);
           if (snap) opList.push(snap);
           k0.state = s;
@@ -1454,7 +1358,6 @@ class ObjectScene {
     return { payload: show({ puts, refs, ops: opList, present: true, bg: 0 }), sets, deletes, tweens, refs: refs.length - sets, animMs: animFrames * FRAME_PERIOD_MS };
   }
 
-  /** The panel goes blank; objects animating right now freeze where they are, so they are re-snapped when shown again. */
   hide(): Uint8Array {
     const now = performance.now();
     for (const id of this.activeIds) {
@@ -1467,10 +1370,6 @@ class ObjectScene {
   }
 }
 
-// ============================================================================
-// Runner
-// ============================================================================
-
 interface CaseResult {
   id: string;
   group: string;
@@ -1481,14 +1380,10 @@ interface CaseResult {
   degraded?: boolean;
   dropped?: string[];
   presented?: boolean;
-  /** Slowest BLE ack of a frame in the case. */
   ackMs?: number;
-  /** Longest transition the case started on the glasses. */
   settleMs?: number;
   steps?: number;
-  /** Renders per second over the whole case, holds included. */
   stepsPerSecond?: number;
-  /** Total cache-message bytes the case put on the air. */
   bytes?: number;
 }
 
@@ -1508,9 +1403,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const sleepUntil = (t: number) => { const ms = t - performance.now(); return ms > 0 ? sleep(ms) : Promise.resolve(); };
 const scaled = (ms: number) => Math.round(ms * HOLD_SCALE);
 
-// ── self-test: the encoder vectors from G2CfwSceneTests.swift, byte for byte ──
-// One deliberate difference: TWEEN masks here cover every tweenable parameter
-// (see tweenOp), where the Swift encoder masks only the changed ones.
 async function selfTest(): Promise<void> {
   const failures: string[] = [];
   let checks = 0;
@@ -1522,12 +1414,11 @@ async function selfTest(): Promise<void> {
   const i16 = (v: number) => { const u = v < 0 ? v + 0x10000 : v; return [u & 0xff, (u >> 8) & 0xff]; };
   const u32 = (v: number) => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff];
   const le = (...values: number[]) => values.flatMap(i16);
-  ORIGIN.y = 96; // the Swift tests place the canvas at (32, 96)
+  ORIGIN.y = 96;
   const fresh = () => new Renderer(null);
   const sub = (b: Uint8Array, from: number, to: number) => b.subarray(from, to);
-  const HDR = 8; // [38][epoch u16][request u16][flags][bg][puts]
+  const HDR = 8;
 
-  // shapes become PUT records with offset geometry, referenced in order
   let r = fresh();
   await r.render([
     { type: "line", id: "l", points: [{ x: 10, y: 20 }, { x: 30, y: 40 }], style: { width: 3, color: 12 } },
@@ -1537,9 +1428,9 @@ async function selfTest(): Promise<void> {
   ]);
   let b = r.lastPayload;
   const lineId = objectId("l", 0), circleId = objectId("c", 0);
-  eq("show header", sub(b, 0, HDR), [38, 0, 0, 0, 0, 0x01, 0, 5]);            // PRESENT, bg 0, five puts
+  eq("show header", sub(b, 0, HDR), [38, 0, 0, 0, 0, 0x01, 0, 5]);
   eq("line put", sub(b, HDR, HDR + 5), [1, ...u32(lineId)]);
-  eq("line record", sub(b, HDR + 9, HDR + 13), [1, 1, 12, 3]);                 // type flags color width
+  eq("line record", sub(b, HDR + 9, HDR + 13), [1, 1, 12, 3]);
   eq("line points", sub(b, HDR + 13, HDR + 21), le(42, 116, 62, 136));
   const put2 = HDR + 29;
   eq("circle put", sub(b, put2, put2 + 5), [1, ...u32(circleId)]);
@@ -1558,7 +1449,6 @@ async function selfTest(): Promise<void> {
   eq("shapes ids", r.slotIndices(), [[lineId], [circleId], [objectId("a", 0)], [objectId("r", 0), objectId("r", 1)]]);
   eq("resident", [r.resident()], [5]);
 
-  // a moved element with a transition becomes a TWEEN op on a pure reference
   r = fresh();
   await r.render([{ type: "circle", id: "ball", box: { x: 0, y: 0, w: 21, h: 21 }, style: { fill: true } }]);
   await r.render([{ type: "circle", id: "ball", box: { x: 200, y: 0, w: 21, h: 21 }, style: { fill: true }, transition: { durationMs: 330, easing: "linear" } }]);
@@ -1567,11 +1457,10 @@ async function selfTest(): Promise<void> {
   eq("tween header", sub(b, 0, HDR), [38, 0, 0, 0, 0, 0x01, 0, 0]);
   eq("tween reference", sub(b, HDR, HDR + 6), [1, 0, ...u32(ball)]);
   eq("tween op", sub(b, HDR + 10, HDR + 22), [5, ...u32(ball), 0x07, 0x03, 10, 0, 0, 255, 255]);
-  eq("tween target", sub(b, HDR + 22, HDR + 32), le(242, 106, 10, 15, 0)); // cx cy r color width: the unchanged ones ride along
+  eq("tween target", sub(b, HDR + 22, HDR + 32), le(242, 106, 10, 15, 0));
   eq("tween length", [b.length], [HDR + 32]);
   eq("tween hits", [r.lastHits], [1]);
 
-  // a geometry change without a transition is a new version (one PUT, no op); a type change too
   r = fresh();
   await r.render([{ type: "circle", id: "s", box: { x: 0, y: 0, w: 11, h: 11 } }]);
   await r.render([{ type: "circle", id: "s", box: { x: 5, y: 0, w: 11, h: 11 } }]);
@@ -1581,7 +1470,6 @@ async function selfTest(): Promise<void> {
   eq("retyped", sub(r.lastPayload, HDR + 9, HDR + 10), [5]);
   eq("retyped puts", [r.lastPayload[7]], [1]);
 
-  // removal drops the object from the list; when it comes back it is a cache hit, not a redefinition
   r = fresh();
   await r.render([{ type: "circle", id: "a", box: { x: 0, y: 0, w: 11, h: 11 } }, { type: "circle", id: "b", box: { x: 0, y: 0, w: 11, h: 11 } }]);
   await r.render([{ type: "circle", id: "b", box: { x: 0, y: 0, w: 11, h: 11 } }]);
@@ -1591,13 +1479,11 @@ async function selfTest(): Promise<void> {
   await r.render([{ type: "circle", id: "a", box: { x: 0, y: 0, w: 11, h: 11 } }, { type: "circle", id: "b", box: { x: 0, y: 0, w: 11, h: 11 } }]);
   eq("reappearance is two references and no puts", sub(r.lastPayload, 5, HDR + 2), [0x01, 0, 0, 2, 0]);
   eq("reappearance hits", [r.lastHits], [2]);
-  // a blank frame hides; the next frame is again pure references
   await r.render([]);
   eq("blank hides", r.lastPayload, [39, 0, 0, 0, 0, 0x01, 0]);
   await r.render([{ type: "circle", id: "a", box: { x: 0, y: 0, w: 11, h: 11 } }]);
   eq("reopen from cache", [r.lastPayload[7], r.lastHits], [0, 1]);
 
-  // inline text records carry their bytes and animate
   r = fresh();
   const t = (y: number, text: string, color: number, transition?: Transition): RenderElement => ({ type: "text", id: "t", box: { x: 10, y, w: 200, h: 60 }, text, style: { color }, ...(transition ? { transition } : {}) });
   await r.render([t(10, "hi\nthere", 9)]);
@@ -1646,7 +1532,6 @@ let magic = 100;
 const nextMagic = () => (magic = magic >= 255 ? 100 : magic + 1);
 const varint = (v: number) => { const out: number[] = []; do { let b = v & 0x7f; v >>>= 7; if (v) b |= 0x80; out.push(b); } while (v); return out; };
 
-// Framebuffer lease over sid 0x09 field 101 (['F','C',1,op,nonceLo,nonceHi]).
 function leasePb(op: number): { pb: Uint8Array; magic: number } {
   const m = nextMagic();
   const ctl = [0x46, 0x43, 1, op, 1, 0];
@@ -1655,12 +1540,6 @@ function leasePb(op: number): { pb: Uint8Array; magic: number } {
 
 interface Link { send(payload: Uint8Array): Promise<void>; reset(): Promise<void>; close(): Promise<void>; firmware: string; cfw: string }
 
-/**
- * A hidden 2-frame tween before the first case: creates the firmware's
- * animation timer and runs one tick while nothing is on screen, so the first
- * visible transition is not also the first animation of the session. One SHOW
- * defines a black 1 px dot and tweens it; the first case's frame replaces the list.
- */
 const WARM_UP_ID = hash31("warm-up");
 const WARM_UP = show({
   puts: [putObject(WARM_UP_ID, 1, geometricRecord(T.CIRCLE_FILL, 0, 0, 0, 0, 1))],
@@ -1668,7 +1547,6 @@ const WARM_UP = show({
   ops: [ops.tween(WARM_UP_ID, 0x01, 2, CURVES.linear, [1])],
 });
 
-/** `--dump`: the payload stream for patches/host/vector_host_test.c — [1][len:u16][bytes], [2][ms:u32] wait, [3][len:u8][label]. */
 const dump: number[] = [];
 const dumpMessage = (payload: Uint8Array) => { if (DUMP) dump.push(1, payload.length & 0xff, payload.length >> 8, ...payload); };
 const dumpWait = (ms: number) => { if (DUMP && ms > 0) dump.push(2, ms & 0xff, (ms >> 8) & 0xff, (ms >> 16) & 0xff, (ms >> 24) & 0xff); };
@@ -1699,13 +1577,9 @@ async function openLink(): Promise<Link> {
     const { pb, magic: m } = leasePb(op);
     await session.sendPb(0x09, pb, m, { ackTimeoutMs: ACK_MS });
   };
-  await lease(5); // FB_ACQUIRE (90 s, fail-open)
-  // A renewal that fails (lens gone mid-run) must not become an unhandled
-  // rejection: Bun exits on those before the cleanup below runs.
+  await lease(5);
   const renew = setInterval(() => void lease(5).catch((e) => console.error(`lease renewal failed: ${e}`)), 30_000);
 
-  // GLASSLYCFW/38: custom payloads ride the SID-0xf0 message transport; the
-  // object cache shares one session epoch across both lenses.
   const transport = new CfwTransport(session, ACK_MS);
   const cache = new CacheLink(transport);
   const send = async (payload: Uint8Array) => { await cache.send(payload); };
@@ -1718,16 +1592,15 @@ async function openLink(): Promise<Link> {
     reset,
     async close() {
       clearInterval(renew);
-      try { await send(hide()); } catch {}                 // blank; the cache itself goes with the lease
+      try { await send(hide()); } catch {}
       transport.close();
-      await lease(6).catch(() => {});                       // FB_RELEASE
+      await lease(6).catch(() => {});
       hb.stop();
       await session.close();
     },
   };
 }
 
-/** The render() half of the host: one call = one frame on the glasses, resolved once acked and its transitions have played. */
 class Renderer {
   private prev: FrameElement[] = [];
   private synthetic = 0;
@@ -1735,9 +1608,7 @@ class Renderer {
   lastAckMs = 0;
   lastBytes = 0;
   lastPayload: Uint8Array = new Uint8Array();
-  /** Longest tween the last frame started on the glasses (frames × 33 ms). */
   lastSettleMs = 0;
-  /** Objects the last frame referenced without redefining them (cache hits). */
   lastHits = 0;
 
   constructor(private readonly link: Link | null) {}
@@ -1751,7 +1622,6 @@ class Renderer {
       await this.link.send(payload);
     } catch (err) {
       if (err instanceof StaleEpochError) {
-        // a lens lost its cache (lease lapse, reboot): start a fresh epoch and redefine everything
         console.log(`      ${err.message}; resetting the cache`);
         this.scene.invalidate();
         await this.link.reset();
@@ -1781,7 +1651,6 @@ class Renderer {
     }
     const encoded = this.scene.encode(diffed);
     if (!encoded) {
-      // The phone falls back to its raster path here; this port has none.
       this.scene.invalidate();
       this.prev = [];
       return { ...base, presented: false, reason: `frame does not fit the ${MAX_OBJECTS}-object table` };
@@ -1812,9 +1681,6 @@ async function runCase(shapesCase: ShapesCase, renderer: Renderer): Promise<Case
   const started = performance.now();
   dumpLabel(shapesCase.id);
   try {
-    // The glasses keep animating after a frame is acked; a later frame never
-    // waits for that (it is the point of the compose cases), but the case's
-    // last frame does before its hold, so nothing is blanked mid-transition.
     let animEndsAt = 0;
     for (let i = 0; i < steps.length; i++) {
       const sentAt = performance.now();

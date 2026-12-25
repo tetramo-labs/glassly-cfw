@@ -63,12 +63,11 @@ def verify():
             cursor = int.from_bytes(uc.mem_read(cursor, 4), 'little')
         assert cursor == 0
 
-    # Stop at IPC submission, before hardware, waits, or acknowledgement handling.
     visibility = []
     for arguments in itertools.product((0, 1), repeat=3):
         emu = machine(data)
         for address, content in regions.items(): emu.mem_write(address, content)
-        emu.mem_map(0xe000e000, 0x1000)  # Synthetic NVIC page.
+        emu.mem_map(0xe000e000, 0x1000)
         emu.reg_write(UC_ARM_REG_SP, 0x2ff00)
         emu.reg_write(UC_ARM_REG_LR, STOP | 1)
         for register, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2), arguments):

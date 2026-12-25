@@ -10,8 +10,8 @@ from firmware_image import ROOT, load_stock, load_crypto, unpack, sha256
 from startup import reconstruct
 
 OFFSET = 0x2310
-OLD = bytes.fromhex('0026')  # movs r6, #0, inside 0x0101a304
-NEW = bytes.fromhex('0126')  # movs r6, #1
+OLD = bytes.fromhex('0026')
+NEW = bytes.fromhex('0126')
 
 
 def build():

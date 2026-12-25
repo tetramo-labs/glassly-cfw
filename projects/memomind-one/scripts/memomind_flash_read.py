@@ -25,7 +25,6 @@ PROFILES = {PROFILE: REGIONS, EXTERNAL_PROFILE: {**REGIONS, 'external-tail': (1,
 DIAGNOSTIC_PROFILE = 'H001Y-1.0.3.127-storage-diag-v1'
 PROFILES[DIAGNOSTIC_PROFILE] = dict(PROFILES[EXTERNAL_PROFILE])
 FULL_STORE_PROFILE = 'H001Y-1.0.3.127-full-store-read-v1'
-# Single, nonoverlapping store range; old directory/tail profiles stay exact.
 PROFILES[FULL_STORE_PROFILE] = {
     **{name: region for name, region in REGIONS.items() if region[0] == 0},
     'managed-store': (1, 0x500000, 0x800000),

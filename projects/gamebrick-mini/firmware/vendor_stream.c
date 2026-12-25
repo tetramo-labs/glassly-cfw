@@ -8,7 +8,6 @@ extern gb_u32 gb_test_keys, gb_test_epoch;
 #else
 #define CONNECTION (*(volatile gb_u16 *)0x29e2u)
 #define KEYS (*(volatile gb_u32 *)0x2a78u)
-/* Four bytes reserved by extending startup BSS clearing to 0x40bc. */
 #define EPOCH (*(volatile gb_u32 *)0x40b8u)
 #endif
 extern gb_u16 gb_stock_ccc(gb_u16 connection, gb_u16 handle);
@@ -42,7 +41,6 @@ int gb_poll(struct gb_stream *s) {
   } else if (s->observed != buttons) {
     s->observed = buttons;
     if (s->count == GB_QUEUE_CAPACITY) {
-      /* Drop the oldest unsent state; retain the latest release and flag loss. */
       s->head = (s->head + 1u) & (GB_QUEUE_CAPACITY - 1u);
       s->count--;
       s->overflow = GB_OVERFLOW;
@@ -55,7 +53,6 @@ int gb_poll(struct gb_stream *s) {
   packet[1] = 1;
   packet[2] = s->sequence;
   packet[3] = s->queue[s->head] | s->overflow;
-  /* Bind to the checked connection, rather than rereading a global in AE42's wrapper. */
   result = gb_stock_att(connection, 0x54, packet, sizeof packet, 0);
   if (epoch != EPOCH || connection != CONNECTION) {
     s->ready = 0;
@@ -75,7 +72,6 @@ void gb_tick(struct gb_stream *s) {
   (void)gb_poll(s);
 }
 
-/* Both call sites execute on the stock Bluetooth event path. No queue access here. */
 int gb_ccc_changed(gb_u16 connection, gb_u16 handle, gb_u16 value) {
   int result = gb_stock_set_ccc(connection, handle, value);
   if (handle == 0x55) EPOCH++;

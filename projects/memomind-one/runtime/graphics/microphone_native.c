@@ -1,4 +1,3 @@
-/* MIT. Native calls that change recording state run only on the app worker. */
 #include "microphone_native.h"
 #include "flash_canary.h"
 #ifdef MM_BLE_MICROPHONE
@@ -22,7 +21,6 @@ extern void *mm_microphone_memory(uintptr_t);
 #define WATCH_EVENT 0x291u
 #define LEASE 90000u
 #define PERIOD 1000u
-/* The Bluetooth core sends each stock recording frame as one notification. */
 #define RECORDING_FRAME 404u
 enum { IDLE,CONFIGURED,STARTING,STREAMING,STOPPING,FAULT };
 enum { OK,BUSY,NO_LINK,UNSUPPORTED,QUEUE,NATIVE,EXPIRED,DISCONNECTED,CANCELLED,START_TIMEOUT,OWNER_CHANGED,SCHEDULE,PACKET };
@@ -78,7 +76,7 @@ static void stop(owner *o){
     unlock();
 }
 #ifdef MM_BLE_MICROPHONE
-/* The stock start message of a BLE recording names no characteristic and is never sent. */
+// external(MemoMind firmware): the start message of a BLE recording names no characteristic and is never sent.
 static void announce_start(void){
     volatile uint8_t *t=MEM(0x02011958);
     uint8_t start[6]={0x52,0x11,*MEM(0x0201194f),t[2],t[1],t[0]};
@@ -236,14 +234,12 @@ static uint16_t ble_channel(const uint8_t *peer){
     lock();if(o->owned && o->transport==MM_MICROPHONE_BLE && (!peer || equal(o->peer,peer)))channel=o->channel;unlock();
     return channel;
 }
-/* Replaces the stock recorder's transport choice (0420978e): 0 BLE, 1 SPP, 2 iAP2, 4 none. */
 uint32_t glassly_microphone_route(const uint8_t *peer){
     if(peer && ble_channel(peer)!=0xffffu)return 0;
     typedef uint32_t (*f)(const uint8_t *);
     uint32_t link=FN(0x04246384u,f)(peer);
     return link==2?0:link<2?link+1:link==3?3:4;
 }
-/* Replaces the stock channel lookup of that transport (04209a00). */
 uint32_t glassly_microphone_channel(uint32_t transport){
     typedef uint32_t (*f)(void);
     if(transport==1)return FN(0x04246392u,f)();

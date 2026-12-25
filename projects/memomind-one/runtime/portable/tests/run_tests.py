@@ -27,7 +27,7 @@ def main():
         raise RuntimeError('Reference checkout is not the pinned G2 commit')
     reference_pins = upstream['files'] if g2 == bundled else upstream['original_files']
     for name, digest in reference_pins.items():
-        if name=='LICENSE':continue  # upstream license text not retained; repo is MIT
+        if name=='LICENSE':continue
         if hashlib.sha256((g2/name).read_bytes()).hexdigest() != digest:
             raise RuntimeError('Reference source hash mismatch: '+name)
     output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix='memomind-geometry-'))
@@ -56,7 +56,6 @@ def main():
     rle_result = subprocess.run([str(output/'test_rle'),str(output/'encoder-cases.bin')],check=True,capture_output=True,text=True)
     (output/'rle-test.stdout').write_text(rle_result.stdout)
     (output/'rle-test.stderr').write_text(rle_result.stderr)
-    # Extract the original pure TS encoder verbatim, avoiding its live demo entry.
     source=(g2/'demos/video-bench.ts').read_text()
     encoder=source[source.index('function rleEncode('):source.index('\n}\n',source.index('function rleEncode('))+3]
     script=encoder+"""
@@ -75,7 +74,6 @@ console.log(`PASS: ${cases} byte-identical original TypeScript encoder cases`);
     ts_result=subprocess.run(['bun',str(output/'encoder-reference.ts'),str(output/'encoder-cases.bin')],check=True,capture_output=True,text=True)
     (output/'encoder-reference.stdout').write_text(ts_result.stdout)
     (output/'encoder-reference.stderr').write_text(ts_result.stderr)
-    # Compile-only RV32 check using the pinned local compiler; no firmware calls or device.
     cross = [str(args.rvcc),'-march=rv32imafc','-mabi=ilp32f','-mstrict-align','-mno-relax',
              '-std=c11','-Os','-ffreestanding','-fno-builtin','-fno-jump-tables',
              '-ffunction-sections','-fdata-sections','-fstack-usage','-Wall','-Wextra','-Werror',

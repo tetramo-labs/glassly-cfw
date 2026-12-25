@@ -1,5 +1,3 @@
-/* One-shot normal-task canary. No automatic retry/restore after any error.
- * Status polling never owns worker memory and cannot cancel/restart the worker. */
 #include "flash_canary.h"
 #include "flash_store_native.h"
 #include "storage_diag.h"
@@ -91,8 +89,6 @@ void glassly_flash_canary_worker(void *owned) {
     rc=all_erased(j,MM_CANARY_NEIGHBOR);if(!rc)s.neighbor=1;
 native_done:s.native_status=j->native.last_native_status;
 done:s.error=rc;s.state=rc?MM_CANARY_FAILED:MM_CANARY_PASSED;if(!rc)s.phase=MM_CANARY_COMPLETE;
-    /* Native trampoline frees its wrapper, not this argument. No access to j
-     * after free, including when completion precedes creator return. */
     P.free(j);publish(&s);
 }
 void glassly_flash_canary_command(uint32_t command,void *request,const uint8_t *event,void **out) {
@@ -101,8 +97,6 @@ void glassly_flash_canary_command(uint32_t command,void *request,const uint8_t *
     if(request)P.release(&request);
     *out=0;
     if(op==255){*out=response(invalid);return;}
-    /* The uncarved image still owns this address as heap. Do not even inspect
-     * registry bytes before proving the active native allocator descriptor. */
     if(!glassly_canary_layout_valid()){*out=response(wrong);return;}
     mm_canary_registry s;snapshot(&s);if(!coherent(&s)){*out=response(corrupt);return;}
     if(!op){*out=status_reply();return;}
@@ -111,12 +105,9 @@ void glassly_flash_canary_command(uint32_t command,void *request,const uint8_t *
     r->operation=op;r->phase=MM_CANARY_ADMISSION;r->magic=MM_CANARY_MAGIC;r->state=MM_CANARY_STARTING;
     glassly_canary_leave();snapshot(&s);
     job *j=0;
-    /*96KiB includes the private job, 8192 stack +124 TCB +12 wrapper, reply and
-     * >64KiB margin. This is a free-space snapshot, not a contiguous reservation. */
     if(P.free_bytes()>=MM_CANARY_HEADROOM)j=P.alloc(sizeof(*j));
     if(!j){s.state=MM_CANARY_FAILED;s.error=MM_CANARY_ALLOC;publish(&s);*out=status_reply();return;}
     zero(j,sizeof(*j));j->operation=op;
     if(!glassly_canary_create(j)){P.free(j);s.state=MM_CANARY_FAILED;s.error=MM_CANARY_TASK;publish(&s);}
-    /* On success j and native returned wrapper may both already be freed. */
     *out=status_reply();
 }

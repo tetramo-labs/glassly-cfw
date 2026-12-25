@@ -12,8 +12,6 @@ export function keyboardControl(op: number, request: number, epoch: number, body
   const data = [75, 66, 1, op, ...le16(request), ...le16(epoch), ...body];
   return Uint8Array.from([8, 2, 16, ...varint(magic), 0x22, 2, 8, 1, 0x92, 8, data.length, ...data]);
 }
-/** Bounded, ordered reassembly. A gap callback releases every held key and
- * cancels setup transactions. Heartbeats make a lost final release visible. */
 export class KeyboardRecords {
   private epoch?: number;
   private last?: number;
@@ -34,7 +32,7 @@ export class KeyboardRecords {
     if (offset === 0) {
       if (this.last !== undefined) {
         const distance = (r.sequence - this.last) >>> 0;
-        if (!distance || distance >= 0x80000000) return undefined; // duplicate/old delivery
+        if (!distance || distance >= 0x80000000) return undefined;
       }
       if (this.fragment || (this.last !== undefined && r.sequence !== ((this.last + 1) >>> 0))) this.onGap();
       this.last = r.sequence;

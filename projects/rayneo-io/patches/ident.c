@@ -1,32 +1,22 @@
-/* IDENT, DIAG and PAGE-state uplink replies.
- *
- * IDENT answers a QUERY and must be sendable without the page open, without
- * the launcher being idle, and without the LVGL hop: the phone classifies as
- * stock after 2 s of silence. Since revision 3 it is sent synchronously from
- * the RNLink RX callback (rnlink_if_send_payload only selects a channel and
- * hands the bytes to protocol_data_transfer; the stock RX path itself sends
- * from that context). DIAG is a debugging reply the phone only logs.
- */
 #include "cfw.h"
 
 static uint32_t cfw_ident_fill(uint8_t *b, uint8_t flags, const customCfwContext *ctx) {
     static const char name[] = REV_STRING;
     uint8_t *p = b;
     *p++ = RPL_IDENT;
-    *p++ = REV_MAJOR;                 /* ver */
+    *p++ = REV_MAJOR;
     cfw_put16(p, CFW_W); p += 2;
     cfw_put16(p, CFW_H); p += 2;
     cfw_put16(p, MAX_CHUNK); p += 2;
-    cfw_put16(p, (uint16_t)(ctx ? ctx->store_bytes / 1024u : 0u)); p += 2;   /* the size the heap granted (ctx.c) */
-    cfw_put16(p, REV_MAJOR); p += 2;      /* revision */
+    cfw_put16(p, (uint16_t)(ctx ? ctx->store_bytes / 1024u : 0u)); p += 2;
+    cfw_put16(p, REV_MAJOR); p += 2;
     *p++ = flags;
     for (unsigned i = 0; i < sizeof(name) - 1; i++) *p++ = (uint8_t)name[i];
-    *p++ = 0;                         /* revision 8: the name ends, then */
-    *p++ = cfw_font_line_height();    /* the builtin font's line pitch (px) */
+    *p++ = 0;
+    *p++ = cfw_font_line_height();
     return (uint32_t)(p - b);
 }
 
-/* RX thread: IDENT straight to the link. `ctx` may be NULL (no context cell). */
 void cfw_ident_direct(const customCfwContext *ctx) {
     uint8_t b[64];
     uint8_t flags = (uint8_t)IDENT_FLAGS | (ctx ? (uint8_t)IDENT_FLAG_CONTEXT : 0u);
@@ -34,9 +24,6 @@ void cfw_ident_direct(const customCfwContext *ctx) {
     fw_send(BIZ_GLASSLY, b, n, 0);
 }
 
-/* DIAG [15][source][entry u32][ctx u32][ui_module u8][reg_rc i8][send_rc i8][timer u32][tick u32]
- *      [arena u32][free u32][largest u32][inuse u32][store KiB u16]   (revision 10: the stock heap, mallinfo)
- * source 1 = RX thread (sent directly), 2 = LVGL thread (queued). */
 static uint32_t cfw_diag_fill(uint8_t *b, uint8_t source, const customCfwContext *ctx) {
     uint8_t *p = b;
     *p++ = RPL_DIAG;

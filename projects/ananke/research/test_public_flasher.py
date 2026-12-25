@@ -19,7 +19,6 @@ class PublicTransportTests(unittest.TestCase):
             with self.assertRaises(Exception): target_pair(value)
 
     def test_pyusb_installer_uses_same_status_and_allowlist(self):
-        # Real common BOT executor with emulated raw endpoint transfers.
         link = PyUsbInstallLink((1, 2))
         memory = MemoryLink(bytes(0x100000))
         link.transfer = memory.transfer

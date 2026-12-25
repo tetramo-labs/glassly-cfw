@@ -1,5 +1,3 @@
-// Host stand-ins for AB202x registers and platform hooks. Keep the SDK
-// charger, its enums and the built board/ADC sources intact.
 #pragma once
 #include <assert.h>
 #include <stdint.h>

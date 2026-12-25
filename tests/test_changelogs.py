@@ -6,8 +6,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CHANGELOGS = ROOT / "changelogs"
 
-# NIMO and MemoMind take the revision at build time. Their hardware test plans
-# and image pins record the revision that went into each build.
 REVISION_SOURCES = {
     "aizo-tm21": ("build.py", r"REVISION = (\d+)"),
     "even-g1": ("cfw/src/g1cfw.c", r"#define\s+CFW_PROTOCOL\s+(\d+)"),

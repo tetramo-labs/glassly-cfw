@@ -169,7 +169,6 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
     if flash_reader:
         sources += [ROOT/"runtime/graphics/flash_read.c"]
     if storage_diagnostics:
-        # The native veneers back the flash broker; the 0x7B topology/badmap ops are dev-only.
         sources += [ROOT/"runtime/graphics/storage_diag_native.c"]
         if not lean_diagnostics:
             sources += [ROOT/"runtime/graphics/storage_diag.c"]
@@ -186,7 +185,6 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
     for path in [entry, linker, *sources]:
         if not path.is_file():
             raise ValueError(f"Required source is missing: {path}")
-    # Freeze all inputs, including headers, and detect concurrent source drift.
     inputs = [Path(__file__).resolve(), ROOT/"scripts/memomind_rx_profile.py", entry, linker, *sources, *sorted((ROOT/"runtime/graphics").glob("*.h")),
               *sorted((ROOT/"runtime/portable").glob("*.h")),
               *sorted((ROOT/"runtime/graphics").glob("*.inc")),
@@ -223,7 +221,6 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
     if raw_present:
         if not scene_session or not flash_scene:
             raise ValueError("Raw presents require the scene session and flash scene")
-        # Per-eye panels: eye-tagged objects render and present once per eye.
         flags += ["-DMM_RAW_PRESENT=1", "-DMM_SCENE_STEREO_EYES=1"]
         if cfw_revision >= 30:
             flags += ["-DMM_PANEL_CONTROL=1"]

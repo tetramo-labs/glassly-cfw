@@ -39,7 +39,6 @@ int main(void) {
   assert(gb_poll(&s) == 1 && captured[2] == 1 && captured[3] == 63);
   assert(gb_poll(&s) == 1 && captured[3] == 0 && !s.count);
   assert(gb_poll(&s) == 0);
-  /* Overflow retains the last 16 observed states and reports loss once. */
   result = -100;
   for (unsigned i = 1; i <= 40; i++) { keys(i & 1); assert(gb_poll(&s) == -100); }
   assert(s.count == 16 && s.overflow == GB_OVERFLOW);
@@ -49,7 +48,6 @@ int main(void) {
     assert(captured[3] == ((i & 1) | (i == 25 ? GB_OVERFLOW : 0)));
   }
   assert(!s.count && gb_poll(&s) == 0);
-  /* Unsubscribe/resubscribe between polls must still force a baseline. */
   assert(gb_ccc_changed(3, 0x55, 0) == 17);
   assert(gb_ccc_changed(3, 0x55, 1) == 17);
   assert(gb_poll(&s) == 1 && captured[3] == 0);

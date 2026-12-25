@@ -22,7 +22,7 @@ int mm_scene_bytes_sub(const mm_scene_bytes *b,uint32_t off,uint32_t n,mm_scene_
     if(!valid(b)||!span(out,sizeof(*out))||off>b->length||n>b->length-off||
        (out!=b&&overlap(out,sizeof(*out),b,sizeof(*b)))||data_alias(b,out,sizeof(*out)))return -1;
     mm_scene_bytes result=*b;result.length=n;
-    if(b->store)result.offset+=off; /* valid() bounded offset+length first. */
+    if(b->store)result.offset+=off;
     else if(b->ram)result.ram+=off;
     *out=result;return 0;
 }
@@ -38,8 +38,6 @@ int mm_scene_cursor_read(mm_scene_cursor *c,uint32_t off,void *dst,size_t n) {
     uint8_t *out=dst;
     while(n){
         if(off<c->start||off-c->start>=c->used){
-            /* The source and the destination are checked when the window is
-             * filled; a read served from the window copies validated bytes. */
             if(!valid(&c->bytes)||data_alias(&c->bytes,dst,n))return -1;
             c->start=off;c->used=c->bytes.length-off;if(c->used>256)c->used=256;
             int rc=mm_scene_bytes_read(&c->bytes,off,c->data,c->used);if(rc){c->used=0;return rc;}

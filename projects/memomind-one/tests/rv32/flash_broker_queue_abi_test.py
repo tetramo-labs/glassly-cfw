@@ -30,7 +30,6 @@ class Machine(G.Machine):
         super().__init__()
         for page in (0x0200e000, POOL & ~4095, REGISTRY & ~4095):
             self.uc.mem_map(page, 4096)
-        # Startup copies app-body[0x64:0xf918] to 0x02000000.
         self.wrapper = body[0x64 + 0xee6a:0x64 + 0xee7e]
         assert self.wrapper[:16].hex() == '411122c6000832442e85b28501464101'
         self.uc.mem_write(0x0200ee6a, self.wrapper)
@@ -65,8 +64,6 @@ class Machine(G.Machine):
             return 0
         assert not self.critical
         if name == 'queue_primitive':
-            # Independent of the C signature: these are the actual kernel args
-            # after native 0200ee6a shuffles a1/a2 and zeroes queue type.
             assert (a0, a1, a2) == (1, (16, 4)[len(self.queues)], 0), (a0, a1, a2)
             q = self.allocate(32, 'queue')
             self.queues.append(q)
@@ -98,7 +95,6 @@ def main():
     m.call('glassly_flash_broker_bind', out, bad, display=True)
     assert m.reg(10) != 0 and m.created == 1 and m.deleted == m.queues
     assert not m.owned_live()
-    # A failed boot registry does not retry task creation or reuse deleted queues.
     m.call('glassly_flash_broker_bind', out, bad, display=True)
     assert m.reg(10) != 0 and m.created == 1 and len(m.queues) == 2
     a.report.write_text(json.dumps(dict(passed=True, runtime_sha256=G.PINNED_SHA,

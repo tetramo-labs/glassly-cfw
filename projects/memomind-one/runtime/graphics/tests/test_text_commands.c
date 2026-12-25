@@ -1,4 +1,3 @@
-/* Execute the real native-font adapter, scene/session and queued graphics C. */
 #define main native_font_baseline_main
 #include "test_native_text.c"
 #undef main
@@ -25,8 +24,6 @@ static void differential(void){
     uint8_t bytes[255];for(unsigned n=0;n<=255;n++){memset(bytes,'A',n);compare(bytes,n,0,0,15);}
     for(unsigned c=1;c<=31;c++){bytes[0]='A';bytes[1]=(uint8_t)c;bytes[2]='B';compare(bytes,3,10,0,15);}
     const uint8_t valid[]={0x7f,0xc2,0x80,0xdf,0xbf,0xe0,0xa0,0x80,0xed,0x9f,0xbf,0xf0,0x90,0x80,0x80,0xf4,0x8f,0xbf,0xbf};compare(valid,sizeof valid,0,0,15);
-    /* Compare exact declared-length rejection against the original function,
-     * including otherwise valid prefixes followed by extra bytes. */
     for(unsigned declared=0;declared<=255;declared++){
         uint8_t payload[262]={0},a[32],b[32];uint32_t tokens[255];
         payload[4]=15;payload[5]=(uint8_t)declared;memset(payload+6,'A',declared);
@@ -47,15 +44,12 @@ static void native_queue(void){
     native_fixture=fresh();uint8_t p[263],text[255];memset(text,'A',255);size_t n=packet(p,0x8f,text,255);
     unsigned before=source_calls;submit_text(p,n);assert(strstr(last_response,"\"ok\"") && source_calls==before+1);
     int owned=own_allocations;uint8_t *frame=(uint8_t *)images->source->data+64;uint8_t *snapshot=malloc(105000);assert(snapshot);memcpy(snapshot,frame,105000);
-    /* Failure on the last glyph preflights all bytes; no partial pixels. */
     text[254]='B';native_fixture.fail_metrics='B';n=packet(p,15,text,255);before=source_calls;submit_text(p,n);
     assert(strstr(last_response,"invalid") && source_calls==before && !memcmp(snapshot,frame,105000) && own_allocations==owned);
     native_fixture=fresh();n=packet(p,15,text,255);fail_alloc_number=alloc_attempts+2;submit_text(p,n);fail_alloc_number=0;
     assert(strstr(last_response,"allocation-failed") && !memcmp(snapshot,frame,105000) && own_allocations==owned);
-    /* Exact request length is rejected on BT before copying to display. */
     uint8_t event=52;void *response=command(p,n+1,1,&event);assert(response && !queued && !request_live);release(&response);
     response=command(p,n-1,1,&event);assert(response && !queued && !request_live);release(&response);
-    /* Successful empty/control-only text still presents and frees scratch. */
     n=packet(p,15,text,0);before=source_calls;submit_text(p,n);assert(source_calls==before+1 && own_allocations==owned);
     memset(text,11,255);n=packet(p,15,text,255);submit_text(p,n);assert(own_allocations==owned);
     free(snapshot);clear_all();assert(!own_allocations);

@@ -23,7 +23,6 @@ class CaptureIntegrityTests(unittest.TestCase):
                            len(data), 0, drops, EPOCH_DELTA) + data
 
     def test_valid_acl_retains_handle_and_does_not_claim_complete_ota(self):
-        # H4 ACL, handle 0x123/PB=2, four-byte L2CAP payload.
         result = self.check_capture(self.record(bytes.fromhex("022321040000000400")))
         self.assertTrue(result["record_integrity_ok"])
         self.assertEqual(result["acl_handles"], {"0x123": 1})

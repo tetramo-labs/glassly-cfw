@@ -6,7 +6,7 @@ import json
 from stock_update import ROOT, NAME, require, digest, prepare as prepare_stock
 from device_profile import STOCK_SHA
 
-CANONICAL_TARGET_SHA = 'b0c1bdf013ba35a0ad86fc1104412ab788da2bd294e47c0e644f6aaec8298ad8'  # withdrawn candidate
+CANONICAL_TARGET_SHA = 'b0c1bdf013ba35a0ad86fc1104412ab788da2bd294e47c0e644f6aaec8298ad8'
 WITHDRAWN = ROOT / 'custom-prepared/custom-device-layout-withdrawn-20261025.bin'
 CAPTURE = ROOT / 'custom-flash-20261024-102322/before.bin'
 BASELINE_SHA = '5ad0acbd772c309f6db2ea8f6f0263cd6fbc03d6e72a6e2c26ff1a4eb84d8ae3'

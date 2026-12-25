@@ -84,7 +84,7 @@ class Replay:
         elif pc == 0x829cb8:
             self.timers.append((b, c))
         elif pc in (0x133f4, 0x1341c):
-            result = 1  # mutex
+            result = 1
         cpu.reg_write(R0, result)
         cpu.reg_write(PC, cpu.reg_read(LR))
 

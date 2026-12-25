@@ -14,10 +14,8 @@
 #define GLF_RECT 16u
 #define GLF_RECT_HDR 12u
 
-/* A GLF_RECT file repaints only x, y, w, h of the frame whose sequence is base; its run-length data follows GLF_RECT_HDR more bytes. */
 struct glf_header { uint32_t seq, total, base; uint16_t x, y, w, h; uint8_t wake, flags; };
 
-/* bytes is 2 (RGB565, green only) or 3 (RGB24, green is the middle byte). */
 struct glf_page { uint8_t *base; unsigned length, stride, width, height, bytes; };
 
 static inline uint32_t glf_u32(const uint8_t *p) {
@@ -37,7 +35,6 @@ static inline int glf_parse(const uint8_t *b, unsigned got, struct glf_header *h
 
 static inline unsigned glf_u16(const uint8_t *p) { return p[0] | ((unsigned)p[1] << 8); }
 
-/* Fills the rectangle of a GLF_RECT file from the GLF_RECT_HDR bytes that follow its header. */
 static inline int glf_parse_rect(const uint8_t *b, unsigned got, struct glf_header *h) {
     if (got < GLF_HDR + GLF_RECT_HDR || h->total < GLF_HDR + GLF_RECT_HDR) return -1;
     h->base = glf_u32(b + 16);
@@ -55,8 +52,6 @@ static inline int glf_page_ok(const struct glf_page *pg) {
     return 1;
 }
 
-/* Clears rx, ry, rw, rh of the centred 640x480 area, then paints the RLE into it row by row.
- * Returns -1 without writing when the page cannot hold the area or the rectangle leaves it. */
 static inline int glf_blit_rect(const struct glf_page *pg, unsigned rx, unsigned ry, unsigned rw, unsigned rh,
                                 const uint8_t *rle, unsigned n) {
     if (!glf_page_ok(pg)) return -1;
@@ -82,8 +77,6 @@ static inline int glf_blit_rect(const struct glf_page *pg, unsigned rx, unsigned
     return 0;
 }
 
-/* Clears the whole page, then paints the RLE into the centred 640x480 area.
- * Returns -1 without writing when the page cannot hold that area. */
 static inline int glf_blit(const struct glf_page *pg, const uint8_t *rle, unsigned n) {
     if (!glf_page_ok(pg)) return -1;
     for (unsigned i = 0, e = pg->stride * pg->height; i < e; i++) pg->base[i] = 0;

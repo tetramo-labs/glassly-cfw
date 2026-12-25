@@ -1,4 +1,4 @@
-/* Native callback callers may supply only eight-byte stack alignment. */
+/* external(MemoMind firmware): callback callers may supply only 8-byte stack alignment. */
 .option norelax
 .macro LAUNCHER_ENTRY name
 .section .text.\name\()_entry,"ax",@progbits

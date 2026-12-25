@@ -1,4 +1,3 @@
-/* Bounded RLE differential, original fixture and adversarial tests. MIT. */
 #include "../rle.h"
 #include <assert.h>
 #include <stdio.h>
@@ -30,7 +29,6 @@ static void roundtrip(FILE *f,uint32_t rowbytes,uint32_t rows,uint32_t stride,un
     assert(mm_rle_decode(&output,encoded,n)==0);
     assert(g2_rle_decode_reference(c+33,stride,rowbytes,rows,encoded,(uint32_t)n));
     assert(!memcmp(a,b,bytes+66) && !memcmp(a,c,bytes+66));
-    /* Corpus for comparison with actual upstream TypeScript encoder. */
     u32(f,rowbytes*rows);u32(f,(uint32_t)n);
     for(uint32_t y=0;y<rows;y++)assert(fwrite(a+33+y*stride,1,rowbytes,f)==rowbytes);
     assert(fwrite(encoded,1,n,f)==n);
@@ -69,7 +67,6 @@ static void malformed(void) {
     s.stride=1;s.pixels=0;assert(mm_rle_surface_validate(&s)==MM_RLE_TARGET);
 }
 static void tokens_and_original_fixture(void) {
-    /* Every count and color, including legal noncanonical wider forms. */
     for(unsigned color=0;color<16;color++)for(uint32_t n=1;n<=65535;n++) {
         uint8_t b[4]={(uint8_t)color,0,(uint8_t)n,(uint8_t)(n>>8)};
         assert(mm_rle_validate(b,4,n)==0);
@@ -77,17 +74,13 @@ static void tokens_and_original_fixture(void) {
         if(n<=255) {b[1]=(uint8_t)n;assert(mm_rle_validate(b,2,n)==0);}
         if(n<=15) {b[0]=(uint8_t)((n<<4)|color);assert(mm_rle_validate(b,1,n)==0);}
     }
-    /* Exact upstream host/shapes test_assets fixture and mutation. The original
-     * cache/refusal predicate remains unported; this checks its RLE boundary. */
     uint8_t img[64];uint32_t il=g2_rle_fixture(img,24,24,12);
     assert(g2_rle_asset_valid(img,il) && mm_rle_validate(img+2,il-2,24*24)==0);
     img[il-1]=0x11;
     assert(!g2_rle_asset_valid(img,il) && mm_rle_validate(img+2,il-2,24*24)==MM_RLE_MESSAGE);
-    /* Odd cached image pixels deliberately differ from packed row padding. */
     il=g2_rle_fixture(img,3,3,4);
     assert(g2_rle_asset_valid(img,il) && mm_rle_validate(img+2,il-2,9)==0);
     assert(mm_rle_validate(img+2,il-2,12)==MM_RLE_MESSAGE);
-    /* Small arbitrary token streams: exact upstream acceptance comparison. */
     for(unsigned trial=0;trial<20000;trial++) {
         uint8_t src[16],a[32],b[32];unsigned len=rnd()%17;
         for(unsigned i=0;i<len;i++)src[i]=(uint8_t)rnd();

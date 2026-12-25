@@ -75,9 +75,6 @@ class SensorMachine(WakeMachine):
             assert not self.critical
             return self.now
         if name == 'als_read':
-            # The stock read's patched prologue publishes a success through the
-            # hook; the test replays that publication after the tick (a nested
-            # emulator call inside a native stub would end the outer run).
             assert not self.critical and args[0] % 2 == 0 and self.region(args[0], 2) == 'stack'
             self.als_reads += 1
             if self.als_read_result:
@@ -226,7 +223,6 @@ class Tests(unittest.TestCase):
 
     def test_active_light_sampling(self):
         m = SensorMachine()
-        # Passive starts leave the sensor alone; an interval needs light in the mask.
         reply, state = m.sensor(1)
         assert reply['result'] == 'ok' and m.sensor_sample is None and not m.als_settings
         assert m.sensor(1, 1, 500)[0]['result'] == 'invalid'
@@ -234,7 +230,6 @@ class Tests(unittest.TestCase):
         assert m.sensor(1, 3, 50)[0]['result'] == 'ok' and m.sample_interval == 100
         generation = struct.unpack_from('<I', state, 8)[0] + 1
         assert m.sensor_sample == struct.pack('<II', 0x534e5333, generation)
-        # Auto-brightness off: the start forces the sensor through the stock setting.
         assert m.als_settings == [1] and m.read(ALS_FLAGS, 1)[0] & 8
         m.sensor_sample, m.sample_interval = None, None
         m.tick_sample(struct.pack('<II', 0x534e5333, generation))
@@ -245,12 +240,10 @@ class Tests(unittest.TestCase):
         assert state[4] & 2 and state[50:52] == b'\xc8\0'
         result, batch = m.batch(generation)
         assert result['result'] == 'ok' and batch[26] == 1 and batch[28 + 8] == 2
-        # A failed read publishes nothing but keeps the cadence.
         m.als_read_result = 0
         m.tick_sample()
         assert m.als_reads == 2 and m.batch(generation)[1][26] == 1
         m.als_read_result = 1
-        # Stale and expired generations do not read; the watchdog releases the force.
         m.tick_sample(struct.pack('<II', 0x534e5333, generation + 1))
         assert m.als_reads == 2
         m.now += 90000
@@ -258,11 +251,9 @@ class Tests(unittest.TestCase):
         assert m.als_reads == 2
         m.tick_sensor()
         assert m.als_settings == [1, 0] and not m.read(ALS_FLAGS, 1)[0] & 8
-        # Running already (auto-brightness on): no force, and stop changes nothing.
         m.flags(2 | 4)
         assert m.sensor(1, 3, 9000)[0]['result'] == 'ok' and m.sample_interval == 5000 and m.als_settings == [1, 0]
         assert m.sensor(2)[0]['result'] == 'ok' and m.als_settings == [1, 0]
-        # Stop releases a force; a failed sample schedule cancels the start and its force.
         m.flags(2)
         assert m.sensor(1, 2, 250)[0]['result'] == 'ok' and m.als_settings == [1, 0, 1]
         assert m.sensor(2)[0]['result'] == 'ok' and m.als_settings == [1, 0, 1, 0]
@@ -270,7 +261,6 @@ class Tests(unittest.TestCase):
         reply, state = m.sensor(1, 3, 250)
         assert reply['result'] == 'schedule-failed' and state[3] == 0 and m.als_settings == [1, 0, 1, 0, 1, 0]
         m.sensor_sample_error = 0
-        # Mode-11 cleanup releases the force as well.
         assert m.sensor(1, 3, 250)[0]['result'] == 'ok' and m.als_settings[-1] == 1
         m.call('glassly_sensor_cleanup')
         assert m.als_settings[-1] == 0 and m.sensor()[1][3] == 0

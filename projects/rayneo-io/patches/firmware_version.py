@@ -19,7 +19,6 @@ def version_ops(image, base):
                     "desc": "Strix OS version"})
         start = offset + len(base.stock_os)
 
-    # Keep the build-info text contiguous and its footer at the original offset.
     offset = image.index(base.stock_build, start)
     old = image[offset:image.index(b"\0", offset)]
     new = (base.cfw_build + old[len(base.stock_build):]).ljust(len(old), b"\0")

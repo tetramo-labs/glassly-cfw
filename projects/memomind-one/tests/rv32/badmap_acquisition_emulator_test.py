@@ -16,7 +16,7 @@ SOURCE_SHA = 'f6f535620bc0db3bef69af894e03753f53caa368124ce2a6d3daf4dc2d148659'
 BASELINE_SHA = '963ff194c310b57816c3b2f9fa24cdf9a62ad652632aa214d0554e9b66d19508'
 BODY = b''
 BASE=0x041eb020;KV=0x046f8000;DST=0x03001000;ACTUAL=0x03000100;SP=0x0301fff0;RET=0x05000000;MUTEX=0x06000001
-CRC8=b'' # Initialized after the pinned body is loaded by main.
+CRC8=b''
 def crc8(b):
  c=255
  for x in b:c=CRC8[c^x]
@@ -88,7 +88,6 @@ def check(name,entry,args,kv,expected,out_prefix=None,unchanged=False,**kw):
  if unchanged:assert raw==b'\xa5'*256,name
  x.pop('output');x['name']=name;x['passed']=True;results.append(x);return x
 def run_cases():
- # BEGIN PRESERVED CASES
  loader=[0,DST,96];getter=[0x6009,DST,116,ACTUAL]
  for mode in (1,2):
   empty=pages(mode=mode)
@@ -113,7 +112,6 @@ def run_cases():
  check('getter zero capacity',0x4235032,[0x6009,DST,0,ACTUAL],pages(),13,unchanged=True)
  check('getter null output',0x4235032,[0x6009,0,116,ACTUAL],pages(),13,unchanged=True)
  check('getter null length output',0x4235032,[0x6009,DST,116,0],pages(),13,unchanged=True)
- # END PRESERVED CASES
 
 def main():
  global BODY, CRC8, u, r
@@ -148,14 +146,13 @@ def main():
    if digest!=expected:raise RuntimeError('Pinned source mismatch: '+str(path))
   report['provenance'][str(Path(__file__).resolve().relative_to(ROOT))]=hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
   BODY=APP.read_bytes();CRC8=BODY[0x043988a0-BASE:0x043988a0-BASE+256]
-  # Preserve both native harness and every original test predicate, not just names.
   original=SOURCE.read_text();current=Path(__file__).read_text()
   original_core=original[original.index('BASE='):original.index('loader=[0,DST,96]')]
-  original_core=original_core.replace('CRC8=BODY[0x043988a0-BASE:0x043988a0-BASE+256]',"CRC8=b'' # Initialized after the pinned body is loaded by main.")
+  original_core=original_core.replace('CRC8=BODY[0x043988a0-BASE:0x043988a0-BASE+256]',"CRC8=b''")
   current_core=current[current.index('BASE='):current.index('def run_cases():')]
   if current_core.rstrip()!=original_core.rstrip():raise RuntimeError('Native harness differs from reviewed original')
   original_cases=original[original.index('loader=[0,DST,96]'):original.index("report={'passed':True")]
-  current_cases=current.split('# BEGIN PRESERVED CASES\n',1)[1].split('# END PRESERVED CASES',1)[0]
+  current_cases=current.split('def run_cases():\n',1)[1].split('\ndef main():',1)[0]
   current_cases=''.join(line[1:] if line.startswith(' ') else line for line in current_cases.splitlines(True))
   if current_cases.rstrip()!=original_cases.rstrip():raise RuntimeError('Original case predicates changed')
   run_cases()
@@ -163,7 +160,6 @@ def main():
   names=[x['name'] for x in results]
   if len(names)!=43 or len(set(names))!=43 or names!=[x['name'] for x in baseline['cases']]:
    raise RuntimeError('Original 43-case inventory/order changed')
-  # Match all frozen ABI, stack, ownership and native instruction observations.
   if results!=baseline['cases']:raise RuntimeError('Native results differ from frozen 43-case baseline')
   report.update(passed=True,all_passed=True,case_count=len(results),max_stack_bytes=max(x['max_stack_bytes']for x in results),
                 original_predicates_and_case_inventory_preserved=True,baseline_results_identical=True,

@@ -1,4 +1,3 @@
-// Host stand-in for the SDK radio, ADC and millisecond clock.
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>

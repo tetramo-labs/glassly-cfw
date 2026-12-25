@@ -36,8 +36,7 @@ WAKE_COLD static void wake_input_sync(customCfwContext *ctx) {
     if (WAKE_DMIC_CLOSE() == 0) ctx->wake_input_closed = 1;
 }
 
-/* Both stock starts discard the DMIC result. The patched call sites branch
- * to output shutdown on zero, otherwise r0 supplies the displaced MOVS. */
+// external(Even G2 firmware): both recording starts ignore a failed DMIC open.
 WAKE_COLD unsigned wake_recording_open(void) {
     customCfwContext *ctx = peekCustomCfwContext();
     unsigned flags = 0;

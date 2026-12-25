@@ -56,8 +56,6 @@ def make_plan(original, candidate, live):
     require(len(live) == len(original) == len(candidate) == SIZE, 'Wrong image length')
     require(digest(original) == ORIGINAL_SHA and digest(candidate) == CANDIDATE_SHA,
             'Unpinned source images')
-    # Stock application, map, bootloader and resource must match. Mutable
-    # settings farther up flash are preserved from the fresh full reads.
     previous = PREVIOUS.read_bytes()
     require(len(previous) == SIZE and digest(previous) == PREVIOUS_SHA,
             'Previous verified installation readback changed')
@@ -98,9 +96,6 @@ class InstallLink(NativeLink):
                          binascii.crc_hqx(out, 0).to_bytes(2, 'little')+b'\xff'*5)
             if not valid:
                 raise LinkError('Invalid sector/page write framing or bounds')
-            # The pinned hook consumes the data through ROM callbacks without
-            # updating the CBW transfer count, as on the verified loader reads.
-            # Require full residue, signature/tag/status and exact readback.
             return n if out is None else len(out)
         if cdb != INQUIRY and op not in (0xfb06, 0xfd07, 0xfb08, 0xfc0a, 0xfc0b, 0xfc14, 0xfd05):
             raise LinkError('Command forbidden by experimental installer')

@@ -24,7 +24,7 @@ def main():
     img = Image(args.image)
     functions = json.loads(args.map.read_text())
     starts = [f['start'] for f in functions]
-    refs = {}  # ram address -> set of (code address)
+    refs = {}
     for insn in img.stream(img.base, img.end):
         if insn.mnemonic.startswith('ldr') and len(insn.operands) == 2 and insn.operands[1].type == ARM_OP_MEM \
                 and insn.operands[1].mem.base == ARM_REG_PC:
@@ -34,7 +34,6 @@ def main():
             w = img.word(pool)
             if 0x20000000 <= w < 0x20080000:
                 refs.setdefault(w, set()).add(insn.address)
-    # Also count .data/.bss pointer words inside RAM-range tables? Skip: code refs only.
     addrs = sorted(refs)
     is_dead = lambda a: any(lo <= a < hi for lo, hi in dead)
     rows = []

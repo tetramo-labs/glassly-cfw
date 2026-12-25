@@ -39,78 +39,43 @@ import time, json, struct, threading, queue, asyncio, sys, argparse, re, os, ran
 import urllib.parse
 import http.client
 
-# Debug fault injection (env-driven): force a single failure on component
-# G2_FAULT_COMPONENT, block G2_FAULT_BLOCK, mode G2_FAULT_MODE ('frag'|'ack').
 FAULT_COMPONENT = int(os.environ.get('G2_FAULT_COMPONENT','-1'))
 FAULT_BLOCK     = int(os.environ.get('G2_FAULT_BLOCK','-1'))
 FAULT_MODE      = os.environ.get('G2_FAULT_MODE','')
-# G2_LOSS_RATE: probability of silently dropping each data-channel write (debug),
-# to simulate a lossy write-without-response link across a whole transfer.
 LOSS_RATE       = float(os.environ.get('G2_LOSS_RATE','0'))
 _fault_fired    = [False]
 
-# channel = (service uuid, write char, notify char). Mapping by handle order:
-DATA = ("00002760-08c2-11e1-9073-0e8ac72e1001",   # firmware data svc (handles 0x082x)
-        "00002760-08c2-11e1-9073-0e8ac72e0001",   # write  0x0822
-        "00002760-08c2-11e1-9073-0e8ac72e0002")   # notify 0x0824
-CTRL = ("00002760-08c2-11e1-9073-0e8ac72e5450",   # EvenHub/heartbeat svc (handles 0x084x)
-        "00002760-08c2-11e1-9073-0e8ac72e5401",   # write  0x0842
-        "00002760-08c2-11e1-9073-0e8ac72e5402")   # notify 0x0844
+DATA = ("00002760-08c2-11e1-9073-0e8ac72e1001",
+        "00002760-08c2-11e1-9073-0e8ac72e0001",
+        "00002760-08c2-11e1-9073-0e8ac72e0002")
+CTRL = ("00002760-08c2-11e1-9073-0e8ac72e5450",
+        "00002760-08c2-11e1-9073-0e8ac72e5401",
+        "00002760-08c2-11e1-9073-0e8ac72e5402")
 
-# Known firmware layouts contain five or six segments and always include the
-# main application image below.
 REQUIRED_SEGMENT = "ota/s200_firmware_ota.bin"
 
-# --- main-app MRAM size ceiling (see memory: g2-firmware-size-limit) ---------
-# The bootloader programs the main app into internal MRAM with NO bounds check:
-# destination = preamble[0x14] and length = preamble[0]&0xFFFFFF are taken
-# verbatim from the image and fed to unbounded erase+program loops. An image
-# whose programmed end runs past the OTA flag / end of MRAM does NOT get
-# rejected -- it overruns and (past MRAM end) deterministically bricks the lens
-# into a bootloader-only, SWD-recovery state. So the ONLY guard is here.
-APP_LOAD_ADDR = 0x00438000    # where the bootloader programs the main app (XIP)
-MRAM_END      = 0x00800000    # end of Apollo510b 4 MB internal MRAM
-OTA_FLAG_ADDR = 0x007FE000    # OTA magic word (last 8 KB) -- app must stay below
-APP_PREAMBLE  = 0x20          # 32-byte preamble; bootloader programs payload[0x20:]
-# Conservative ceiling: leave the top ~56 KB below the flag for BLE-bond/KV NV.
+# external(Even G2 firmware): the bootloader programs this image without a bounds check; one that runs past the end of MRAM bricks the lens until SWD recovery.
+APP_LOAD_ADDR = 0x00438000
+MRAM_END      = 0x00800000
+OTA_FLAG_ADDR = 0x007FE000
+APP_PREAMBLE  = 0x20
 APP_MAX_END   = 0x007F0000
 
-# how far to go: 'discover' | 'heartbeat' | 'file_check' | 'flash' | 'done'
 STAGES = ["discover", "heartbeat", "file_check", "flash", "done"]
 def allowed(stage, stop_before): return STAGES.index(stage) < STAGES.index(stop_before)
 
-# ---- transfer tuning ----
-# The c0/c1 OTA path has NO block index and NO dedup (firmware FUN_004dc14c): a
-# `c0 op 0x02` marker resets the receive offset, c1 fragments accumulate by arrival,
-# and the flash-writer advances ONE block per accepted block. Re-sending a block
-# that was already written therefore double-advances the flash offset and corrupts
-# everything after it -> the per-component END check (status 7 = CHECK_FAIL) fails.
-# Stock 2.2.9's BLE-close handler also zeroes the OTA session and receive cursor
-# (its logged path is "conn close reset"), so there is no reconnect-and-resume
-# path. The protocol exposes neither a block number nor a committed-offset query.
-# So: only resend in place on an explicit NAK (firmware rejected it, did not advance);
-# on a bare ack-timeout (ambiguous: ack may just be lost on the bridge hop) abandon
-# the attempt and re-flash the WHOLE component, which restarts cleanly from FILE_CHECK.
-BLOCK_ACK_TIMEOUT = 4      # s to wait for a 4 KB block ack. A healthy block acks in
-                           # well under 1s; if a marker/last-frag was dropped the block
-                           # never completes and NO ack ever comes, so a long wait just
-                           # sits in dead air until the BLE link's supervision timeout
-                           # drops the connection. Fail fast and re-flash the component.
-BLOCK_NAK_RETRIES = 3      # in-place resends on an explicit NAK (safe: firmware did not advance)
-COMPONENT_RETRIES = 3      # whole-component re-flash attempts on END check-fail / ack-timeout
-RECONNECT_ATTEMPTS = 3     # connection attempts after a timeout tears down the OTA session
-RECONNECT_DELAY = 10.0     # let the arm finish disconnecting and advertise again
+# external(Even G2 firmware): c0/c1 blocks carry no index: re-sending one that was written advances the flash offset again and corrupts the rest. Only an explicit NAK is resent in place; a lost ack restarts the component.
+BLOCK_ACK_TIMEOUT = 4
+BLOCK_NAK_RETRIES = 3
+COMPONENT_RETRIES = 3
+RECONNECT_ATTEMPTS = 3
+RECONNECT_DELAY = 10.0
 
-# eOTATransmitRsp (ota_transmit.proto) — ack status byte meanings.
 OTA_RSP = {0:"SUCCESS",1:"HEADER_ERR",2:"PATH_ERR",3:"CRC_ERR",4:"TIMEOUT",5:"NO_RESOURCES",
            6:"FLASH_WRITE_ERR",7:"CHECK_FAIL",8:"UPDATING",9:"SYS_RESTART",10:"FAIL"}
 def rsp_name(s): return OTA_RSP.get(s, f"0x{s:02x}")
-# Normal END (RESULT_CHECK) acks: SUCCESS, plus UPDATING (8) which is what every
-# component actually returns on a good flash, plus SYS_RESTART (9). 7=CHECK_FAIL is
-# the real "bytes in flash don't match the component CRC" failure.
 END_OK = {0, 8, 9}
 
-# ---------------- framing (validated byte-for-byte vs capture) ----------------
 def crc16(d):
     c=0xffff
     for b in d:
@@ -129,7 +94,7 @@ def crc32c_msb(buf,_t=[]):
 CHUNK=232
 _seq=[0]
 _seq_lock=threading.Lock()
-_write_lock=threading.RLock() # keep marker+block writes as one transaction
+_write_lock=threading.RLock()
 def _reset_seq():
     with _seq_lock: _seq[0]=0
 def _nextseq():
@@ -137,8 +102,6 @@ def _nextseq():
         _seq[0]=(_seq[0]+1)&0xff
         return _seq[0]
 def frames(sid,pb,flag=0x00,seq=None):
-    # seq=None -> allocate a fresh transport seq; pass an explicit seq to share one
-    # across a marker+block pair (matches the official app).
     if seq is None: seq=_nextseq()
     body=pb+crc16(pb); tot=max(1,-(-len(body)//CHUNK)); out=[];off=0
     for i in range(tot):
@@ -156,9 +119,7 @@ def auth_frames():
     stock app capture sent this DEVICE_SETTINGS/AUTHENTICATION(4) message after
     enabling CCCDs; its success response echoes the magic id.
     """
-    # The magic is written as a single protobuf varint byte, so it must stay in
-    # 1..127: a byte with bit 7 set is a continuation byte and the request is
-    # malformed (and the echoed id would be two bytes, never matching below).
+    # external(Even G2 firmware): the request id is a single varint byte, so it must stay in 1..127.
     magic=_nextseq()
     if magic==0 or magic>=0x80:
         _reset_seq(); magic=_nextseq()
@@ -175,7 +136,6 @@ def write_group(tp, writes):
         for svc, ch, frame, wtype in writes:
             tp.write(svc, ch, frame.hex(), wtype)
 
-# ---------------- firmware parsing / validation ----------------
 def parse_firmware_segments(img):
     """Unpack the OTA container into its component segments. Returns a list of
     dicts: {eid, off, size, crc, sub(128B subheader), ps(payload size), fn(name)}."""
@@ -211,11 +171,6 @@ def validate_firmware(img):
     if REQUIRED_SEGMENT not in names:
         raise ValueError(
             f"required segment {REQUIRED_SEGMENT!r} not found; segments are: {names}")
-    # Each component stores a CRC32C of its payload in the TOC and the sub-header
-    # echo (sub[12:16]); the glasses verify it on END (status 7 = CHECK_FAIL). The
-    # flasher streams the sub-header verbatim, so a stale stored CRC (image patched
-    # without recomputing checksums) guarantees a status-7 failure after a full,
-    # slow transfer. Catch it here instead.
     for i, s in enumerate(segs):
         payload = img[s['off']+128:s['off']+128+s['ps']]
         calc = crc32c_msb(payload)
@@ -246,7 +201,7 @@ def check_mainapp_fits_mram(img, segs):
       or the bootloader will program a different byte count than was streamed.
     """
     s = next((x for x in segs if x['fn'] == REQUIRED_SEGMENT), None)
-    if s is None:                       # already caught above, but be defensive
+    if s is None:
         return
     ps = s['ps']
     pre = img[s['off']+128:s['off']+128+APP_PREAMBLE]
@@ -266,7 +221,7 @@ def check_mainapp_fits_mram(img, segs):
             "preamble-length bytes but the flasher streams ps bytes; a mismatch "
             "truncates or overruns. If you resized the image, set preamble[0] "
             "low-24 to the new size and re-run --recompute-checksums.")
-    prog_end = APP_LOAD_ADDR + ps - APP_PREAMBLE   # bootloader writes payload[0x20:]
+    prog_end = APP_LOAD_ADDR + ps - APP_PREAMBLE
     if prog_end > APP_MAX_END:
         over = prog_end - APP_MAX_END
         raise ValueError(
@@ -289,12 +244,10 @@ def recompute_checksums(path):
     internal preamble CRC32 (zlib over payload[8:] @ payload+4). Writes atomically.
     Returns the number of fields changed."""
     with open(path,'rb') as fh: data=bytearray(fh.read())
-    segs=parse_firmware_segments(bytes(data))   # validates structure / offsets
+    segs=parse_firmware_segments(bytes(data))
     changed=0
     for i,s in enumerate(segs):
         off=s['off']; ps=s['ps']; fn=s['fn']
-        # The mainApp internal preamble CRC32 lives INSIDE the payload, so fix it
-        # before computing the component CRC32C (which covers the whole payload).
         if fn.endswith('s200_firmware_ota.bin'):
             if ps < APP_PREAMBLE:
                 raise ValueError(f"segment {i} ({fn}) payload is smaller than its {APP_PREAMBLE}-byte preamble")
@@ -334,11 +287,10 @@ class ProtocolError(RuntimeError):
 class TransportError(RuntimeError):
     """The link to the arm failed underneath the protocol (DroidBridge HTTP errors)."""
 
-# ---------------- DroidBridge client ----------------
 class Bridge:
     def __init__(self, base, token):
         self.base=base.rstrip('/'); self.token=token
-        self.notes=queue.Queue()      # (char_uuid_lower, bytes)
+        self.notes=queue.Queue()
         self._stop=False
         endpoint=urllib.parse.urlparse(self.base)
         self._http_host=endpoint.hostname
@@ -352,10 +304,6 @@ class Bridge:
         headers={}
         if self.token: headers['Authorization']='Bearer '+self.token
         if data: headers['Content-Type']='application/json'
-        # One 4 KB OTA block is 19 writes. urllib opens a new TCP connection for
-        # every request, which makes the DroidBridge path slow enough to approach
-        # 2.2.9's 90-second OTA watchdog on the 80-block codec component. Reuse a
-        # single HTTP/1.1 connection and retry once if the server closed it.
         with self._http_lock:
             for attempt in range(2):
                 try:
@@ -410,11 +358,6 @@ class Bridge:
                 time.sleep(1.5)
         threading.Thread(target=ka,daemon=True).start()
 
-# ---------------- transports ----------------
-# A transport is bound to a single lens address and exposes a uniform surface the
-# flash routine drives: connect / discover / set_notify / write, plus a `notes`
-# queue of (char_uuid_lower, bytes) notifications.
-
 class DroidBridgeTransport:
     """Per-lens view onto a shared DroidBridge. Notifications arrive on the
     bridge's single websocket; since lenses are flashed one at a time, the shared
@@ -428,8 +371,6 @@ class DroidBridgeTransport:
         try: self.br._req('/disconnect',{"address":self.address})
         except Exception: pass
     def connect(self):
-        # The caller disconnects first so reconnect recovery can control the
-        # advertising-settle interval explicitly.
         self.br.connect(self.address); time.sleep(2)
     def discover(self):
         self.br.discover(self.address)
@@ -444,15 +385,13 @@ class DroidBridgeTransport:
         self.br.notify(self.address, svc, ch, enable)
     def write(self, svc, ch, hexdata, wtype=1):
         if LOSS_RATE>0 and ch==DATA[1] and random.random()<LOSS_RATE:
-            return  # debug: simulate a dropped write-without-response fragment
+            return
         self.br.write(self.address, svc, ch, hexdata, wtype)
     def close(self):
         self.disconnect()
 
-# G2 arms advertise as "Even G#_<serial>_<L|R>_<last-3-MAC-bytes>", e.g.
-# "Even G2_32_L_693CCB" for MAC EC:D7:82:69:3C:CB. Groups: (serial, side, mactail).
 G2_NAME_RE = re.compile(r'(?:even\s+)?G\d+_(\d+)_([LR])_([0-9a-fA-F]{6})', re.I)
-SCAN_TIMEOUT = 20   # s to scan before giving up on finding an arm
+SCAN_TIMEOUT = 20
 
 def _norm_addr(s): return re.sub(r'[^0-9a-f]', '', (s or '').lower())
 
@@ -481,18 +420,12 @@ def match_scanned_device(devs, address, side):
     want=_norm_addr(address); want_tail=want[-6:]
     side_letter={'left':'L','right':'R'}.get(side or '')
     def name_of(d,adv): return adv.local_name or d.name or ""
-    # 1) exact address match (Linux MAC, or macOS UUID connection strings)
     for a,(d,adv) in devs.items():
         if _norm_addr(a)==want: return d
-    # 2) MAC tail embedded in the advertised name (the macOS case for a MAC string)
     for a,(d,adv) in devs.items():
         m=G2_NAME_RE.search(name_of(d,adv))
         if m and m.group(3).lower()==want_tail and (not side_letter or m.group(2).upper()==side_letter):
             return d
-    # 3) last resort, for a CoreBluetooth UUID only (it can change between hosts
-    # and scans): exactly one advertised arm on the requested side. A MAC that
-    # matched neither way belongs to an arm that is not advertising, and the one
-    # that is may be another pair's.
     if side_letter and len(want)==32:
         cands=[(d,adv) for a,(d,adv) in devs.items()
                if (lambda m: m and m.group(2).upper()==side_letter)(G2_NAME_RE.search(name_of(d,adv)))]
@@ -541,8 +474,6 @@ class LocalBleTransport:
         failure to install the diagnostic must never prevent a flash.
         """
         self._remove_disconnect_error_hook()
-        # bleak >= 3 wraps the backend: the CoreBluetooth delegate lives on
-        # client._backend, older versions keep it on the client itself.
         backend=getattr(self.client, '_backend', self.client)
         manager=getattr(backend, '_central_manager_delegate', None)
         if manager is None:
@@ -588,7 +519,6 @@ class LocalBleTransport:
             self._install_disconnect_error_hook()
         self._call(_c())
     def discover(self):
-        # bleak performs service discovery during connect()
         return bool(self.client and self.client.is_connected)
     def disconnect(self):
         self._disconnect_requested=True
@@ -619,8 +549,7 @@ class LocalBleTransport:
     def write(self, svc, ch, hexdata, wtype=1):
         data=bytes.fromhex(hexdata)
         if LOSS_RATE>0 and ch==DATA[1] and random.random()<LOSS_RATE:
-            return  # debug: simulate a dropped write-without-response fragment
-        # Android writeType 1 == WRITE_TYPE_NO_RESPONSE; anything else => with response.
+            return
         response=(wtype!=1)
         async def _w(): await self.client.write_gatt_char(ch, data, response=response)
         self._call(_w())
@@ -629,7 +558,6 @@ class LocalBleTransport:
         self._remove_disconnect_error_hook()
         self._loop.call_soon_threadsafe(self._loop.stop)
 
-# ---------------- ack handling ----------------
 DEBUG=False
 
 def lost_session_errors():
@@ -670,8 +598,6 @@ def authenticate(tp, timeout=4):
         except queue.Empty: break
         sid,pb=parse_rx(frame)
         if DEBUG: print(f"    [rx ...{ch[-4:]} sid=0x{sid:02x} pb={pb.hex()}]" if sid is not None else f"    [rx ...{ch[-4:]} {frame.hex()}]")
-        # Successful stock response protobuf: command=4, magic=<request>, empty
-        # result message (the omitted/default resultCode is zero).
         if ch==ch_uuid and sid==0x80 and pb.startswith(bytes([0x08,0x04,0x10,magic])):
             if pb[4:] == b'\x1a\x00':
                 return 0
@@ -701,7 +627,6 @@ def send_block(tp, blk, fault=None):
         drop=len(dfr)//2
         print(f"     [FAULT] dropping data frag {drop}/{len(dfr)} to force a block NAK")
         dfr=[f for k,f in enumerate(dfr) if k!=drop]
-    # The marker and all payload fragments are one transaction.
     write_group(tp, [(DATA[0],DATA[1],f,1) for f in marker+dfr])
     if fault=='ack':
         print("     [FAULT] block sent; swallowing its ack to simulate ack-loss -> timeout")
@@ -717,7 +642,7 @@ def flash_component(tp, seg, img, stop_before, comp_index=-1):
     the caller can re-flash the whole component from a clean state."""
     sub=seg['sub']; ps=seg['ps']; fn=seg['fn']
     payload=img[seg['off']+128:seg['off']+128+ps]
-    st=send_data_msg(tp, ctrl_frames(0x01, sub), 0x01)            # FILE_CHECK / OTA_TRANSMIT_INFORMATION
+    st=send_data_msg(tp, ctrl_frames(0x01, sub), 0x01)
     if st: raise ProtocolError(f"FILE_CHECK rejected status={st} ({rsp_name(st)})")
     if not allowed("flash", stop_before):
         return None
@@ -736,7 +661,7 @@ def flash_component(tp, seg, img, stop_before, comp_index=-1):
                 elapsed=time.monotonic()-data_started
                 print(f"     block {b}/{nb} ACK TIMEOUT after {BLOCK_ACK_TIMEOUT}s"
                       f" (component data elapsed {elapsed:.1f}s)")
-                raise                                            # -> whole-component re-flash (clean reset)
+                raise
             if st==0: break
             resends+=1
             print(f"     block {b}/{nb} NAK={st} ({rsp_name(st)}) resend {tries+1}/{BLOCK_NAK_RETRIES}")
@@ -745,7 +670,7 @@ def flash_component(tp, seg, img, stop_before, comp_index=-1):
         if b%100==0 or b==nb-1: print(f"     {fn}: block {b+1}/{nb}")
     print(f"     {fn}: data phase done in {time.monotonic()-data_started:.1f}s,"
           f" {resends} block resend(s); sending END")
-    return send_data_msg(tp, ctrl_frames(0x03), 0x03)            # END / OTA_TRANSMIT_RESULT_CHECK
+    return send_data_msg(tp, ctrl_frames(0x03), 0x03)
 
 def flash_component_with_retry(tp, i, seg, img, stop_before, recover_session=None):
     """Flash a component, re-flashing the whole thing if END verification fails or a
@@ -778,17 +703,12 @@ def flash_component_with_retry(tp, i, seg, img, stop_before, recover_session=Non
             print(f"   END verify FAILED status={end_st} ({rsp_name(end_st)})")
         if attempt+1 < COMPONENT_RETRIES:
             if lost and recover_session is not None:
-                # A bare timeout is ambiguous at the block layer and frequently
-                # means 2.2.9 has dropped GATT; a write that raised did see the
-                # link go. Rebuild the connection and issue a fresh BEGIN before
-                # FILE_CHECK restarts the whole component.
                 recover_session()
             else:
                 while not tp.notes.empty(): tp.notes.get()
                 time.sleep(1.5)
     raise RuntimeError(f"component {fn} failed after {COMPONENT_RETRIES} attempts")
 
-# ---------------- flash one lens ----------------
 def flash_lens(tp, img, segs, stop_before):
     _reset_seq()
     print("status:", tp.status())
@@ -801,25 +721,20 @@ def flash_lens(tp, img, segs, stop_before):
     if not allowed("heartbeat", stop_before):
         print(f"[stop-before={stop_before}] discovery only; no writes."); return
 
-    # enable notifications on the data + ctrl notify chars (give CCCD time to take)
     tp.set_notify(DATA[0],DATA[2],True)
     tp.set_notify(CTRL[0],CTRL[2],True)
     time.sleep(2.5)
     while not tp.notes.empty(): tp.notes.get()
     authenticate(tp)
     print("authentication: ok")
-    # CTRL and OTA use independent envelope counters in the stock app.
     _reset_seq()
     while not tp.notes.empty(): tp.notes.get()
     if not allowed("file_check", stop_before):
         print(f"[stop-before={stop_before}] authenticated; stopping before FILE_CHECK."); return
 
-    # ---- (gated) actual flash ----
-    # Do not send CTRL/EvenHub heartbeats here. In the official OTA capture the
-    # last sid=0x80 message precedes BEGIN and the next follows the final END.
     N=len(segs)
     print(f"flashing {len(img)}B, {N} components")
-    while not tp.notes.empty(): tp.notes.get()          # drain stale notifications
+    while not tp.notes.empty(): tp.notes.get()
     bst=send_data_msg(tp, ctrl_frames(0x00), 0x00)
     print(f"begin ack {bst} ({rsp_name(bst)})")
     if bst not in END_OK: print(f"   WARNING: unexpected begin status {bst} ({rsp_name(bst)}); continuing")
@@ -841,9 +756,6 @@ def flash_lens(tp, img, segs, stop_before):
                     tp.set_notify(CTRL[0],CTRL[2],True)
                     time.sleep(2.5)
                     while not tp.notes.empty(): tp.notes.get()
-                    # Same order as flash_lens: the OTA block counter is wherever the
-                    # timeout left it, so reset it before the authentication request
-                    # borrows it as the single-byte magic, and again before BEGIN.
                     _reset_seq()
                     authenticate(tp)
                     _reset_seq()
@@ -863,7 +775,6 @@ def flash_lens(tp, img, segs, stop_before):
             return
     print(f"=== all {N} components verified in {time.time()-t_start:.0f}s; glasses should reboot into the new firmware ===")
 
-# ---------------- connection string ----------------
 def parse_connection_string(raw):
     """Parse g2://<method>?... into a dict. Methods: 'local', 'droidbridge'."""
     u=urllib.parse.urlparse(raw.strip())
@@ -887,7 +798,6 @@ def parse_connection_string(raw):
                 'base':f"http://{phone}:{port}",'token':token}
     raise ValueError(f"unknown connection method {method!r}; expected 'local' or 'droidbridge'")
 
-# ---------------- warranty gate ----------------
 WARRANTY_PHRASE="my warranty is void"
 def confirm_warranty(skip):
     print("="*72)
@@ -905,7 +815,6 @@ def confirm_warranty(skip):
     if resp.strip()!=WARRANTY_PHRASE:
         print("Phrase did not match. Aborted."); sys.exit(1)
 
-# ---------------- main ----------------
 def main(argv=None):
     global DEBUG, COMPONENT_RETRIES, BLOCK_NAK_RETRIES, RECONNECT_ATTEMPTS, RECONNECT_DELAY
     p=argparse.ArgumentParser(description="Flash firmware onto Even Realities G2 glasses.")

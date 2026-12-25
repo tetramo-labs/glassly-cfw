@@ -29,8 +29,6 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     host = out / "vector_host_test"
     flags = [] if opts.no_sanitize else ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
-    # Exercise the production settings wrapper and display-gate predicate without
-    # compiling the unrelated Thumb-only trampolines in their translation units.
     functions = []
     for source, name in (("settings_ext.c", "faceclaw_read_varint"),
                          ("settings_ext.c", "faceclaw_scan_settings_control"),
@@ -55,14 +53,13 @@ def main():
     (out / "keyboard_timer_functions.inc").write_text("\n\n".join(timers) + "\n")
     for test in ("ancs_relay", "upstream", "keyboard", "volume_gate", "stabilize", "lens_panel", "wake_input", "transport"):
         binary = out / f"{test}_host_test"
-        libs = ["-lz"] if test == "transport" else []   # the host inflater stands in for the firmware's zlib
+        libs = ["-lz"] if test == "transport" else []
         run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
             "-Ipatches", "-I" + str(out), "-o", binary, f"patches/host/{test}_host_test.c", *libs)
         run(binary)
     run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
         "-Ipatches", "-o", host, "patches/host/vector_host_test.c")
     run(host, out)
-    # The default seeds only; run the binary with [first count [steps]] for more.
     fuzz = out / "cache_fuzz_host_test"
     run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
         "-Ipatches", "-o", fuzz, "patches/host/cache_fuzz_host_test.c")
@@ -85,7 +82,6 @@ def main():
         run(host, smooth_out, out / "smooth.bin")
     else:
         print("SKIP: prepared YouTube SVG video absent; run demos/prepare-bad-apple.ts to include it", flush=True)
-    # The same freestanding compiler/relocation checks used by firmware generation.
     with (out / "thumb-build.json").open("w") as target:
         subprocess.run(["python3", "patches/build.py", "patches/patches_main.c", "--json"],
                        cwd=ROOT, stdout=target, check=True)

@@ -59,12 +59,12 @@ def crc16_ccitt_false(data: bytes) -> int:
 @dataclass
 class UfwEntry:
     """One UFW_FILE_HEAD_V1 (0x50 B) entry."""
-    index: int           # 0..N-1
-    plain_header: bytes  # decrypted 0x50 B
+    index: int
+    plain_header: bytes
     etype: int
     eindex: int
     edcrc: int
-    eoffset: int         # offset within UFW inner (post Qix strip)
+    eoffset: int
     esize: int
     name: str
 
@@ -72,33 +72,33 @@ class UfwEntry:
 @dataclass
 class JlfsEntry:
     """One JLFS entry header (32 B) within flash.bin."""
-    hdr_off: int         # offset of entry header within plain flash.bin
-    plain_header: bytes  # 32 B
+    hdr_off: int
+    plain_header: bytes
     data_crc: int
-    eoff: int            # data offset (relative to base or hdr+32 for daisychained)
+    eoff: int
     esize: int
     eflags: int
     eindex: int
     name: str
-    data_offset: int     # absolute offset of data within plain flash.bin
-    data_size: int       # actual data size
+    data_offset: int
+    data_size: int
 
 
 @dataclass
 class UfwLayout:
     """Parsed UFW structure with offsets, plain headers, decrypted flash.bin."""
-    raw: bytes                     # full OEM (Qix + UFW)
-    inner_offset: int              # = QIX_HEADER_LEN
-    header_plain: bytes            # 0x40 B decrypted
+    raw: bytes
+    inner_offset: int
+    header_plain: bytes
     numents: int
     entries: list[UfwEntry]
-    flash_entry_idx: int           # entry index of etype=0 (flash.bin)
-    flash_bin_plain: bytes         # decrypted with chipkey via jl_sfc_cipher
+    flash_entry_idx: int
+    flash_bin_plain: bytes
     chipkey: int
     jlfs_top: list[JlfsEntry] = field(default_factory=list)
     jlfs_app_dir: list[JlfsEntry] = field(default_factory=list)
-    app_dir_appbase: int = 0       # data_offset of the app_dir_head entry
-    sfc_dec_end: int = 0           # last offset reached by SFC decryption (= app area extent)
+    app_dir_appbase: int = 0
+    sfc_dec_end: int = 0
 
 
 def _decrypt_block(scrambled: bytes, key: int) -> bytearray:
@@ -147,22 +147,14 @@ def parse_ufw(oem_bytes: bytes) -> UfwLayout:
     flash_entry = entries[flash_idx]
     flash_scram = inner[flash_entry.eoffset:flash_entry.eoffset + flash_entry.esize]
 
-    # Decrypt flash.bin first 32 B with key=0xFFFF (Boot ROM flash header)
-    # then iterate JLFS; entries within app_area_head use chipkey.
     flash_plain = bytearray(flash_scram)
-    # Header @ offset 0 of flash.bin: decrypted with 0xFFFF
     jl_enc_cipher(flash_plain, 0, 0x20, UFW_HEADERKEY)
-    # Now iterate top JLFS entries starting at offset 0x20 (header is 32 B at offset 0)
-    # The flash header is descrambled in place at 0..0x20
 
-    # Find chipkey: iterate top entries, locate isd_config.ini
     chipkey = None
     appbase = None
-    # Top entries are encrypted with 0xFFFF
     top_entries: list[JlfsEntry] = []
-    cur_off = 0x20  # start of first entry header
+    cur_off = 0x20
     while True:
-        # decrypt entry header (32 B) with 0xFFFF
         jl_enc_cipher(flash_plain, cur_off, 32, UFW_HEADERKEY)
         ent_buf = bytes(flash_plain[cur_off:cur_off + 32])
         hcrc, edcrc, eoff, esize, eflags, eresvd, eindex, ename = struct.unpack(
@@ -175,17 +167,13 @@ def parse_ufw(oem_bytes: bytes) -> UfwLayout:
         )
         top_entries.append(je)
 
-        # Capture isd_config.ini chipkey
         if name == "isd_config.ini":
-            # Top JLFS region: headers encrypted with 0xFFFF, data is PLAINTEXT.
-            # First 32 B = chipkey-bin, next 2 B = CRC16 (LE16).
             ck_off = eoff
             ckdata = bytes(flash_plain[ck_off:ck_off + 32])
             (ckcrc,) = struct.unpack_from("<H", flash_plain, ck_off + 32)
             if jl_crc16(ckdata) == ckcrc:
                 chipkey = chipkeybin_decode(ckdata)
 
-        # Capture app_dir_head (flags=0x81)
         if eflags == 0x81 and name == "app_dir_head":
             if appbase is None:
                 appbase = eoff
@@ -199,15 +187,12 @@ def parse_ufw(oem_bytes: bytes) -> UfwLayout:
     if appbase is None:
         raise RuntimeError("No app_dir_head entry found")
 
-    # Now decrypt the app area iteration: first iterator scans starting at appbase
-    # with key=chipkey, sfc=True. We need to follow the same logic.
     layout = UfwLayout(
         raw=oem_bytes, inner_offset=inner_offset, header_plain=header_plain,
         numents=numents, entries=entries, flash_entry_idx=flash_idx,
         flash_bin_plain=bytes(flash_plain), chipkey=chipkey,
         jlfs_top=top_entries, app_dir_appbase=appbase,
     )
-    # Decrypt + parse app area
     _parse_app_area(layout)
     return layout
 
@@ -228,14 +213,13 @@ def _parse_app_area(layout: UfwLayout) -> None:
     def align_up(x: int, a: int) -> int:
         return (x + a - 1) & ~(a - 1)
 
-    cur_off = appbase   # offset within flash, relative to appbase
-    dec_off = appbase   # tracks decryption boundary
+    cur_off = appbase
+    dec_off = appbase
     is_over = False
     is_first = True
 
     while not is_over:
         entoff = cur_off
-        # Pre-read: decrypt up to entoff+32 aligned
         target = align_up(entoff + 32, 32)
         if dec_off < target:
             jl_sfc_cipher(flash, dec_off, target - dec_off, appbase, chipkey)
@@ -246,8 +230,6 @@ def _parse_app_area(layout: UfwLayout) -> None:
             "<HHIIBBH16s", ent_buf)
         name = ename.split(b"\0")[0].decode("ascii", errors="replace")
 
-        # For sfc area: data_after_header=True → data_offset = hdr_off + 32
-        # data_size = hdr_off + size - data_offset = size - 32
         data_offset = entoff + 32
         data_size = entoff + esize - data_offset
 
@@ -259,7 +241,6 @@ def _parse_app_area(layout: UfwLayout) -> None:
 
         is_over = eindex != 0
 
-        # Post-read: skip block, decrypt to next aligned position
         cur_off += esize
         next_pos = cur_off
         if not is_over:
@@ -268,10 +249,7 @@ def _parse_app_area(layout: UfwLayout) -> None:
             jl_sfc_cipher(flash, dec_off, next_pos - dec_off, appbase, chipkey)
             dec_off = next_pos
 
-        # For the first entry (app_area_head, flags=0x83), iterate children
-        # with NON-sfc inner iterator (data already decrypted by outer step above)
         if is_first:
-            # inner_iter: base = entoff (the head's hdr_off), off = data_offset - hdr_off = 32
             inner_base = entoff
             inner_cur = entoff + 32
             while True:
@@ -279,8 +257,6 @@ def _parse_app_area(layout: UfwLayout) -> None:
                 c_hcrc, c_edcrc, c_eoff, c_esize, c_eflags, c_eresvd, c_eindex, c_ename = \
                     struct.unpack("<HHIIBBH16s", child_buf)
                 c_name = c_ename.split(b"\0")[0].decode("ascii", errors="replace")
-                # For non-sfc inner iter: data_offset = entry.offset + database
-                # where database = baseaddr (passed to JLFSIterator) = entoff
                 c_data_off = c_eoff + inner_base
                 layout.jlfs_app_dir.append(JlfsEntry(
                     hdr_off=inner_cur, plain_header=child_buf, data_crc=c_edcrc,
@@ -302,13 +278,10 @@ def repack(layout: UfwLayout, patches: list[tuple[str, int, bytes]]) -> bytes:
 
     patches: list of (jlfs_filename, offset_in_file, new_bytes)
     """
-    # Mutable plain flash.bin
     flash = bytearray(layout.flash_bin_plain)
 
-    # Apply each patch
     affected_jlfs_entries: dict[str, JlfsEntry] = {}
     for fname, off, new_bytes in patches:
-        # Find entry by name in app_dir
         target = None
         for je in layout.jlfs_app_dir:
             if je.name == fname:
@@ -322,68 +295,43 @@ def repack(layout: UfwLayout, patches: list[tuple[str, int, bytes]]) -> bytes:
         flash[target.data_offset + off:target.data_offset + off + len(new_bytes)] = new_bytes
         affected_jlfs_entries[fname] = target
 
-    # Recompute JLFS entry CRCs for each affected entry, then walk up to any
-    # PARENT entry whose data range covers the patched bytes. The bootloader's
-    # dual_bank_update_verify check validates parent CRCs (e.g. app_area_head)
-    # too, so leaf-only updates leave the parent stale → bank rollback.
-    entries_to_update: dict[int, JlfsEntry] = {}  # keyed by hdr_off (dedup)
+    entries_to_update: dict[int, JlfsEntry] = {}
 
-    # Step 1: collect every JLFS entry whose data range overlaps any patch
-    # AND whose original data_crc != 0xFFFF. 0xFFFF is the placeholder value
-    # used for partition-like entries (PRCT, VM, BTIF, EXIF, key_mac, otp_cfg)
-    # where the bootloader does not enforce a data CRC — overwriting with a
-    # real CRC would itself break the firmware.
     for fname, off, new_bytes in patches:
         leaf = affected_jlfs_entries[fname]
         patch_lo = leaf.data_offset + off
         patch_hi = patch_lo + len(new_bytes)
         for je in layout.jlfs_app_dir:
             if je.data_crc == 0xFFFF:
-                continue  # placeholder — preserve as 0xFFFF
-            # The entry's data range is [data_offset, data_offset+data_size).
-            # data_size for the parent (e.g. app_area_head, flags=0x83) covers
-            # all child headers+payloads, so any inner patch falls inside it.
+                continue
             je_lo = je.data_offset
             je_hi = je.data_offset + je.data_size
             if patch_lo < je_hi and patch_hi > je_lo:
                 entries_to_update[je.hdr_off] = je
 
-    # Step 2: order updates inside-out (largest data_offset first, so a
-    # child's freshly-written CRC bytes are included in the parent's hash)
     for je in sorted(entries_to_update.values(), key=lambda e: -e.data_offset):
         data = bytes(flash[je.data_offset:je.data_offset + je.data_size])
         new_data_crc = jl_crc16(data)
-        # Write new data_crc at hdr_off + 2 (LE16)
         struct.pack_into("<H", flash, je.hdr_off + 2, new_data_crc)
-        # Recompute hcrc over bytes [hdr_off+2 .. hdr_off+32]
         new_hcrc = jl_crc16(bytes(flash[je.hdr_off + 2:je.hdr_off + 32]))
         struct.pack_into("<H", flash, je.hdr_off, new_hcrc)
         tag = "" if je.name in affected_jlfs_entries else "  (parent)"
         print(f"  JLFS {je.name}{tag}: data_crc {je.data_crc:#06x} → {new_data_crc:#06x}")
 
-    # Now re-encrypt flash.bin:
-    # The flash header (first 32 B) was decrypted with 0xFFFF — re-encrypt with 0xFFFF
     flash_reenc = bytearray(flash)
     jl_enc_cipher(flash_reenc, 0, 0x20, UFW_HEADERKEY)
-    # Top JLFS entries were decrypted in place (each 32 B with 0xFFFF) — re-encrypt
     for je in layout.jlfs_top:
         jl_enc_cipher(flash_reenc, je.hdr_off, 32, UFW_HEADERKEY)
-    # App area was decrypted with sfc(chipkey) — re-encrypt the SAME range
-    # that was decrypted (tracked as sfc_dec_end during parsing).
     appbase = layout.app_dir_appbase
     sfc_range_size = layout.sfc_dec_end - appbase
     jl_sfc_cipher(flash_reenc, appbase, sfc_range_size, appbase, layout.chipkey)
 
-    # Now flash_reenc should be byte-equivalent to original scrambled flash.bin in
-    # unmodified regions. Verify by comparing to layout.raw's flash.bin slice.
     flash_orig = layout.raw[layout.inner_offset + layout.entries[layout.flash_entry_idx].eoffset:
                             layout.inner_offset + layout.entries[layout.flash_entry_idx].eoffset
                             + layout.entries[layout.flash_entry_idx].esize]
 
     if not patches:
-        # Pure round-trip: must match exactly
         if bytes(flash_reenc) != flash_orig:
-            # Find first diff
             for i, (a, b) in enumerate(zip(flash_reenc, flash_orig)):
                 if a != b:
                     print(f"  flash.bin diff @ {i:#x}: repacked={a:#04x} orig={b:#04x}")
@@ -392,29 +340,17 @@ def repack(layout: UfwLayout, patches: list[tuple[str, int, bytes]]) -> bytes:
             print(f"  flash.bin lengths: repacked={len(flash_reenc)} orig={len(flash_orig)}")
             raise RuntimeError("Round-trip flash.bin mismatch — encrypt path wrong")
 
-    # Recompute UFW entry data_crc for flash.bin.
-    # Per fwunpack_newfw load_ufw_now: jl_crc16(fw) where fw is the raw bytes
-    # read from the file (= the SCRAMBLED flash.bin, no decryption). So we
-    # compute CRC over the re-encrypted flash_reenc, not the plain flash.
     flash_entry = layout.entries[layout.flash_entry_idx]
     new_flash_dcrc = jl_crc16(bytes(flash_reenc))
     print(f"  UFW entry flash.bin data_crc: {flash_entry.edcrc:#06x} → {new_flash_dcrc:#06x}")
 
-    # Rebuild UFW: header + entries + entry data blobs
-    # Plain header has bytes: hdrcrc(2) listcrc(2) imgsize(4) numents(2) wa3(2) wa4(4) chipname(48)
-    # We need to update listcrc + hdrcrc after building entries.
     new_entries_plain = bytearray()
     for ent in layout.entries:
         ph = bytearray(ent.plain_header)
         if ent.index == layout.flash_entry_idx:
-            struct.pack_into("<H", ph, 4, new_flash_dcrc)  # u16Crc at offset 4
-        # Other entries' data_crc: if we touched any of their data, recompute too
-        # (for now, no patches modify non-flash.bin entries)
+            struct.pack_into("<H", ph, 4, new_flash_dcrc)
         new_entries_plain.extend(ph)
 
-    # Encrypt each entry first (key=0xFFFF, fresh stream per entry), because
-    # listcrc is computed over the SCRAMBLED entry bytes (per fwunpack: the
-    # listcrc check runs BEFORE the per-entry decrypt loop).
     enc_entries = bytearray()
     for i in range(layout.numents):
         block = bytearray(new_entries_plain[i * 0x50:(i + 1) * 0x50])
@@ -424,32 +360,24 @@ def repack(layout: UfwLayout, patches: list[tuple[str, int, bytes]]) -> bytes:
     new_listcrc = jl_crc16(bytes(enc_entries))
     new_header = bytearray(layout.header_plain)
     struct.pack_into("<H", new_header, 2, new_listcrc)
-    # hdrcrc IS over plain bytes 2..64 (parser decrypts header first, then checks)
     new_hdrcrc = jl_crc16(bytes(new_header[2:64]))
     struct.pack_into("<H", new_header, 0, new_hdrcrc)
     print(f"  UFW listcrc: {struct.unpack_from('<H', layout.header_plain, 2)[0]:#06x} → {new_listcrc:#06x}")
     print(f"  UFW hdrcrc:  {struct.unpack_from('<H', layout.header_plain, 0)[0]:#06x} → {new_hdrcrc:#06x}")
 
-    # Encrypt UFW header (key=0xFFFF, fresh stream)
     enc_header = bytearray(new_header)
     jl_enc_cipher(enc_header, 0, 0x40, UFW_HEADERKEY)
 
-    # Assemble final inner UFW: header + entries + entry data blobs
-    # Entry data blobs come at their eoffset positions.
-    # We need to keep ALL bytes from inner_orig at positions >= headersize, except flash.bin region.
     inner_orig = layout.raw[layout.inner_offset:]
     headersize = 0x40 + layout.numents * 0x50
     final_inner = bytearray(inner_orig)
     final_inner[:0x40] = enc_header
     final_inner[0x40:headersize] = enc_entries
-    # Replace flash.bin region with our re-encrypted version
     final_inner[flash_entry.eoffset:flash_entry.eoffset + flash_entry.esize] = flash_reenc
 
-    # Build final OEM: Qix wrapper + inner
     qix = bytearray(layout.raw[:QIX_HEADER_LEN])
     out = bytes(qix) + bytes(final_inner)
 
-    # Recompute Qix wrapper CRC over inner
     qix_crc = crc16_ccitt_false(bytes(final_inner))
     out_ba = bytearray(out)
     struct.pack_into("<H", out_ba, 25, qix_crc)

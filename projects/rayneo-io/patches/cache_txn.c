@@ -1,7 +1,3 @@
-/* PUT / inline SHOW rollback. Metadata costs about 6 KiB per transaction;
- * objects and overwritten live store granules are saved only when touched.
- * Unused store bytes and append-only upload tails need no backup. No canvas,
- * timer or uplink side effects run until validation has committed. */
 #include "cfw.h"
 
 typedef struct cfw_object_undo {
@@ -59,8 +55,6 @@ static int txn_save_object(customCfwContext *ctx, cfw_object *o) {
     return 1;
 }
 
-/* Before reusing a freed allocation, preserve any bytes live at entry. The
- * saved bitmap bounds backup storage to the original store's used size. */
 static int txn_save_store(customCfwContext *ctx, uint32_t first, uint32_t count) {
     struct cfw_transaction *t = ctx->transaction;
     if (!t) return 1;

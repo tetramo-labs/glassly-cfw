@@ -2,8 +2,6 @@ import CryptoKit
 @testable import MemoMindCore
 import XCTest
 
-/// Independent raw HCI/RFCOMM capture, not Swift-generated responses.
-/// Selection is identical to Python read_transcript: frames 1615/1617 + channel 6.
 private struct CapturedRow { let frame: Int; let direction: Int; var data: Data }
 private final class CapturedTransport: MemoMindTransport {
     var rows: [CapturedRow]
@@ -93,8 +91,6 @@ final class OTATransactionTests: XCTestCase {
         XCTAssertEqual(digest(io.outgoing), "f4acaa5ca1a8a02001328eebc88c52be4ab65216cf8f42c70e09e77dda294004")
         XCTAssertThrowsError(try driver.run())
         XCTAssertEqual(io.position, rows.count)
-        // Captured transfer crosses the sequence wrap and uses per-block base advancement,
-        // not last-fragment+1. These are asserted independently of byte equality.
         XCTAssertEqual(driver.blocks[0].baseSequence, 5)
         XCTAssertEqual(driver.blocks[0].ackSequence, 11)
         XCTAssertEqual(driver.blocks[1].baseSequence, 6)

@@ -1,4 +1,3 @@
-/* MIT. Leased native Opus recording on the stock app task. */
 #ifndef MM_MICROPHONE_NATIVE_H
 #define MM_MICROPHONE_NATIVE_H
 #include "graphics.h"

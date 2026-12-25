@@ -17,7 +17,6 @@ from probe_memomind_runtime import json_reply
 
 
 def pattern():
-    # Original G2 mode36 wire records; display spans600x350, tightshadow300bytes.
     def record(kind,color,width,*parameters):
         return bytes((kind,0,color,width))+struct.pack('<8h',*(list(parameters)+[0]*(8-len(parameters))))
     records=[record(2,15,2,20,20,560,310,16),record(5,12,0,140,175,70),
@@ -67,7 +66,6 @@ def verify(transport,address,count=4,draw=False,cycles=3,hold_seconds=0):
                     if renewed.get('result')!='ok':raise RuntimeError('Lease renewal failed: '+repr(renewed))
                     renewals+=1
             if i%2:
-                # No request refreshes this lease: expiry is driven by stock UI timer.
                 time.sleep(1.3)
                 release={'result':'lease-wait'}
             else:

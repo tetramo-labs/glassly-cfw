@@ -58,7 +58,6 @@ def main():
         cases += [b'\0'*8192,b'\0'*8193]
         comparisons=[]
         for i,data in enumerate(cases):
-            # Preserve exact inputs for replay; errors are expected corpus outcomes.
             (out/f'path-{i:03}.bin').write_bytes(data)
             old=run(f'path-{i:03}-original',[out/'original_path_check'],data,(0,1))
             new=run(f'path-{i:03}-portable',[out/'portable_path_check'],data,(0,1))

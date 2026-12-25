@@ -8,19 +8,14 @@ static struct ring session;
 static att_service_handler_t service;
 static volatile bool connected;
 static volatile bool subscribed;
-// The SDK updater also writes ble_cb.con_handle during disconnect.
 static u16 active_conn;
 static u8 prepared[MAX_WRITE];
 static unsigned filled;
-// Callbacks publish small validated commands. Only the foreground owns session
-// and its packet storage, including while the SDK copies a notification.
 enum { RX_CAPACITY = 8, OPEN_DELAY_MS = 80 };
 static volatile u8 commands[RX_CAPACITY], first, queued;
 static volatile bool opened;
 static volatile u32 generation, open_time;
 static u32 session_generation;
-// The last send stage survives disconnects, but resets with the chip.
-// Cache the voltage and charger flag together in the foreground.
 enum { OPEN_QUEUED = 1, APPLYING, SENDING, BUSY, SENT };
 static volatile u8 stage, tx_error;
 static volatile u32 power_snapshot;
@@ -80,7 +75,6 @@ static u16 read_attr(u16 conn, u16 attr, u16 offset, u8 *buf, u16 size)
                    session.boot >> 8, session.boot, now >> 24, now >> 16, now >> 8, now};
     u8 cccd[] = {subscribed, 0};
     const u8 *value = attr == STATUS ? status : cccd;
-    // The stack can supply a byte-aligned slice. Keep these as byte stores.
     volatile u8 *out = buf;
     for (unsigned i = 0; i < size; ++i) out[i] = value[offset + i];
     return size;
@@ -126,7 +120,6 @@ static int write_attr(u16 conn, u16 attr, u16 mode, u16 offset, u8 *buf, u16 siz
     enum ring_command cmd = ring_decode(buf, size);
     if (cmd == CMD_INVALID) return ATT_ERR_VALUE_NOT_ALLOWED;
     if (cmd == CMD_OPEN) {
-        // A new handshake supersedes all work, even on the same connection.
         ++generation;
         first = queued = 0;
         opened = false;
@@ -186,7 +179,6 @@ AT(.text.app.proc.ble)
 void ble_user_service_proc(void)
 {
     ring_touch_process();
-    // Perform sensor teardown in foreground, never in a radio callback.
     if (!connected || !subscribed || generation != session_generation) ring_touch_stop();
     if (!connected) return;
     u32 now = tick_get();
@@ -198,8 +190,6 @@ void ble_user_service_proc(void)
     u32 link = generation;
     u16 conn = active_conn;
     enum ring_command cmd = CMD_INVALID;
-    // The stack may preempt the foreground. Mask only the queue operation,
-    // never the idle loop, a function call, or a wait for the opening delay.
     if (queued) {
         now = tick_get();
         GLOBAL_INT_DISABLE();
@@ -231,7 +221,6 @@ void ble_user_service_proc(void)
 
     if (!session.ready) ring_touch_stop();
     if (session.ready) {
-        // Calibration may block. Send the setup response first.
         if (!session.count) ring_touch_start();
         ring_sample(&session, ring_pads(), now);
         if (session.touch.held && session.touch.stable == 3 && session.touch.raw == 3 &&
@@ -251,11 +240,8 @@ void ble_user_service_proc(void)
     }
     if (!session.count || !subscribed || link != generation) return;
     struct packet *next = &session.fifo[session.head];
-    // Busy leaves the same aligned packet at the head until the next pass.
     stage = SENDING;
     int result = ble_notify_for_handle_kick(conn, EVENTS, next->data, next->size, TXPKT_KICK_ENABLE);
-    // Only the foreground mutates the FIFO. A callback can invalidate it, but
-    // cannot replace the current packet until the next pass resets the session.
     if (!result) ring_pop(&session);
     {
         GLOBAL_INT_DISABLE();

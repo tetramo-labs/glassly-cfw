@@ -18,8 +18,6 @@ final class FirmwareImageTests: XCTestCase {
 
     private let diagnosticSHA = "a9c9b36e062066e5b363b625c9205c18753b905624708068b79da5b912b8d917"
 
-    /// Fixtures are required, never skipped. Resolve from source location rather
-    /// than the test process's working directory or an optional environment var.
     private func repositoryRoot() throws -> URL {
         var directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         for _ in 0 ..< 10 {
@@ -241,7 +239,6 @@ final class FirmwareImageTests: XCTestCase {
         try fixture("captures/firmware/ota-1.0.3.127-jhv3_release.bin")
     }
 
-    /// Independent bit-at-a-time reference; production uses a lookup table.
     private func crc(_ bytes: ArraySlice<UInt8>) -> UInt32 {
         var value = UInt32.max
         for byte in bytes {
@@ -267,9 +264,6 @@ final class FirmwareImageTests: XCTestCase {
         let outerCRC = crc(bytes[18...]); write(UInt64(outerCRC), at: 14, big: true, into: &bytes)
     }
 
-    /// Seven syntactically framed streams, deliberately NOT real compressed
-    /// images. This tests layout checks independently and makes their limits
-    /// explicit: only byte-exact catalog eligibility can authorize an image.
     private func synthetic(length: Int = 245) -> [UInt8] {
         precondition(length >= 245)
         var bytes = [UInt8](repeating: 0, count: length)
@@ -353,7 +347,6 @@ final class FirmwareImageTests: XCTestCase {
 
     func testCanaryEligibilityDoesNotAdmitAlteredBytesOrRawRuntime() throws {
         var bytes = try Array(fixture("captures/firmware/flash-canary-001/firmware.bin"))
-        // Alter opaque packed data while preserving every container CRC.
         bytes[919_369 + 100] ^= 1
         repair(&bytes)
         XCTAssertThrowsError(try EligibleFirmware.load(data: Data(bytes), expectedSHA256: canarySHA)) {

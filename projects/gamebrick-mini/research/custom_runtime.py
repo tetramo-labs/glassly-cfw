@@ -41,7 +41,6 @@ def plan(current, stock, custom, mode):
         require(fixed in (stock, custom),
                 'Firmware, bootloader, partition map or identity mismatch; no writes allowed')
     else:
-        # Recovery permits damaged bytes only in the seven reviewed write sectors.
         for a in range(0, SIZE, SECTOR):
             if a not in SECTORS:
                 require(fixed[a:a+SECTOR] == stock[a:a+SECTOR],
@@ -71,7 +70,6 @@ def program_preserving_storage(device, stock, custom, mode, save):
     print('Reading all flash twice before allowing writes.', flush=True)
     first = device.read(0, SIZE)
     require(len(first) == SIZE, 'Incomplete first flash read')
-    # Persist the first read even if identity validation or the second read fails.
     save('before.bin', first)
     second = device.read(0, SIZE)
     require(second == first, 'Flash changed between preflight reads; no writes allowed')

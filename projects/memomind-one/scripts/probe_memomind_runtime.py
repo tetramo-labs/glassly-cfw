@@ -37,7 +37,6 @@ def verify(transport, address, count=16):
         runtime = query(event, 0x7e)
         if runtime != EXPECTED:
             raise RuntimeError('Unexpected runtime identity: '+repr(runtime))
-    # Exercise ownership of a valid, nonempty request TLV list once.
     if query(0xe0, 0x7e, bytes.fromhex('0800000101')) != EXPECTED:
         raise RuntimeError('Nonempty diagnostic request failed')
     after = query(0xe1, 0x20)

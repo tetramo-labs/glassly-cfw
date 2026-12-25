@@ -2,9 +2,6 @@
 #include "malloc.h"
 #include "cfw_context.h"
 
-/* Keep the allocation diagnostic outside customCfwContext so failure to allocate
- * that context is itself observable. The magic rejects uninitialized/warm-reset
- * SRAM; bit 0 is sticky until mode 7/subcommand 0 clears the diagnostics. */
 static uint32_t cfw_alloc_diag(void) {
     volatile uint32_t *slot = (volatile uint32_t *)CFW_ALLOC_DIAG_SLOT;
     uint32_t v = *slot;
@@ -19,8 +16,6 @@ static void cfw_alloc_diag_clear(void) {
     *(volatile uint32_t *)CFW_ALLOC_DIAG_SLOT = CFW_ALLOC_DIAG_MAGIC;
 }
 
-/* Sticky per-context record of the last failed allocation (overlay line 4).
- * Peeks only: cfw_malloc allocates the context itself. */
 static void cfw_alloc_note_failure(uint32_t size, uint8_t heap) {
     *(volatile uint32_t *)CFW_ALLOC_DIAG_SLOT = CFW_ALLOC_DIAG_MAGIC | 1u;
     customCfwContext *ctx = peekCustomCfwContext();
@@ -38,9 +33,6 @@ __attribute__((noinline)) static void *cfw_malloc(uint32_t size) {
     return p;
 }
 
-/* Allocate from the independent 820 KiB TLSF arena at 0x2013519c. Go through
- * the stock generic heap coordinator rather than calling TLSF directly so the
- * descriptor's mutex, current-byte counter, and peak-byte counter stay valid. */
 __attribute__((noinline)) static void *cfw_heap13_malloc(uint32_t size) {
     cfw_alloc_diag();
     void *p = FW_HEAP_MALLOC(FW_HEAP_13_DESCRIPTOR, size);
@@ -57,11 +49,6 @@ __attribute__((noinline)) static void cfw_heap13_free(void *ptr) {
 #define CFW_HEAP_READ32(addr) (*(volatile uint32_t *)(uintptr_t)(addr))
 #endif
 
-/* Stock mapping_search (0x49ae8e) rounds requests up to a TLSF bin;
- * mapping_insert (0x49ae60) rounds free blocks down. There are 32 bins per
- * power of two, with 4-byte bins below 128 bytes. A request above the lower
- * edge of the largest occupied bin skips that bin, even if its block fits.
- * Generic heap malloc (0x48c1e8) adds no per-request header of its own. */
 static uint32_t tlsf_max_request(uint32_t block_size) {
     uint32_t step = 4u;
     for (uint32_t n = block_size; n >= 256u; n >>= 1) step <<= 1;
@@ -101,10 +88,6 @@ static cfw_heap_stats tlsf_arena_stats(uint32_t arena, uint32_t arena_size) {
     return invalid;
 }
 
-/* Generic heap descriptors made by the stock heap constructor contain their
- * TLSF pointer at +4, arena size at +0x10, and arena base at +0x14. Check all
- * three before trusting the pool. The policy byte at +0x18 belongs to the
- * higher selector. */
 static cfw_heap_stats heap_object_stats(uint32_t descriptor, uint32_t arena,
                                         uint32_t arena_size) {
     if (CFW_HEAP_READ32(descriptor + 4u) != arena ||

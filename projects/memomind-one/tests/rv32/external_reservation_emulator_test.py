@@ -35,7 +35,6 @@ def patched(cap):
   n=(w&0xfff)|cap;old=b[a-BASE:a-BASE+4];b[a-BASE:a-BASE+4]=struct.pack('<I',n)
   rows.append({'address':hex(a),'before':old.hex(),'after':struct.pack('<I',n).hex(),'purpose':why})
  a=0x042a0998;old=b[a-BASE:a-BASE+4];assert old.hex()=='63ee2701'
- # Skip bit check for sectors16..767; directory-sector guard and physical96B map remain.
  new=bytes.fromhex('6f00c001');b[a-BASE:a-BASE+4]=new
  rows.append({'address':hex(a),'before':old.hex(),'after':new.hex(),'purpose':'physical badmap validity independent of reduced logical capacity; JAL zero,+28'})
  if cap == 0x200000:
@@ -96,7 +95,6 @@ def run(cap):
    ret,calls,steps=machine_call(body,entry,args,{target:lambda m,a:0,0x04324bea:lambda m,a:0})
    io=[x for x in calls if int(x['address'],16)==target]
    check(prefix+f' {kind} {off:x}+{n}',(ret==0)==ok and bool(io)==ok,calls=io)
- # Full native reset dry run. Every external operation is an explicit local stub.
  for badpage in (None,0x10000):
   bitmap=bytearray(96)
   if badpage is not None:bitmap[badpage//4096//8]|=1<<(badpage//4096%8)

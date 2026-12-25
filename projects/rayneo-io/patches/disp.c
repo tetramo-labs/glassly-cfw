@@ -1,27 +1,12 @@
-/* Revision 5 display probe (docs/RAW-LINK-PLAN.md, revision 5 plan item 1).
- *
- * Reports the stock LVGL fbdev driver's geometry and exercises the two ways of
- * presenting a frame without LVGL drawing it:
- *   fb path   write the mmapped framebuffer and issue the ioctls flush_cb issues
- *   dual path fill the LCDC's per-eye 4-bit buffers and call the dual update
- * plus the refr_pass flag that makes flush_cb a no-op (the stock driver's own
- * switch, lv_rayneo_fbdev_set_refr_pass). Everything runs on the LVGL thread
- * from the control channel; the Mac harness triggers it and the person wearing
- * the glasses reports what each pattern looks like.
- *
- * Offsets below are the lv_rayneo_fbdev driver data as lv_rayneo_fbdev_set_file
- * and flush_cb lay it out in both stock images (bases.py): a NuttX
- * fb_videoinfo_s at +4, fb_planeinfo_s at +0xc, the mmap at +0x28.
- */
 #include "cfw.h"
 #include "pixels.h"
 
 #define FBD_FD         0x00u
-#define FBD_FMT        0x04u   /* fb_videoinfo_s.fmt */
+#define FBD_FMT        0x04u
 #define FBD_XRES       0x06u
 #define FBD_YRES       0x08u
 #define FBD_NPLANES    0x0au
-#define FBD_PINFO      0x0cu   /* fb_planeinfo_s: fbmem, fblen, stride u16, display u8, bpp u8, xres_v, yres_v, xoff, yoff */
+#define FBD_PINFO      0x0cu
 #define FBD_FBMEM      0x0cu
 #define FBD_FBLEN      0x10u
 #define FBD_STRIDE     0x14u
@@ -39,26 +24,23 @@
 #define FBD_H          0x104u
 #define FBD_DSTRIDE    0x108u
 #define FBD_REFR_PASS  CFW_BASE_REFR_PASS
-/* fb driver ioctls flush_cb issues, in this order */
-#define FBIO_AREA      0xfau   /* {x u16, y u16, w u16, h u16}, y in virtual rows */
-#define FBIO_DEPTH     0x106u  /* depth layer group bounds; zeroed = none */
-#define FBIO_PAN       0x2818u /* FBIOPAN_DISPLAY(fb_planeinfo_s) */
+#define FBIO_AREA      0xfau
+#define FBIO_DEPTH     0x106u
+#define FBIO_PAN       0x2818u
 #define FBIO_COMMIT    0x107u
 #define FBIO_POWER     0x102u
 #define DEPTH_BOUNDS_LEN CFW_BASE_DEPTH_BOUNDS
-/* rayneo_lcdc per-eye 4-bit buffers: rayneo_lcdc_layer_dual_update_full(left)
- * pairs G4_LEFT with G4_RIGHT, 302-byte rows, 279 rows + 1 trailing row. */
 #define G4_LEFT        FWA_G4_LEFT
 #define G4_RIGHT       FWA_G4_RIGHT
 #define G4_STRIDE      0x12eu
 #define G4_ROWS        280u
 #define G4_SIZE        0x14a50u
-#define G4_PX_BYTES    270u    /* 540 px at 4 bpp */
-#define G4_MARGIN      16u     /* rayneo_lcdc_visible_row_ptr: row + 16 - parallax byte shift */
+#define G4_PX_BYTES    270u
+#define G4_MARGIN      16u
 #define LCDC_STATE     FWA_LCDC_STATE
 #define LCDC_FRAME_PENDING FWA_LCDC_FRAME_PENDING
-#define LCDC_KIND      CFW_BASE_LCDC_KIND   /* last update kind: 0 full 1 partial 2 dual full 3 dual partial */
-#define LCDC_COMPOSED  CFW_BASE_LCDC_COMPOSED   /* dual partial takes the pair (NULL) instead of the shared buffer */
+#define LCDC_KIND      CFW_BASE_LCDC_KIND
+#define LCDC_COMPOSED  CFW_BASE_LCDC_COMPOSED
 #define DISP_POWER_REFUSED (-16)
 #define DISP_WAKE_MS 1000u
 #define DISP_POWER_MS 250u
@@ -72,8 +54,6 @@ static uint8_t *disp_driver(void **disp_out) {
 static uint32_t ld32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t ld16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
-/* Framebuffer path: a 16-step horizontal gray ramp with a white block at
- * x 200..259, y 60..119, into the first buffer, then flush_cb's ioctls. */
 static int disp_fb_pattern(uint8_t *d, int touch_bounds) {
     uint8_t *map = (uint8_t *)ld32(d + FBD_MAP);
     uint32_t w = ld32(d + FBD_W), h = ld32(d + FBD_H), stride = ld32(d + FBD_DSTRIDE);
@@ -83,7 +63,7 @@ static int disp_fb_pattern(uint8_t *d, int touch_bounds) {
     for (uint32_t y = 0; y < h; y++) {
         uint8_t *row = map + y * stride;
         for (uint32_t x = 0; x < w; x++) {
-            uint32_t level = (x * 16u) / w;                 /* 0..15 */
+            uint32_t level = (x * 16u) / w;
             uint8_t g = (uint8_t)(level * 17u);
             if (x >= 200 && x < 260 && y >= 60 && y < 120) g = 255;
             if (bpp == 16) {
@@ -107,19 +87,11 @@ static int disp_fb_pattern(uint8_t *d, int touch_bounds) {
     return rc;
 }
 
-/* Dual path, diagnostic per-eye images (540 px × 280 rows each, 4 bpp):
- *   dark gray ground, a 4 px white frame around the whole buffer (shows the
- *   visible window and any clipping), a ruler down the left edge (a tick every
- *   20 rows, each 8 px longer than the last: tells which rows are visible and
- *   whether anything scrolls), a 16-step gray strip at rows 230..249.
- *   Left eye: white block x 40..119 y 40..99 and a diagonal from the top-left
- *   corner to the bottom-right. Right eye: block x 420..499 and the opposite
- *   diagonal. Each eye identifies itself. */
 static void g4_set(uint8_t *buf, uint32_t x, uint32_t y, uint8_t level) {
     if (x >= 540 || y >= G4_ROWS) return;
     uint8_t *b = buf + y * G4_STRIDE + G4_MARGIN + (x >> 1);
-    if (x & 1) *b = (uint8_t)((*b & 0xf0) | level);          /* right pixel: low nibble */
-    else *b = (uint8_t)((*b & 0x0f) | (level << 4));         /* left pixel: high nibble */
+    if (x & 1) *b = (uint8_t)((*b & 0xf0) | level);
+    else *b = (uint8_t)((*b & 0x0f) | (level << 4));
 }
 
 static void g4_rect(uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h, uint8_t level) {
@@ -132,12 +104,12 @@ static void disp_fill_dual_pattern(customCfwContext *ctx) {
     for (unsigned e = 0; e < 2; e++) {
         uint8_t *buf = eye[e];
         cfw_zero(buf, G4_SIZE);
-        g4_rect(buf, 0, 0, 540, G4_ROWS, 3);                       /* ground */
+        g4_rect(buf, 0, 0, 540, G4_ROWS, 3);
         g4_rect(buf, 0, 0, 540, 4, 15); g4_rect(buf, 0, G4_ROWS - 4, 540, 4, 15);
         g4_rect(buf, 0, 0, 4, G4_ROWS, 15); g4_rect(buf, 536, 0, 4, G4_ROWS, 15);
-        for (uint32_t y = 20; y < G4_ROWS; y += 20)                  /* ruler */
+        for (uint32_t y = 20; y < G4_ROWS; y += 20)
             g4_rect(buf, 8, y, 8 + (y / 20) * 8, 2, 15);
-        for (uint32_t i = 0; i < 16; i++)                            /* gray strip */
+        for (uint32_t i = 0; i < 16; i++)
             g4_rect(buf, 150 + i * 15, 230, 15, 20, (uint8_t)i);
         if (e == 0) {
             g4_rect(buf, 40, 40, 80, 60, 15);
@@ -158,14 +130,6 @@ static int disp_dual_pattern(customCfwContext *ctx) {
     return 0;
 }
 
-/* L8 lens canvases -> the LCDC pair (4 bpp, HIGH nibble = left pixel, as the
- * stock rgb565_to_g4_align_mve packs: `(p0 >> 3) & 0xf0 | p1 >> 7 & 0xf`): a lens
- * without a canvas shows the other one's, so a failed allocation degrades to
- * flat rather than one blind eye. A present rewrites only the canvas rows'
- * pixels; the margins (the parallax shift reads into them) and rows 220..279
- * are zeroed only when disp_clear is set, so it must be set whenever anything
- * else may have written the eye buffers: the page's open (the stock composed
- * until then) and wake, and the probe's patterns. */
 static uint8_t disp_lit_eyes(const customCfwContext *ctx) {
     uint8_t lit = (uint8_t)(ctx->eyes & EYES_BOTH);
     return lit ? lit : (uint8_t)EYES_BOTH;
@@ -206,14 +170,12 @@ void cfw_disp_eyes(customCfwContext *ctx, uint8_t mask) {
     cfw_page_present(ctx);
 }
 
-/* UI thread: park (1) or resume (0) the stock LVGL flush. */
 void cfw_disp_pass(int on) {
     uint8_t *d = disp_driver(0);
     if (d) d[FBD_REFR_PASS] = on ? 1 : 0;
 }
 
-/* UI thread. The stock powers the panel on only when its own screen state
- * changes, so a page opened after the screen timeout would stay black. */
+// external(RayNeo firmware): the panel is powered on only when the stock screen state changes, so a page opened after the timeout would stay black.
 int cfw_disp_wake(customCfwContext *ctx) {
     if (fw_panel_power()) return 1;
     uint32_t now = fw_tick();
@@ -229,8 +191,7 @@ int cfw_disp_wake(customCfwContext *ctx) {
     return fw_panel_power() != 0;
 }
 
-/* UI thread. A refused power-off leaves the framebuffer asking for a dark
- * panel, and its display thread then drops every queued present. */
+// external(RayNeo firmware): after a refused power-off the display thread drops every queued present.
 void cfw_disp_keep_power(customCfwContext *ctx) {
     if (!ctx->disp_own || fw_fb_get_power() || !fw_panel_power() || fw_hall_folded()) return;
     uint32_t now = fw_tick();
@@ -241,29 +202,17 @@ void cfw_disp_keep_power(customCfwContext *ctx) {
     if (fd >= 0) (void)fw_ioctl(fd, FBIO_POWER, (void *)(uintptr_t)1);
 }
 
-/* UI thread: ask the display thread for a present. The pan request is what
- * flush_cb issues (minus the pixels): the display thread wakes, runs
- * rayneo_pandisp_exec and reaches cfw_lcdc_hook, which presents our buffers.
- * One request in flight at a time; the page timer re-arms a lost one. */
 void cfw_page_present(customCfwContext *ctx) {
     ctx->disp_dirty = 1;
-    if (ctx->disp_hold) { ctx->present_gate |= GATE_HOLD; return; }   /* a bundle presents once, at its end (raster.c) */
+    if (ctx->disp_hold) { ctx->present_gate |= GATE_HOLD; return; }
     if (!ctx->page_open) return;
-    /* Content is changing: tell the stock display manager, as a touch would.
-     * Without it the stock's screen timeout runs out under our page (the
-     * status report shows screenStatus 0 while the page is up), the panel
-     * drops to its idle refresh, our present requests are refused by the
-     * power flag and animations crawl at the idle rate. Once a second. */
+    // external(RayNeo firmware): the screen timeout runs on under the page and drops the panel to its idle refresh unless the display manager sees activity.
     uint32_t now = fw_tick();
     if (!ctx->activity_tick || now - ctx->activity_tick >= 1000u) { ctx->activity_tick = now; fw_report_activity(); }
     if (!ctx->disp_own) { ctx->present_gate |= GATE_NOT_OWN; return; }
     if (!fw_fb_get_power() && !cfw_disp_wake(ctx)) { ctx->present_gate |= GATE_NO_POWER; return; }
     if (ctx->disp_pan_pending) { ctx->present_gate |= GATE_PENDING; return; }
-    /* The framebuffer power flag reads 0 for most of a page's life (the stock
-     * screen timeout runs out under it) yet the display thread still serves
-     * most requests, and animations present 3x more often when asked
-     * (revision 9 timing runs); a request it does drop is re-armed after
-     * PRESENT_RETRY_MS. TUNE_PRESENT_GATED restores the old refusal. */
+    // external(RayNeo firmware): a present can be dropped while the power flag reads 0, so it is re-armed.
     if (!fw_fb_get_power()) {
         ctx->present_gate |= GATE_NO_POWER;
         if (ctx->tuning & TUNE_PRESENT_GATED) return;
@@ -279,16 +228,7 @@ void cfw_page_present(customCfwContext *ctx) {
     (void)fw_ioctl(fd, FBIO_COMMIT, 0);
 }
 
-/* Display thread, in place of both rayneo_lcdc_layer_update calls inside
- * rayneo_pandisp_exec (build.py LCDC_SITES). While the module holds a frame
- * the stock conversion/compose is skipped and the module's eye buffers go
- * out as they are; otherwise the stock update runs unchanged.
- *
- * `flag` asks for a panel power change, and only the stock update performs it.
- * Up to revision 21 the hook ignored it: a panel that was off when the page
- * opened never came on again, and each screen timeout stalled the UI for the
- * stock's 10 s wait. Power-on goes to the stock. A page keeps the panel lit, so
- * power-off is refused at once unless the glasses are folded. */
+// external(RayNeo firmware): a requested power change that never happens stalls the UI for 10 s.
 void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth) {
     customCfwContext *ctx = cfw_ctx_peek();
     if (ctx && ctx->disp_own && (!fw_panel_power() || (flag && !fw_fb_get_power() && fw_hall_folded()))) {
@@ -301,9 +241,6 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
     }
     if (ctx && ctx->disp_own) {
         if (flag && !fw_fb_get_power()) fw_fb_power_done(0, DISP_POWER_REFUSED);
-        /* compose here, on the display thread, so no stock compose can be in
-         * flight on the same buffers (the LVGL-thread fill glitched the first
-         * frames on hardware) */
         uint32_t t0 = fw_tick();
         if (ctx->disp_dirty && !ctx->disp_hold) {
             ctx->disp_dirty = 0;
@@ -311,11 +248,7 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
         }
         uint32_t t1 = fw_tick();
         if (t1 - t0 > ctx->hook_compose_max_ms) ctx->hook_compose_max_ms = t1 - t0 > 255u ? 255u : (uint8_t)(t1 - t0);
-        /* The stock never shows the pair through the full dual update (that
-         * one drifted a row per frame on hardware); rayneo_lcdc_update_self
-         * re-presents the current buffers the stock way: with kind 3 and the
-         * compose flag set it runs dual_update_partial(pair, 220-row window at
-         * the pan y offset) and the frame-done wait. */
+        // external(RayNeo firmware): the full dual update drifts a row per frame, so the pair goes through the partial one.
         volatile uint8_t *lcdc = (volatile uint8_t *)LCDC_STATE;
         int8_t yoffset = (int8_t)fw_fb_pan_yoffset();
         if ((int8_t)lcdc[0] != yoffset) {
@@ -330,18 +263,12 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
         if (t2 - t1 > ctx->hook_update_max_ms) ctx->hook_update_max_ms = t2 - t1 > 255u ? 255u : (uint8_t)(t2 - t1);
         ctx->presented++;
         ctx->disp_pan_pending = 0;
-        /* the display is free again: let the UI thread draw the next frame now
-         * instead of at its own loop's pace (one iteration per present, ~190 ms) */
         if (ctx->anim_active && !(ctx->tuning & TUNE_NO_WAKE)) cfw_post_wake(ctx);
         return;
     }
     fw_lcdc_layer_update(src, area, c, flag, depth);
 }
 
-/* DISP [19][mode][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16][nplanes u8]
- *      [fbmem u32][fblen u32][stride u16][display u8][bpp u8][xres_v u32][yres_v u32][xoff u32][yoff u32]
- *      [map u32][buf2 u32][yoff2 u32][cf u8][w u32][h u32][dstride u32][refr_pass u8]
- *      [left_parallax i32][right_parallax i32][depth_mode i32][disp_mode i32][four LCDC column offsets] */
 void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     void *disp = 0;
     uint8_t *d = disp_driver(&disp);
@@ -354,19 +281,19 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
         case DISP_FB_PATTERN:   rc = ctx->page_open ? disp_fb_pattern(d, 1) : -3; break;
         case DISP_FB_KEEP_BOUNDS: rc = ctx->page_open ? disp_fb_pattern(d, 0) : -3; break;
         case DISP_DUAL_PATTERN: rc = ctx->page_open ? disp_dual_pattern(ctx) : -3; break;
-        case DISP_OWN:                 /* the diagnostic images instead of the scenes */
+        case DISP_OWN:
             if (!ctx->page_open) { rc = -3; break; }
             ctx->disp_pattern = 1;
             ctx->disp_own = 1;
             cfw_page_present(ctx);
             break;
-        case DISP_RELEASE:             /* back to the scenes */
+        case DISP_RELEASE:
             ctx->disp_pattern = 0;
             cfw_page_present(ctx);
             break;
         case DISP_PASS_ON:  d[FBD_REFR_PASS] = 1; break;
         case DISP_PASS_OFF: d[FBD_REFR_PASS] = 0; break;
-        case DISP_SCREEN_OFF: fw_screen_force_off(); break;   /* screen_power_off is refused while a wakelock is held */
+        case DISP_SCREEN_OFF: fw_screen_force_off(); break;
         default: rc = -4; break;
         }
     }
@@ -409,7 +336,6 @@ void cfw_display_probe(customCfwContext *ctx, uint8_t mode) {
     cfw_put32(p, (uint32_t)fw_fb_disp_mode()); p += 4;
     const uint8_t *lcdc = (const uint8_t *)LCDC_STATE;
     for (unsigned i = 0; i < 4; i++) *p++ = lcdc[CFW_BASE_LCDC_COL_OFFSETS + i];
-    /* page / wake state (revision 6): fb power, page open, own, dirty, pan pending, takeover, screen cb, screen on */
     *p++ = (uint8_t)(fw_fb_get_power() != 0);
     *p++ = ctx->page_open; *p++ = ctx->disp_own; *p++ = ctx->disp_dirty; *p++ = ctx->disp_pan_pending;
     *p++ = ctx->wake_takeover; *p++ = ctx->screen_cb_registered;

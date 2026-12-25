@@ -1,5 +1,3 @@
-/* The copies and clears the compiler emits calls for when it builds the scene core for ARM. The volatile stores
- * keep these loops from being turned back into calls to themselves. */
 #include <stddef.h>
 
 void __aeabi_memcpy(void *to, const void *from, size_t n) {

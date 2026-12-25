@@ -8,7 +8,6 @@ final class TextCommandTests: XCTestCase {
         for c in TextReferenceVectors.cases {
             let bytes = hex(c.bytes)
             XCTAssertEqual(try RasterCommands.builtinText(bytes: bytes, x: c.x, y: c.y, options: c.options), hex(c.wire), c.name)
-            // Fixtures are independently validated; this initializer preserves BOM.
             let text = String(decoding: bytes, as: UTF8.self)
             XCTAssertEqual(try RasterCommands.builtinText(text, x: c.x, y: c.y, options: c.options), hex(c.wire), c.name)
         }
@@ -51,7 +50,6 @@ final class TextCommandTests: XCTestCase {
                 }
             }
         }
-        // LF/CR, zero-shift11 and negative/positive shifts remain raw controls.
         let bytes = Data([1, 10, 11, 13, 31, 127])
         XCTAssertEqual(try RasterCommands.builtinText(bytes: bytes, x: 0, y: 0).dropFirst(7), bytes)
         XCTAssertEqual(try RasterCommands.builtinText("A\n\rB", x: 0, y: 0).dropFirst(7), Data([65, 10, 13, 66]))
@@ -80,7 +78,6 @@ final class TextCommandTests: XCTestCase {
                 XCTAssertEqual($0 as? TextCommandError, .textTooLong(byteCount: 256))
             }
         }
-        // A valid scalar can lack a native glyph: encoding still succeeds.
         XCTAssertEqual(try RasterCommands.builtinText("\u{10FFFF}", x: 0, y: 0).suffix(4), Data([244, 143, 191, 191]))
         XCTAssertEqual(try RasterCommands.builtinText("e\u{301}", x: 0, y: 0).suffix(3), Data([101, 204, 129]))
     }

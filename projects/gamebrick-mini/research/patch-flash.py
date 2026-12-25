@@ -32,7 +32,6 @@ def patch_flash(raw,replacement):
     first=bytearray(raw[base:base+32]);jl_sfc_cipher(first,0,32,0,key)
     area=entry(first,0);area_size=area[3]
     region=bytearray(raw[base:])
-    # Locate and decode the next (p11) header with the correct stream offset.
     tmp=bytearray(raw);jl_sfc_cipher(tmp,base,((area_size+32+31)//32)*32,base,key)
     p11=entry(tmp,base+area_size)
     assert p11[-1].split(b'\0')[0]==b'p11_code.bin'
@@ -49,7 +48,6 @@ def patch_flash(raw,replacement):
     assert jl_crc16(region[area_size+32:used])==p11[1]
     growth=len(replacement)-len(original)
     assert growth in [0,64] and base+used+growth<=len(raw)
-    # Refuse relocation if the app has direct pointers into the moved resources.
     lo=0x1e00120+len(original);hi=0x1e00000+used
     assert not any(lo<=struct.unpack_from('<I',original,i)[0]<hi for i in range(0,len(original)-3,2))
     region=region[:app[2]]+replacement+region[app[2]+app[3]:]

@@ -1,12 +1,3 @@
-// Glassly CFW revision detection.
-//
-// The firmware appends protobuf field 100 to the sid=0x09 settings READ
-// response. Since revision 25 the string is just "GLASSLYCFW/<n>"; there are no
-// feature tokens, so scripts gate on the revision number. Older builds sent
-// "GLASSLYCFW/<n> <tokens>" or "EVENCFW/<n> <tokens>", which parse to their
-// revision as well. g2-kit's queryCapabilities only accepts the EVENCFW prefix,
-// so this does the same settings read and parses field 100 itself.
-
 import { create, toBinary } from "@bufbuild/protobuf";
 import type { G2SessionLike } from "g2-kit/ble";
 import { SID_UI_SETTING } from "g2-kit/ble";
@@ -20,17 +11,12 @@ export const GLASSLY_CFW_MAGIC = "GLASSLYCFW/";
 export const LEGACY_CFW_MAGIC = "EVENCFW/";
 
 export interface GlasslyCfw {
-  /** Firmware revision after the slash (25 for "GLASSLYCFW/25"). */
   revision: number;
-  /** True for the GLASSLYCFW prefix, false for a legacy EVENCFW build. */
   branded: boolean;
-  /** The full advertised string, verbatim. */
   raw: string;
-  /** Settings field 107 (revision 36+): failure diagnostics, or null on older builds. */
   diag: GlasslyDiag | null;
 }
 
-/** Field 107 of the settings reply: the counters the debug overlay shows. */
 export interface GlasslyDiag {
   nackCount: number; nackReason: number; workerFailMode: number; workerFailCount: number;
   gateTimeouts: number; execTimeouts: number; execState: number; execLast: number; execWaitMs: number;
@@ -68,7 +54,6 @@ export function describeDiag(g: GlasslyDiag | null): string {
     + (g.gauge ? ` ${g.gauge.side} temple ${g.gauge.level}% ${g.gauge.millivolts} mV ${g.gauge.milliamps} mA` : "");
 }
 
-// First top-level length-delimited field `fieldNo` of a protobuf message.
 export function findLenDelimField(buf: Uint8Array, fieldNo: number): Uint8Array | null {
   let p = 0;
   const readVarint = (): number => {
@@ -109,7 +94,6 @@ export function parseGlasslyCfw(settingsPb: Uint8Array): GlasslyCfw | null {
   return { revision, branded, raw, diag: parseGlasslyDiag(settingsPb) };
 }
 
-/** Settings read plus field-100 parse. Null on stock firmware or ack timeout. */
 export async function queryGlasslyCfw(session: G2SessionLike, magic: number): Promise<GlasslyCfw | null> {
   const req = create(G2SettingPackageSchema, {
     commandId: g2_settingCommandId.DeviceReceiveRequest,
@@ -124,7 +108,6 @@ export async function queryGlasslyCfw(session: G2SessionLike, magic: number): Pr
   return parseGlasslyCfw(ack.pb);
 }
 
-/** Revision with the retained object cache (modes 37-41); every demo here needs it. */
 export const REQUIRED_REVISION = 38;
 
 export function describeCfw(cfw: GlasslyCfw | null): string {

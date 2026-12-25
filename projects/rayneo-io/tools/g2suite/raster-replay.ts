@@ -1,17 +1,4 @@
 #!/usr/bin/env bun
-// Replay the phone driver's own raster messages on a RayNeo iO (revision 7):
-// the mode-6 keyframe and the mode-3/8 delta the SDK's G2CfwRenderer encodes
-// for the RayNeo panel, dumped by its G2CfwRendererTests with
-// RAYNEO_RASTER_DUMP set. Checks the ACKs, that a scene SHOW takes the panel
-// back, and that a raster frame takes it over again. Watch the glasses: the
-// keyframe is a gray ramp with a white disc near the top left, the delta
-// moves it 24 px to the right, the scene is a white rectangle outline.
-//
-//     cd mobile/modules/bluetooth-sdk && xcodebuild test -scheme BluetoothSDK \
-//       -destination 'platform=iOS Simulator,id=…' -only-testing:BluetoothSDKTests/G2CfwRendererTests \
-//       TEST_RUNNER_RAYNEO_RASTER_DUMP=/tmp/raster-dump
-//     rayneo-io bridge                        # in another terminal
-//     bun raster-replay.ts /tmp/raster-dump
 import { CacheLink, CfwTransport, RayNeoBridge } from "./rayneo-transport";
 import { hide, record, putObject, show, REPLY } from "./object-cache";
 
@@ -40,7 +27,6 @@ const transport = new CfwTransport(bridge, 15_000);
 const link = new CacheLink(transport, 3, ident.maxChunk);
 
 const describe = (m: Uint8Array) => `mode ${m[0] === 0x83 ? "0x83" : m[0]}, ${m.length} B`;
-/** A raster message: ACKed by both lenses, no cache reply. */
 async function raster(name: string, message: Uint8Array): Promise<string> {
   const t0 = performance.now();
   if (!(await transport.send(message, 3))) throw new Error(`${name} (${describe(message)}): ${transport.lastOutcome}`);

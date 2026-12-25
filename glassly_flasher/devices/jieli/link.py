@@ -128,7 +128,6 @@ class BulkOnlyLink(Link):
             self.transfer(1, out)
         elif n:
             data = self.transfer(0x81, n)
-            # Kept as evidence even if the status that follows is rejected; never returned then.
             self.last_data = data
         self.last_command['stage'] = 'status'
         csw = self.transfer(0x81, 13)
@@ -252,8 +251,7 @@ class PassThroughLink(Link):
         self.opened = False
 
     def accepted_residues(self, expected):
-        # Linux reports the device's CSW residue unchanged. Windows' USB storage driver may or may not
-        # pass it through, so a nonzero expected residue may surface as zero there.
+        # external(Windows): the USB storage driver may report the CSW residue as zero; Linux passes the device's value through.
         if expected and self.platform == 'win32':
             return {expected, 0}
         return {expected}

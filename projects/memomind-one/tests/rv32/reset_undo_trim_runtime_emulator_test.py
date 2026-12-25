@@ -24,8 +24,6 @@ class TrimTests(unittest.TestCase):
     def test_reacquisition_refuses_before_mutation(self):
         m=DiagnosticMachine();m.establish();m.send_scene(S.reset_packet())
         pixels=m.pixels();before=m.core_bytes()
-        # Exact RV32 cfw_undo47544 plus8-byte adapter header; fail every
-        # allocation fallback capacity, not request or framebuffer allocations.
         m.fail_alloc_sizes={47552+20*c for c in (64,32,16,8,4,2,1,0)}
         reply,_=m.send_scene(S.put_packet());self.assertEqual(reply[3],3)
         self.assertEqual(struct.unpack_from('<I',reply,6)[0],0)

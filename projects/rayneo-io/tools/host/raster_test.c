@@ -1,9 +1,3 @@
-/* Host check of raster.c: every direct-framebuffer mode applied to a lens
- * canvas through the real decoder, draw and bundle code, including a font
- * asset's first glyph, TEXT_INLINE clip boxes and a bundle inside a packet.
- *
- *   clang -std=c11 -Ipatches -Ipatches/generated -o raster_test tools/host/raster_test.c
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,7 +44,6 @@ static int send(int lens, const uint8_t *msg, uint32_t len) {
     return cfw_raster_message(&ctx, &ctx.lens[lens], msg, len, lens == 0, &mode, &status, &request, extra, &elen);
 }
 static int send_both(const uint8_t *msg, uint32_t len) { int a = send(0, msg, len); int b = send(1, msg, len); return a && b; }
-/* append RLE tokens for `n` pixels of `color` (split past the 16-bit count) */
 static uint32_t run(uint8_t *out, uint8_t color, uint32_t n) {
     uint32_t k = 0;
     while (n) {
@@ -82,7 +75,6 @@ int main(void) {
     }
     puts("mode 3: stereo boxes at different x, 8x4 of gray 15");
     {
-        /* L box at (40,10), R box at (80,10), 8x4 = 32 pixels: runs 15x15, 15x15, 2x15 */
         uint8_t m[] = { 0x83, 10, 5, 2, 2, 20, 5, 2, 2, 0x34, 0x12, 0xff, 0xff, 0x2f };
         expect("applied to both lenses", send_both(m, sizeof m), 1);
         expect("left lens box pixel (40,10)", px(0, 40, 10), 15);
@@ -121,16 +113,15 @@ int main(void) {
     }
     puts("mode 19/20: image and string assets");
     {
-        /* asset 7: 2x2 image pixels 3 6 9 12 */
         uint8_t img[] = { 2, 2, 0x13, 0x16, 0x19, 0x1c };
         uint32_t off = store_alloc(&ctx, sizeof img);
         memcpy(store + off, img, sizeof img);
         ctx.assets[0].id = 7; ctx.assets[0].version = 1; ctx.assets[0].offset = off; ctx.assets[0].length = sizeof img; ctx.assets[0].kind = ASSET_IMAGE; ctx.assets[0].state = 1;
-        uint8_t m[10] = { 19, 7, 0, 0, 0, 0x2c, 0x01, 50, 0, 0x0f };   /* x = 0x012c = 300 */
+        uint8_t m[10] = { 19, 7, 0, 0, 0, 0x2c, 0x01, 50, 0, 0x0f };
         expect("image draw applied", send(0, m, 10), 1);
         expect("(300,50) is 3", px(0, 300, 50), 3);
         expect("(301,51) is 12", px(0, 301, 51), 12);
-        uint8_t inv[10] = { 19, 7, 0, 0, 0, 0x2c, 0x01, 60, 0, 0x2f };   /* inverse */
+        uint8_t inv[10] = { 19, 7, 0, 0, 0, 0x2c, 0x01, 60, 0, 0x2f };
         send(0, inv, 10);
         expect("inverse: (300,60) is 12", px(0, 300, 60), 12);
         uint8_t missing[10] = { 19, 8, 0, 0, 0, 0x2c, 0x01, 60, 0, 0x0f };
@@ -139,7 +130,6 @@ int main(void) {
         expect("string with font 0 (builtin) applied", send(0, s20, sizeof s20), 1);
         uint8_t s20bad[] = { 20, 9, 0, 0, 0, 10, 0, 10, 0, 0x0f, 1, 'I' };
         expect("string with an unknown font refused", send(0, s20bad, sizeof s20bad), 0);
-        /* font asset 11: [96 x u32 offsets]['A' 2x2 of 15]['B' 3x1 of 5], glyphs back to back */
         uint8_t font[384 + 6];
         memset(font, 0, sizeof font);
         cfw_put32(font + ('A' - 32) * 4, 384); font[384] = 2; font[385] = 2; font[386] = 0x4f;
@@ -168,7 +158,6 @@ int main(void) {
         expect("trailing bytes refused", send(0, m, sizeof m - 1), 0);
         uint8_t path[14] = { 36, 1, SH_PATH, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0 };
         expect("PATH record refused", send(0, path, sizeof path), 0);
-        /* the same text clipped by its box (left lens) and unclipped (w = h = 0, right lens) */
         uint8_t clip[2 + 17] = { 36, 1, SH_TEXT_INLINE, 0, 0x0f, 0, 50, 0, 190, 0, 15, 0, 8, 0, 4, 'M', 'M', 'M', 'M' };
         uint8_t wide[2 + 17];
         memcpy(wide, clip, sizeof clip); wide[10] = wide[12] = 0;
@@ -201,7 +190,6 @@ int main(void) {
         expect("text on top of the blank", ink > 10, 1);
         uint8_t nested[2 + 2 + 2] = { 8, 1, 2, 0, 8, 0 };
         expect("nested bundle refused", send(0, nested, sizeof nested), 0);
-        /* inside a packet (link.c holds presents across its records) the bundle leaves the hold */
         presents = 0; ctx.disp_hold = 1; ctx.disp_dirty = 0;
         expect("bundle applied under the packet's hold", send(0, m, 6 + fl + 8), 1);
         expect("no present mid-packet", presents, 0);

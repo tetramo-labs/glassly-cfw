@@ -22,7 +22,6 @@ IMAGES = {
         "8eb058b4fd5bc467f33e3c257a7a744fb48484227854a8a2d09210ce7f173612", 4),
     "ota-0.1.1.1-20260827164351-537cf1-dirty-dynamic-v1.bin": (
         "5e23c574e3dfd8c27172f4f9a33475e6efd0d33e7230bfcce8f4fe8ca59fe433", 6),
-    # Rebuilt from the vendor app's 2026-11-09 OTA capture; metadata is row 3.
     "ota-1.1.5.1-20261027111705-8e6f7a-vendor-app.bin": (
         "baa41550d8af80b48a623c0b8bf006664804e83acee6520305bd9f4f341636bf", 6),
 }
@@ -170,7 +169,7 @@ class SyntheticContainerTests(unittest.TestCase):
         with self.assertRaises((ValueError, lzma.LZMAError)):
             nimo_ota.unpack_ota(bytes(data))
         data = bytearray(synthetic(2))
-        data[0x40] ^= 0x01  # a component table row
+        data[0x40] ^= 0x01
         with self.assertRaises(ValueError):
             nimo_ota.unpack_ota(bytes(data))
 

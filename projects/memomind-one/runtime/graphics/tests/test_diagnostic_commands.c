@@ -1,4 +1,3 @@
-/* Display-task ownership model: DELETE callback precedes recursive child DELETE. */
 #include "graphics.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -37,9 +36,7 @@ static void lifecycle(void){
     mm_diagnostics_present(screen,graphics);assert(presents==n+1&&d->overlay&&((image *)d->overlay)->parent==graphics&&!((image *)d->overlay)->hidden);
     control(1);assert(!((image *)d->overlay)->hidden&&presents==n+1);mm_diagnostics_present(screen,graphics);assert(((image *)d->overlay)->hidden&&presents==n+1);
     control(2);mm_diagnostics_present(screen,graphics);mm_diagnostics_cleanup(screen,24);assert(d->hidden&&d->epoch==24&&((image *)d->overlay)->hidden);
-    /* Graphics first: its recursive child deletion clears the weak pointer. */
     delete_image(graphics);assert(!d->overlay&&owned==1);delete_image(d->image);assert(!images&&!owned);
-    /* Metadata first: deletes its overlay while userdata is still live. */
     control(2);d=diagnostic_find(screen);graphics=create_image(screen);mm_diagnostics_present(screen,graphics);delete_image(d->image);assert(owned==0&&images==graphics);delete_image(graphics);assert(!images);
     control(2);d=diagnostic_find(screen);graphics=create_image(screen);fail_event=1;mm_diagnostics_present(screen,graphics);fail_event=0;assert(!d->overlay);delete_image(graphics);delete_image(d->image);assert(!images&&!owned);
     fail_alloc=1;char *p=mm_diagnostics_control(screen,0);assert(strstr(p,"allocation-failed"));free(p);fail_alloc=0;assert(!images&&!owned);

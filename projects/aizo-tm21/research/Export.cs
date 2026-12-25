@@ -1,5 +1,3 @@
-// Offline conversion only. Run alongside Downloader.exe and the SDK Settings folder.
-// A foreground parent avoids the process-ID-zero error seen under CrossOver.
 using System;
 using System.Diagnostics;
 using System.IO;

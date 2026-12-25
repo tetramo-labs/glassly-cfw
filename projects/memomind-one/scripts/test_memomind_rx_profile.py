@@ -41,7 +41,6 @@ class FixedRxProfiles(unittest.TestCase):
                             self.assertEqual(inspect_elf(elf.read_bytes(),rx_profile=profile)[0]['memory_bytes'],size)
                             if size>65536:
                                 with self.assertRaises(ValueError): inspect_elf(elf.read_bytes())
-                            # RX96 cannot relax W/NOBITS/relocation protections.
                             import struct
                             changed=bytearray(elf.read_bytes());ph=struct.unpack_from('<I',changed,28)[0]
                             struct.pack_into('<I',changed,ph+24,7)

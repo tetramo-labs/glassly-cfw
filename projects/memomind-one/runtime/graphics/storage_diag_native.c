@@ -1,7 +1,3 @@
-/* Pinned H001Y1.0.3.127 RAM slots; see flash-topology/diagnostics.md.
- * The snapshot invokes no native function, MMIO or SPI transaction and never
- * dereferences a singleton pointer. Two samples are not an atomic snapshot.
- * Separate badmap veneers call only the reviewed getter and pure validators. */
 #include "storage_diag.h"
 _Static_assert(sizeof(void *)==4,"Actual RV32 native addresses required");
 #define U8(a) (*(volatile const uint8_t *)(uintptr_t)(a))
@@ -31,5 +27,5 @@ void glassly_storage_snapshot(mm_storage_snapshot *s) {
     s->v[16]=U32(0x0205c274); s->v[17]=U32(0x0205c278);
     s->v[18]=U8(0x0205c27c); s->v[19]=U32(0x02011e48);
     s->v[20]=U8(0x02011e50);
-    s->v[21]=0; /* Reserved internal scalar, initialized in every sample. */
+    s->v[21]=0;
 }

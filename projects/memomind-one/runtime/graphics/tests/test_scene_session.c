@@ -1,4 +1,3 @@
-/* Actual scene/session integration; native heap/display are explicit mocks. */
 #include "scene_session.h"
 #include <assert.h>
 #include <stdio.h>
@@ -59,8 +58,6 @@ static int send(device *d,uint8_t *p,size_t size) {
         w16(p+1,d->session.core.cache_epoch);w16(p+3,++d->request);
     }
     if(d->simulate_wire) {
-        /* Request is already resident at native callback admission. The job
-         * and queue copy coexist transiently; only envelope survives dispatch. */
         size_t free_at_admission=d->capacity-d->used-size-16;
         if(free_at_admission<32u*1024u+2u*(size+4u)+8u)
             fprintf(stderr,"wire admission failure mode%u size%zu live%zu free%zu\n",p[0],size,d->used,free_at_admission);
@@ -85,7 +82,7 @@ static void show(device *d) {
     assert(!send(d,p,sizeof p));assert(status(d)==0);
 }
 static void animate(device *d) {
-    uint8_t p[24]={38};p[5]=7; /* present/keep/tag; zero puts and references */
+    uint8_t p[24]={38};p[5]=7;
     p[10]=4;w32(p+11,1);w16(p+15,100);w16(p+17,0);p[19]=10;
     p[20]=0;p[21]=0;p[22]=255;p[23]=255;
     assert(!send(d,p,sizeof p));assert(status(d)==0 && d->session.timer_armed);
@@ -99,7 +96,6 @@ static void lifecycle(void) {
     advance(&d,1);assert(d.presents==presents);
     advance(&d,1000);assert(d.presents==presents+1 && pixel(&d,106,6)==7 && pixel(&d,6,6)==0);
     assert(d.settled==settles+1 && !d.session.timer_armed);
-    /* Native wrap and late display scheduling use elapsed time, no frame backlog. */
     d.now=UINT32_MAX-10;animate(&d);advance(&d,1000);assert(!d.session.timer_armed);
     uint8_t raw[]={36,1,3,1,15,0,0,0,0,0,3,0,3,0,0,0,0,0,0,0,0,0};
     assert(!send(&d,raw,sizeof raw));assert(pixel(&d,1,1)==15 && !d.session.timer_armed);

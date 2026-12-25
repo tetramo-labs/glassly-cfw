@@ -27,7 +27,7 @@ from probe_memomind import probe
 
 STOCK_SHA256 = '08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712'
 ROOT = Path(__file__).resolve().parents[1]
-MAX_STAGED_PAYLOAD = 0x25e000  # Captured partition type4 / native e2 capacity.
+MAX_STAGED_PAYLOAD = 0x25e000
 
 
 class TransactionError(RuntimeError):
@@ -94,7 +94,7 @@ class ControlLinkMonitor:
     def _run(self):
         while not self.stopping.is_set():
             try:
-                self.control.read(0.2)  # Raw receive bytes remain in the bridge trace.
+                self.control.read(0.2)
             except TimeoutError:
                 continue
             except Exception as exc:
@@ -189,7 +189,6 @@ class StockTransaction:
         self.phase = 'pre-OTA control notification'
         self.control.write(gm_frames(0x15, 1, 0x1c, bytes.fromhex('0800000101'))[0])
         reply = await_gm(self.control, GmStream(legacy_repeat_fa=True), 0x15, 1, 0x1c, self.timeout)
-        # Private command-specific acceptance is STATUS 1 in the successful stock capture.
         require(reply['tlvs'] == [(6, b'\x01')], 'Unsupported pre-OTA notification reply')
         if self.control is self.transport:
             self.transport.request('disconnect')
@@ -207,8 +206,6 @@ class StockTransaction:
             fields[kind] = value
             attached = attached[length + 1:]
         require(fields.get(1) == self.image[:4], 'OTA attach profile differs from image')
-        # Field 2 is 6464 in the capture. Battery semantics/threshold are not proven;
-        # preserve it and every other unknown attach field without interpreting them.
         require(self.command(0xe1) == bytes.fromhex('000000000012'),
                 'Unsupported OTA file-identification request')
         require(self.command(0xe2, self.image[:18]) == b'\x03',

@@ -1,6 +1,3 @@
-/* Host stand-ins for the stock entry points in stock.h: a recording phone
- * link, a UI-task queue run on demand, an accounted heap, the display mutex
- * and a panel that keeps what was flushed to it. Test-only. MIT. */
 #ifndef NIMO_HOST_STOCK_H
 #define NIMO_HOST_STOCK_H
 #include <setjmp.h>
@@ -42,16 +39,13 @@ typedef struct {
     int light_read_rc, light_power_rc;
     unsigned light_reads, light_power_on, light_power_off;
     unsigned glyph_lookups;
-    jmp_buf *reset_in_flush; /* a panel flush jumps here: the device reset mid-present */
+    jmp_buf *reset_in_flush;
 } host_state;
 
 extern host_state host;
-/* Power-on: noise where the breadcrumbs live, then a boot. */
 void host_reset(int left);
-/* Reset: the boot clears the RAM block and frees the heap; breadcrumbs stay. */
 void host_reboot(int left);
 unsigned host_run_ui(void);
 void host_timer_tick(void);
-/* The light sampler's timer: periods start at 200 ms. */
 void host_light_tick(void);
 #endif

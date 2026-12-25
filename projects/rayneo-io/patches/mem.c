@@ -1,7 +1,3 @@
-/* Freestanding memory operations. Canvas clears/copies touch 118,800 bytes
- * per eye; use aligned words on Cortex-M33 instead of byte-at-a-time loops.
- * may_alias makes accesses to arbitrary object representations well-defined.
- * The build uses -fno-builtin, so these loops cannot recurse into libc. */
 #include "cfw.h"
 typedef uint32_t cfw_mem_word __attribute__((__may_alias__));
 
@@ -54,7 +50,6 @@ int memcmp(const void *a, const void *b, size_t n) {
 void __aeabi_memclr(void *d, size_t n) { memset(d, 0, n); }
 void __aeabi_memclr4(void *d, size_t n) { memset(d, 0, n); }
 void __aeabi_memclr8(void *d, size_t n) { memset(d, 0, n); }
-/* Struct snapshots may lower to these aligned-copy AEABI entry points. */
 void __aeabi_memcpy(void *d, const void *s, size_t n) { memcpy(d, s, n); }
 void __aeabi_memcpy4(void *d, const void *s, size_t n) { memcpy(d, s, n); }
 void __aeabi_memcpy8(void *d, const void *s, size_t n) { memcpy(d, s, n); }

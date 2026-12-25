@@ -58,7 +58,6 @@ def make_packets(messages, mtu=23, sequence=7, options=3, *, max_write=None):
     capacity = min(252, write_limit - 11)
     if capacity < 1:
         raise ValueError("ATT write limit must allow at least one stream byte (12 bytes total)")
-    # Validate even when the first packet's sequence would otherwise wrap.
     make_packet(b'', sequence, options)
     return [make_packet(stream[offset:offset + capacity], (sequence + index) & 255, options,
                         reset=offset == 0, end=offset + capacity >= len(stream))
@@ -126,18 +125,11 @@ def send_probe(transport, messages, mtu=23, ack_timeout=10, sequence=7, options=
             for c in s.get('characteristics', [])) for s in services)
         if not found:
             raise RuntimeError("G2 command characteristic with write-without-response support not found")
-        # DroidBridge does not expose the negotiated MTU in its services API.
-        # Default to ATT's minimum; allow a user-supplied known MTU for bigger probes.
         max_write = mtu - 3
     packets = make_packets(messages, mtu, sequence, options, max_write=max_write)
     transport.set_notify(CTRL[0], CTRL[2], True)
     if not isinstance(transport, LocalBleTransport):
-        # DroidBridge /notify returns before the CCCD descriptor write completes
-        # and exposes no completion event. Match the flasher's one-time setup
-        # grace period; this delay is outside message/ACK timing.
         time.sleep(2.5)
-    # Discard notifications predating this request; sequence and metadata checks
-    # below also reject delayed unrelated replies. No automatic retry/dedup yet.
     while True:
         try:
             transport.notes.get_nowait()
@@ -173,7 +165,6 @@ def send_probe(transport, messages, mtu=23, ack_timeout=10, sequence=7, options=
 
     for packet in packets:
         transport.write(CTRL[0], CTRL[1], packet.hex(), 1)
-        # Replies can arrive while a later message is still being sent.
         while True:
             try:
                 receive_ack(*transport.notes.get_nowait())
@@ -181,7 +172,6 @@ def send_probe(transport, messages, mtu=23, ack_timeout=10, sequence=7, options=
                 break
     print(f"  submitted {len(messages)} messages in {len(packets)} packets "
           f"({sum(map(len, packets))} write bytes; write limit {min(max_write, mtu - 3)} bytes)")
-    # Large transfers can take longer than the final-ACK grace period.
     deadline = time.monotonic() + ack_timeout
     while pending:
         remaining = deadline - time.monotonic()

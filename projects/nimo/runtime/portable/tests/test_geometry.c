@@ -1,4 +1,3 @@
-/* Host-only differential and boundary tests. MIT; see LICENSE. */
 #include "../geometry.h"
 #include <assert.h>
 #include <limits.h>

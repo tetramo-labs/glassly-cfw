@@ -14,7 +14,6 @@ from memory_layout import analyze as analyze_memory
 class StartupTests(unittest.TestCase):
     def test_literal_and_zero_runs(self):
         self.assertEqual(unpack_data(b'\x14ABC', 4), (b'ABC\0', 4))
-        # Extended literal count and extended zero-run count.
         self.assertEqual(unpack_data(b'\x00\x04\x02ABC', 5), (b'ABC\0\0', 6))
 
     def test_overlapping_backreference(self):
@@ -49,7 +48,7 @@ class RadioDecoderTests(unittest.TestCase):
 
     def test_unknown_and_trailing_data_are_not_instructions(self):
         self.assertEqual(decode(0xffffffff)[0], '.word')
-        self.assertEqual(decode(0xc1000001)[0], '.word')  # reserved return target
+        self.assertEqual(decode(0xc1000001)[0], '.word')
         insns = decode_blob(bytes.fromhex('c0048530 20204eda c1e6'))
         self.assertEqual(len(insns), 2)
         self.assertEqual([i['pc'] for i in insns], [0, 1])
@@ -93,8 +92,6 @@ class StockAnalysisTests(unittest.TestCase):
 
     def test_constructor_defines_attribute_sizes(self):
         data = self.payloads[1]
-        # Independently check the stock constants and transfer widths against
-        # expected table fields (LE data vs BE radio instruction words).
         for pc, immediate, count, expected in [
             (0x207, 0x280002, 3, '020028'),
             (0x20c, 0x01280302, 4, '02032801'),
@@ -114,17 +111,15 @@ class StockAnalysisTests(unittest.TestCase):
 
         def branch_target(offset):
             word = struct.unpack_from('<H', data, offset)[0]
-            self.assertEqual(word >> 11, 0x1c)  # Thumb unconditional B
+            self.assertEqual(word >> 11, 0x1c)
             immediate = word & 0x7ff
             if immediate & 0x400:
                 immediate -= 0x800
             return offset + 4 + immediate * 2
 
-        # The stock __ARM_common_switch8 helper uses byte offsets * 2.
         self.assertEqual(branch_target(switch_target(0xe3e, 6)), 0x10ca)
         self.assertEqual(branch_target(switch_target(0x10e6, 9)), 0x1336)
         self.assertEqual(data[0x133c:0x1344].hex(), '4078002803d10621')
-        # Application dispatcher increments opcode before this separate switch.
         self.assertEqual(branch_target(switch_target(0x188a, 2 + 1)), 0x1ad2)
         self.assertEqual(branch_target(switch_target(0x188a, 5 + 1)), 0x1b2c)
         self.assertEqual(switch_target(0x188a, 8 + 1), 0x18e8)

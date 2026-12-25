@@ -1,5 +1,3 @@
-/* Revision 11: real scene/animation/vector code, fake clock/heap/presentation.
- * Covers uploads, rollback under eviction/allocation failure, and stereo ticks. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,7 +83,7 @@ static void uploads(void) {
     assert(asset(1, 1, 16, 9, 7, 'B') == ST_REFUSED);
     assert(asset(1, 1, 16, 0xffffffffu, 1, 'B') == ST_REFUSED);
     assert(asset(1, 1, 65, 64, 1, 'B') == ST_REFUSED);
-    assert(asset(1, 1, 16, 0, 8, 'A') == ST_APPLIED); // bilateral/retry
+    assert(asset(1, 1, 16, 0, 8, 'A') == ST_APPLIED);
     assert(asset(1, 1, 16, 0, 8, 'B') == ST_REFUSED);
     assert(asset(1, 1, 16, 8, 8, 'B') == ST_APPLIED);
     cfw_asset *a = asset_find(&ctx, 1); assert(a->state & 1);
@@ -94,7 +92,6 @@ static void uploads(void) {
     assert(asset(1, 2, 16, 8, 8, 'D') == ST_APPLIED);
     a = asset_find(&ctx, 1); assert(a->version == 2 && (a->state & 1));
     assert(!asset_version(&ctx, 1, 1)); assert(ctx.store_used == STORE_GRANULE);
-    // Original heap overflow repro: target allocation ends at the store boundary.
     reset(64); assert(asset(1, 1, 16, 0, 16, 'A') == ST_APPLIED);
     assert(asset(1, 1, 64, 63, 1, 'B') == ST_REFUSED);
     assert(asset(1, 2, 16, 0, 1, 'B') == ST_CAPACITY);
@@ -107,7 +104,6 @@ static void rollback(void) {
     uint8_t m[256]; uint32_t n = show_start(m, 1); n += object_entry(m + n, 42, 2, 7); n = refs(m, n, 999, 1);
     assert(message(0, m, n) == ST_MISSING);
     assert(!memcmp(&before, object_find(&ctx.lens[0], 42), sizeof before)); assert(ctx.lens[0].revision == rev); assert(!presents);
-    // Valid references but an invalid op must also roll the inline PUT back.
     cfw_put16(m + 3, ++request_id); cfw_put32(m + n - 8, 42); cfw_put32(m + n - 4, 2); m[n] = 255;
     assert(message(0, m, n + 1) == ST_REFUSED); assert(object_find(&ctx.lens[0], 42)->version == 1);
     m[n] = OP_MOVE; cfw_put32(m + n + 1, 999); cfw_put16(m + n + 5, 1); cfw_put16(m + n + 7, 1);
@@ -116,21 +112,17 @@ static void rollback(void) {
     fail_after = 1; cfw_put16(m + 3, ++request_id);
     assert(message(0, m, n) == ST_CAPACITY); fail_after = -1;
     assert(!memcmp(&before, object_find(&ctx.lens[0], 42), sizeof before));
-    // Evict and overwrite a live store allocation, then reject SHOW. Restore bytes and journal.
     assert(asset(1, 1, 128, 0, 128, 'X') == ST_APPLIED);
     uint8_t old[128]; memcpy(old, ctx.store, sizeof old); rev = ctx.lens[0].revision;
     n = show_start(m, 1); n += asset_entry(m + n, 2, 1, 128, 0, 128, 'Y'); n = refs(m, n, 999, 1);
     assert(message(0, m, n) == ST_MISSING); assert(asset_find(&ctx, 1)); assert(!asset_find(&ctx, 2));
     assert(!memcmp(old, ctx.store, sizeof old)); assert(ctx.lens[0].revision == rev);
-    // Every allocation failure preserves the old cache, including undo-log OOM.
     for (int k = 0; k < 3; k++) {
         fail_after = k; cfw_put16(m + 3, ++request_id); uint8_t st = message(0, m, n); fail_after = -1;
         assert(st == ST_CAPACITY || st == ST_MISSING); assert(asset_find(&ctx, 1)); assert(!asset_find(&ctx, 2));
         assert(!memcmp(old, ctx.store, sizeof old));
     }
-    // A successful replacement still evicts and reclaims store capacity.
     assert(asset(2, 1, 128, 0, 128, 'Y') == ST_APPLIED); assert(!asset_find(&ctx, 1)); assert(ctx.store_used == 128);
-    // Rejected PUT_OBJECT preserves the previous definition too.
     uint8_t bad[15] = {MSG_PUT}; cfw_put16(bad + 3, ++request_id); object_entry(m, 42, 2, 1);
     memcpy(bad + 5, m, 10); assert(message(0, bad, sizeof bad) == ST_REFUSED); assert(object_find(&ctx.lens[0], 42)->version == 1);
     puts("transactions: missing refs, bad ops, eviction bytes/journal, OOM, invalid PUT ok");
@@ -180,13 +172,11 @@ static void flat_render(void) {
     assert(message(0, m, n) == ST_APPLIED); assert(message(1, m, n) == ST_APPLIED);
     assert(ctx.scene_renders == 1 && ctx.scene_copies == 1);
     assert(!memcmp(canvas[0], canvas[1], sizeof canvas[0]));
-    // STATE queries preserve the render cache; an unequal right-eye object must rasterize.
     uint32_t serial = ctx.lens[0].scene_serial;
     uint8_t state[9] = {MSG_STATE}; message(0, state, sizeof state); assert(ctx.lens[0].scene_serial == serial);
     object_entry(put + 5, 1, 2, 7); cfw_put16(put + 3, ++request_id); assert(message(1, put, sizeof put) == ST_APPLIED);
     n = show_start(m, 0); n = refs(m, n, 1, 2); assert(message(1, m, n) == ST_APPLIED);
     assert(ctx.scene_renders == 2 && ctx.scene_copies == 1); assert(canvas[0][0] != canvas[1][0]);
-    // No-puts SHOWs don't leave the references pinned forever.
     assert(!ctx.lens[0].objects[0].pinned && !ctx.lens[1].objects[0].pinned);
     puts("flat scenes: one rasterization + one copy; stereo differences and STATE handled correctly");
 }
@@ -205,7 +195,7 @@ static void static_prefix_cache(void) {
     an_glide(&L->objects[1], 60, 0, 10, linear);
     cfw_scene_render(&ctx, L); assert(geometry_draws == 2);
     ctx.anim_active = 1; ctx.anim_last_tick = 100; now = 133; ctx.disp_pan_pending = 0;
-    cfw_anim_tick(&ctx); assert(geometry_draws == 3); // the static rectangle was not redrawn
+    cfw_anim_tick(&ctx); assert(geometry_draws == 3);
     puts("static prefix: animation keeps its cached background");
 }
 
@@ -230,14 +220,14 @@ static void serials(void) {
     reset(2048);
     uint32_t s0 = ctx.lens[0].scene_serial, s1 = ctx.lens[1].scene_serial;
     assert(asset(5, 1, 16, 0, 8, 'A') == ST_APPLIED);
-    assert(ctx.lens[0].scene_serial == s0 && ctx.lens[1].scene_serial == s1); // an upload in progress draws nothing new
+    assert(ctx.lens[0].scene_serial == s0 && ctx.lens[1].scene_serial == s1);
     assert(asset(5, 1, 16, 0, 8, 'A') == ST_APPLIED);
-    assert(ctx.lens[0].scene_serial == s0 && ctx.lens[1].scene_serial == s1); // nor does a repeated chunk
+    assert(ctx.lens[0].scene_serial == s0 && ctx.lens[1].scene_serial == s1);
     assert(asset(5, 1, 16, 8, 8, 'B') == ST_APPLIED);
-    assert(ctx.lens[0].scene_serial == s0 + 1 && ctx.lens[1].scene_serial == s1 + 1); // a completed asset is both eyes'
+    assert(ctx.lens[0].scene_serial == s0 + 1 && ctx.lens[1].scene_serial == s1 + 1);
     uint8_t put[34] = {MSG_PUT}; object_entry(put + 5, 7, 1, 15); cfw_put16(put + 3, ++request_id);
     assert(message(1, put, sizeof put) == ST_APPLIED);
-    assert(ctx.lens[0].scene_serial == s0 + 1 && ctx.lens[1].scene_serial == s1 + 2); // a definition is its lens's
+    assert(ctx.lens[0].scene_serial == s0 + 1 && ctx.lens[1].scene_serial == s1 + 2);
     uint8_t m[64]; uint32_t n = show_start(m, 0); n = refs(m, n, 7, 1);
     assert(message(1, m, n) == ST_APPLIED); assert(ctx.lens[1].scene_serial == s1 + 3);
     puts("scene serials: only journaled PUT changes invalidate a lens's caches");

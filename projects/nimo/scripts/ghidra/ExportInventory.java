@@ -5,9 +5,6 @@ import ghidra.program.model.symbol.Reference;
 import java.nio.file.*;
 import java.util.*;
 
-// functions.tsv: entry, size, caller count, callee count, name
-// strings.tsv:   address, referencing functions (entry), text
-// Analysis output only.
 public class ExportInventory extends GhidraScript {
     @Override public void run() throws Exception {
         Path out = Paths.get(getScriptArgs()[0]);

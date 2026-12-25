@@ -1,17 +1,8 @@
 import Foundation
 
-/// Which Unicode scalars the glasses' resource fonts draw, measured through the
-/// immediate builtin-text command (mode 15). The native adapter rejects a whole
-/// string when one glyph is missing, so a string that draws proves every scalar
-/// in it, and a refused string is split until each scalar is known. The OTA
-/// does not carry the font partition, so this is the only way to learn the
-/// repertoire; the phone's MemoMindOneRenderer pins the result.
 public enum FontProbe {
     public enum Resolution: String, Codable, Sendable {
-        /// A refused chunk is bisected down to the scalar.
         case exact
-        /// A refused chunk is bisected only when one of three sample scalars
-        /// draws; otherwise its scalars stay unresolved (treated as absent).
         case sampled
     }
 
@@ -20,7 +11,6 @@ public enum FontProbe {
         public let first: UInt32
         public let last: UInt32
         public let resolution: Resolution
-        /// An explicit scalar list (a character set rather than a Unicode range), kept sorted and unique.
         public let members: [UInt32]?
 
         public init(_ name: String, _ first: UInt32, _ last: UInt32, _ resolution: Resolution = .exact, members: [UInt32]? = nil) {
@@ -31,7 +21,6 @@ public enum FontProbe {
             self.members = members.map { Array(Set($0)).sorted() }
         }
 
-        /// A block over the listed scalars, e.g. a national character set's common tier.
         public init(_ name: String, members: [UInt32], _ resolution: Resolution = .exact) {
             self.init(name, members.min() ?? 0, members.max() ?? 0, resolution, members: members)
         }
@@ -59,32 +48,23 @@ public enum FontProbe {
     }
 
     public struct Report: Codable, Equatable, Sendable {
-        /// Maximal runs of consecutive scalars that drew.
         public let runs: [Run]
         public let blocks: [BlockResult]
         public let requests: Int
-        /// Refused strings: each one costs the stock glyph lookup a miss.
         public let misses: Int
-        /// The first scalar not settled because the miss budget ran out (or `to` was reached), or nil
-        /// when every block was settled.
         public let nextScalar: UInt32?
 
-        /// The runs as a Swift `[ClosedRange<UInt32>]` body (MemoMindOneRenderer.fontRanges).
         public var swiftRanges: String {
             runs.map { String(format: "0x%04X ... 0x%04X", $0.first, $0.last) }.joined(separator: ", ")
         }
 
-        /// The runs as a Kotlin `List<IntRange>` body.
         public var kotlinRanges: String {
             runs.map { String(format: "0x%04X..0x%04X", $0.first, $0.last) }.joined(separator: ", ")
         }
     }
 
     public enum Failure: Error, Equatable, LocalizedError {
-        /// Plain ASCII was refused: no frame lease, no text command, or no font.
         case asciiRefused
-        /// An unassigned scalar drew: the font substitutes a placeholder for
-        /// every glyph, so refusals cannot measure anything.
         case unassignedDrawn
 
         public var errorDescription: String? {
@@ -95,12 +75,8 @@ public enum FontProbe {
         }
     }
 
-    /// Mode 15 carries at most 255 bytes of UTF-8.
     public static let maxStringBytes = 255
 
-    /// What the phone may ask the glasses to draw inline, by Unicode block.
-    /// Large ideographic and syllabic blocks are sampled; everything a Latin,
-    /// European or symbol-heavy notification can contain is settled exactly.
     public static let blocks: [Block] = [
         Block("Basic Latin", 0x0020, 0x007F),
         Block("Latin-1 Supplement", 0x00A0, 0x00FF),
@@ -177,9 +153,6 @@ public enum FontProbe {
         Block("Symbols and Pictographs Extended-A", 0x1FA70, 0x1FAFF, .sampled),
     ]
 
-    /// The scalars of `block` the native decoder accepts as glyph requests: no
-    /// controls (bytes 1..31 are x shifts, NUL is invalid), surrogates or
-    /// noncharacters.
     public static func scalars(_ block: Block) -> [UInt32] {
         (block.members ?? Array(block.first ... block.last)).filter { value in
             (block.first ... block.last).contains(value) &&
@@ -200,7 +173,6 @@ public enum FontProbe {
         value < 0x80 ? 1 : value < 0x800 ? 2 : value < 0x10000 ? 3 : 4
     }
 
-    /// `scalars` in order, packed into strings of at most `maxStringBytes` of UTF-8.
     public static func chunks(_ scalars: [UInt32]) -> [[UInt32]] {
         var out: [[UInt32]] = []
         var current: [UInt32] = []
@@ -221,23 +193,13 @@ public enum FontProbe {
         return out
     }
 
-    /// Sweep `blocks` through `draw`, which sends one mode-15 string and
-    /// returns whether the glasses drew it (`ok`) or refused it (`invalid`);
-    /// any other outcome should throw. Two calibration strings come first:
-    /// ASCII must draw and an unassigned scalar must be refused.
-    /// Thrown inside the sweep when the miss budget is spent; `resume` is the lowest scalar of the
-    /// string that was just refused, and everything from it on is unsettled.
     private struct BudgetSpent: Error { let resume: UInt32 }
 
     public static func probe(
         blocks: [Block] = blocks, from: UInt32 = 0, to: UInt32 = 0x10FFFF, sampled: Bool = false, missBudget: Int = 0,
         draw: (Data) throws -> Bool, progress: ((BlockResult) -> Void)? = nil
     ) throws -> Report {
-        // Resuming after a reboot: drop the blocks outside `from...to` and clip the ones they land in.
-        // `sampled` forces the cheap resolution everywhere: an absent block then costs a few misses
-        // instead of one per scalar. The stock glyph lookup leaks on every miss and the glasses reboot
-        // after 75-180 of them, so `missBudget` stops the sweep right after the miss that spends it;
-        // bisection settles scalars in order, so everything below the refused string is settled.
+        // external(MemoMind firmware): every missed glyph lookup leaks, and the glasses reboot after 75-180 of them.
         let table = blocks
         let blocks = blocks.compactMap { block -> Block? in
             block.last < from || block.first > to ? nil
@@ -266,7 +228,6 @@ public enum FontProbe {
         sweep: for block in blocks {
             let before = requests
             var found = 0, absent = 0, unresolved = 0
-            /// `scalars` were refused as a whole: settle each one.
             func bisect(_ scalars: [UInt32]) throws {
                 if scalars.count == 1 {
                     absent += 1
@@ -309,7 +270,6 @@ public enum FontProbe {
                     }
                 }
             } catch let spent as BudgetSpent {
-                // Keep what this block settled below the refused string; the rest is the next session's.
                 nextScalar = spent.resume
                 present.removeAll { $0 >= spent.resume }
                 found = present.filter { block.first <= $0 && $0 <= block.last }.count
@@ -329,7 +289,6 @@ public enum FontProbe {
         return Report(runs: runs(present), blocks: results, requests: requests, misses: misses, nextScalar: nextScalar)
     }
 
-    /// Maximal runs of consecutive values.
     public static func runs(_ scalars: [UInt32]) -> [Run] {
         var out: [Run] = []
         for value in Set(scalars).sorted() {

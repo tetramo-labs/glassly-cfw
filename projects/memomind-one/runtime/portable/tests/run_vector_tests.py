@@ -33,7 +33,7 @@ def main():
         bundled=(REPO/'tests/g2_compat/upstream').resolve()
         reference_pins=pin['files'] if source==bundled else pin['original_files']
         for name,digest in reference_pins.items():
-            if name=='LICENSE':continue  # upstream license text not retained; repo is MIT
+            if name=='LICENSE':continue
             if hashlib.sha256((source/name).read_bytes()).hexdigest()!=digest:raise RuntimeError('Changed source '+name)
         report['source_hashes_verified']=len(pin['files'])
         report['portable_input_sha256']={str(f.relative_to(ROOT)):hashlib.sha256(f.read_bytes()).hexdigest()
@@ -60,7 +60,6 @@ def main():
         cases += [b'\0'*8192,b'\0'*8193]
         comparisons=[]
         for i,data in enumerate(cases):
-            # Preserve exact inputs for replay; errors are expected corpus outcomes.
             (out/f'path-{i:03}.bin').write_bytes(data)
             old=run(f'path-{i:03}-original',[out/'original_path_check'],data,(0,1))
             new=run(f'path-{i:03}-portable',[out/'portable_path_check'],data,(0,1))

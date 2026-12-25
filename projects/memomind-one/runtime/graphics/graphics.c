@@ -12,11 +12,6 @@
 #ifdef MM_WAKE_CONTROL
 #include "wake_control.h"
 #endif
-/* MemoMind display-worker adapter. Native APIs are isolated in native.c.
- * No writable globals; separate owned context and palette/pixel allocations.
- * Native allocator OOM/assert behavior is a separate admission requirement; the
- * NULL paths tested here do not establish that the firmware can safely exhaust.
- */
 #include "graphics.h"
 #ifdef MM_MICROPHONE_CONTROL
 #include "microphone_native.h"
@@ -56,16 +51,11 @@ typedef struct {
     uint16_t settled_tags[4];
     uint8_t settled_count, event;
 #ifdef MM_RAW_PRESENT
-    /* lvgl_stale: the image object is hidden or unsourced and must be restored
-     * (one stock redraw) before raw copies can rely on it as the fallback. */
     uint8_t lvgl_stale;
     uint32_t raw_presents, raw_fallbacks;
-    /* Box (l,t,r,b; empty when r<=l) each eye's panel still lacks: a SHOW for
-     * one eye leaves the other panel's box pending. [0] left, [1] right. */
     uint16_t eye_box[2][4];
 #endif
 #ifdef MM_COMMAND_BUNDLES
-    /* Display-call owned scratch, borrowed here solely by settled callbacks. */
     uint16_t *bundle_tags;
     uint16_t bundle_count,bundle_capacity;
     uint8_t bundle_active,bundle_overflow;
@@ -147,7 +137,6 @@ void glassly_graphics_drop_frame(void *parent) {
 }
 #endif
 #ifdef MM_MINIMAL_LAUNCHER
-/* Display-task lifecycle only. Never deletes the shared active screen. */
 void glassly_graphics_cleanup(void) {
 #ifdef MM_MICROPHONE_CONTROL
     glassly_microphone_cleanup();
@@ -199,14 +188,10 @@ static void tick(void *timer) {
 #endif
         )) {
         P.image_delete(o->image);
-        /* DELETE callback frees both owner and current timer. */
         return;
     }
 #ifdef MM_GRAPHICS_SCENE
 #if defined(MM_FLASH_SCENE) && !defined(MM_RAW_PRESENT)
-    /* The stock refresh could paint a half-rendered raster: hide the image
-     * around the tick and re-present afterwards. Raw presents copy only
-     * finished boxes, so they skip both invalidations. */
     int detached=o->scene.timer_armed && (uint32_t)(P.now()-o->scene.timer_started)>=o->scene.timer_period;
     if(detached)glassly_graphics_detach(o->image);
 #endif
@@ -218,8 +203,6 @@ static void tick(void *timer) {
 #endif
 }
 static owner *create(void *parent) {
-    /* Policy headroom, not a largest-block or concurrency guarantee. Keep large
-     * owned data allocation last; its native allocator returns NULL on no fit. */
     if (P.free_bytes()<MM_GRAPHICS_METADATA_MARGIN+sizeof(owner)) return 0;
     owner *o=P.alloc(sizeof(*o));
     if (!o) return 0;
@@ -239,7 +222,6 @@ static owner *create(void *parent) {
     if (!P.on_delete(o->image,deleted,o)) {
         P.image_delete(o->image); P.free(o); return 0;
     }
-    /* Once attached, only the DELETE callback owns final free. */
     o->timer=P.timer_create(tick,MM_GRAPHICS_TIMER_TICKS,o);
     if (!o->timer) { P.image_delete(o->image); return 0; }
     if (P.free_bytes()<64u+MM_GRAPHICS_PIXELS+MM_GRAPHICS_METADATA_MARGIN) {
@@ -268,10 +250,7 @@ static int scene_active(void *user) {
         );
 }
 #ifdef MM_RAW_PRESENT
-/* The stock JBD013 driver feeds both eyes' panels from one framebuffer: bit
- * 4 of this byte enables panel 1 (right eye, calibration "right"), bit 5
- * panel 2 (left). With one bit clear the synchronous submit queues the box
- * for the other panel only; the bits are put back right after. */
+// external(MemoMind firmware): one framebuffer feeds both panels: bit 4 enables the right eye's, bit 5 the left's.
 #define PANEL_ENABLE ((volatile uint8_t *)0x02010318u)
 static const uint16_t whole_panel[4]={0,0,MM_GRAPHICS_WIDTH,MM_GRAPHICS_HEIGHT};
 static __attribute__((noinline)) void box_join(uint16_t *a,const uint16_t *b) {
@@ -279,11 +258,6 @@ static __attribute__((noinline)) void box_join(uint16_t *a,const uint16_t *b) {
     unsigned empty=a[2]<=a[0];
     for(unsigned i=0;i<4;i++)if(empty || (i<2 ? b[i]<a[i]:b[i]>a[i]))a[i]=b[i];
 }
-/* Copy box l,t,r,b of the owned raster straight into the locked panel slices
- * and submit it to `panels` (0x30 both), bypassing the LVGL redraw. Returns 0
- * when the stock lock refuses (display inactive, another app current). The
- * raster and the panel share GRAY4 packing; only the stride differs (300 vs
- * 320 bytes). */
 static __attribute__((noinline)) int raw_submit(const mm_raster *raster,const uint16_t *box,uint8_t panels) {
     uint32_t l=box[0],t=box[1],r=box[2],b=box[3];
     if(r<=l)return 1;
@@ -307,18 +281,11 @@ static __attribute__((noinline)) int raw_submit(const mm_raster *raster,const ui
     if(on==0x30u)*enable=(uint8_t)((*enable&~0x30u)|on);
     return submitted;
 }
-/* Present the changed box. A SHOW that names one eye reaches only that eye's
- * panel; every present sends a panel at least what changed since its last
- * one, so the eyes stay exact through any order of one-eye and both-eye frames. */
 static int raw_present(owner *o,const mm_raster *raster,const mm_scene_dirty *dirty) {
     if(!P.slice_lock || !P.slice_pixels || !P.slice_submit || !raster || !raster->pixels ||
        raster->width!=MM_GRAPHICS_WIDTH || raster->height!=MM_GRAPHICS_HEIGHT || raster->stride!=MM_GRAPHICS_STRIDE ||
        !P.launcher_active() || P.screen()!=o->parent)return 0;
     uint32_t l=0,t=0,r=MM_GRAPHICS_WIDTH,b=MM_GRAPHICS_HEIGHT;
-    /* direct_failed is not initialized by every producer (the generated tick
-     * sets only n/direct_submitted) and the session already drops presents of
-     * an invalid shadow, so only the box list is consulted here. A whole-panel
-     * present passes no list; an empty one adds nothing to either eye. */
     if(dirty && dirty->n<MM_SCENE_RECT_MAX){
         l=MM_GRAPHICS_WIDTH;t=MM_GRAPHICS_HEIGHT;r=0;b=0;
         for(uint32_t i=0;i<dirty->n;i++){
@@ -331,7 +298,7 @@ static int raw_present(owner *o,const mm_raster *raster,const mm_scene_dirty *di
         }
         if(r>MM_GRAPHICS_WIDTH)r=MM_GRAPHICS_WIDTH;
         if(b>MM_GRAPHICS_HEIGHT)b=MM_GRAPHICS_HEIGHT;
-        if(r<=l || b<=t)r=l=0; /* nothing changed */
+        if(r<=l || b<=t)r=l=0;
     }
     l&=~1u;r=(r+1u)&~1u;
     if(r>MM_GRAPHICS_WIDTH)r=MM_GRAPHICS_WIDTH;
@@ -339,7 +306,6 @@ static int raw_present(owner *o,const mm_raster *raster,const mm_scene_dirty *di
     uint16_t (*eye)[4]=o->eye_box;
     unsigned lens=o->scene.lens;
 #ifdef MM_SCENE_STEREO_EYES
-    /* A stereo pair redraws this box for the other eye next. */
     if(o->scene.core.eye)box_join(eye[lens-1u],box);
     else
 #endif
@@ -353,7 +319,6 @@ static int raw_present(owner *o,const mm_raster *raster,const mm_scene_dirty *di
         pending[0]=pending[2]=0;
         return 1;
     }
-    /* Both eyes show this raster: one broadcast of everything either lacks. */
     box_join(eye[0],eye[1]);
     if(!raw_submit(raster,eye[0],0x30u))return 0;
     eye[0][0]=eye[0][2]=eye[1][0]=eye[1][2]=0;
@@ -388,20 +353,16 @@ static void scene_present(void *user,const mm_raster *raster,const mm_scene_dirt
 #endif
 #ifdef MM_RAW_PRESENT
     if(o->lvgl_stale){
-        /* One stock redraw restores the fallback object; the raw copy below
-         * still reaches the panel first. */
         P.cache_invalidate(&o->descriptor);P.image_source(o->image,&o->descriptor);
 #ifdef MM_FLASH_SCENE
         glassly_diagnostics_hidden(o->image,0);
 #endif
         o->lvgl_stale=0;
-        /* The redraw puts this raster on both panels: each eye is resent whole. */
         box_join(o->eye_box[0],whole_panel);box_join(o->eye_box[1],whole_panel);
     }
     if(raw_present(o,raster,dirty))o->raw_presents++;
     else {
         o->raw_fallbacks++;P.cache_invalidate(&o->descriptor);P.image_source(o->image,&o->descriptor);
-        /* LVGL draws this raster to both panels. */
         o->eye_box[0][0]=o->eye_box[0][2]=o->eye_box[1][0]=o->eye_box[1][2]=0;
 #ifdef MM_SCENE_STEREO_EYES
         o->scene.core.eye_synced=0;
@@ -426,12 +387,10 @@ static void scene_settled(void *user,uint16_t tag) {
 #ifdef MM_COMMAND_BUNDLES
     if(o->bundle_active){
         if(o->bundle_count<o->bundle_capacity)o->bundle_tags[o->bundle_count++]=tag;
-        else o->bundle_overflow=1; /* Explicit internal error, never silent loss. */
+        else o->bundle_overflow=1;
         return;
     }
 #endif
-    /* One unbundled scene dispatch can settle at most the superseded tag plus
-     * its new tag; a timer settles one. Flush after every dispatch/tick. */
     if (o->settled_count<4) o->settled_tags[o->settled_count++]=tag;
 }
 static int scene_builtin_text(void *user,const mm_raster *raster,const uint8_t *data,
@@ -478,9 +437,6 @@ static void *cache_response(owner *o) {
 }
 #ifdef MM_COMMAND_BUNDLES
 static int begin_bundle(owner *o,unsigned count) {
-    /* Collector admitted before prepare or execution. Each segment creates at
-     * most one new pending/direct tag; an initial pending tag adds one. Thus
-     * 2*N slots suffice for N>=1; N0 prepare/execute emits no settled event. */
     size_t bytes=(size_t)count*2u*sizeof(uint16_t);
     if(o->bundle_active || (bytes && P.free_bytes()<MM_GRAPHICS_QUEUE_HEADROOM+bytes))return 0;
     uint16_t *tags=bytes?P.alloc(bytes):0;
@@ -526,9 +482,6 @@ void glassly_graphics_probe(uint32_t command, void *request,
                             const uint8_t *sequence, void **response) {
     (void)command; (void)sequence;
     if (request) P.release(&request);
-    /* Add bounded hexadecimal allocator snapshots without importing printf or
-     * allocating a formatting buffer. json() copies the string synchronously. */
-    /* MM_LEAN_CAPABILITIES drops keys no client reads (code space). */
 #ifdef MM_LEAN_CAPABILITIES
 #define MM_CAP(text)
 #else
@@ -643,9 +596,6 @@ void glassly_graphics_command(uint32_t command, void *request,
         *response=reply(invalid); return;
     }
 #ifdef MM_GRAPHICS_SCENE
-    /* post() uses native allocating queue machinery. Reserve its copy and our
-     * temporary job with a separate transient reserve. The display worker's
-     * persistent scene allocations retain the larger48KiB margin. */
     if (P.free_bytes()<MM_GRAPHICS_QUEUE_HEADROOM+2u*(length+MM_GRAPHICS_JOB_HEADER)+8u) {
         if (request) P.release(&request);
         *response=reply(no_memory); return;
@@ -658,8 +608,6 @@ void glassly_graphics_command(uint32_t command, void *request,
     if (request) P.release(&request);
     P.post(job,length+MM_GRAPHICS_JOB_HEADER);
     P.free(job);
-    /* Admission may silently drop: no immediate success reply. Only execution
-     * on the display worker produces the correlated completion. */
 }
 #ifdef MM_FLASH_SCENE
 #define EXEC_EVENT event
@@ -788,11 +736,8 @@ void glassly_graphics_display(void *envelope) {
                         status=-4;
                     }
 #ifdef MM_RAW_PRESENT
-                    /* Presenting commands already copied their boxes; only a
-                     * hidden fallback object needs restoring here. */
                     if(status!=-4 && o->lvgl_stale)scene_present(o,&o->scene.raster,0);
 #else
-                    /* Non-presenting commands retain a valid previous raster. */
                     if(status!=-4)scene_present(o,&o->scene.raster,0);
 #endif
 #endif
@@ -849,7 +794,6 @@ void glassly_graphics_display(void *envelope) {
 #ifdef MM_GRAPHICS_SCENE
     if (executed) flush_settled(executed);
 #endif
-    /* Envelope is still exclusively owned/freed by the stock worker. */
 #ifdef MM_FLASH_SCENE
 #ifndef MM_RECORD_TRANSPORT
     (void)cap;(void)record_reply;(void)record_count;
@@ -935,7 +879,6 @@ void glassly_graphics_display(void *envelope) {
         }
         void *r=reply(result);if(r){P.send(job[1],r);P.release(&r);}return;
     }
-    /* Preserve an incomplete record until commit/abort/lease cleanup. */
     if(o && o->assembly.data && length && data[0]!=11 && !(length==2 && data[0]==36 && !data[1])){
         void *r=reply(invalid);if(r){P.send(job[1],r);P.release(&r);}return;
     }
@@ -943,4 +886,4 @@ void glassly_graphics_display(void *envelope) {
     execute(job[1],data,length);
 }
 
-#endif /* MM_FLASH_SCENE wrapper */
+#endif

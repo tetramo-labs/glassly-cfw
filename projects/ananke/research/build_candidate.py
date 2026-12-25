@@ -168,9 +168,6 @@ def patch_application(oem, payload, symbols):
     immediate(0x1e23532, 6, 0xc270, 0xc300, 'Reserve one 128-byte aligned heap page')
     immediate(0x1e23944, 1, 0x1e4c54c, PAYLOAD_ADDRESS + len(payload),
               'Extend flash execution upper limit to include payload')
-    # This immediate is paired with the following store; retain its width and
-    # parallel marker. RAM 0x4daa forwards r3 as r2 to 0x4be8, which allocates
-    # r2 << 2 bytes. Add 128 words (512 bytes) to the input task's 4096 bytes.
     patch(0x1e37a5c, bytes.fromhex('43f00004'), bytes.fromhex('43f08004'),
           'Input task stack: 1024 to 1152 words')
     hooks = [(0x1e3b5b6, 0x18c6, 'ag_scan_hook'),
@@ -180,7 +177,6 @@ def patch_application(oem, payload, symbols):
         before = oem[address-ORIGIN:address-ORIGIN+4]
         require(call_target(address, before) == original_target, 'Original hook target mismatch')
         patch(address, before, encode_call(address, symbols[symbol]), symbol)
-    # The RAM relocation instructions and complete copied source remain exact.
     require(patched[0x62:0x76] == oem[0x62:0x76], 'RAM relocation changed')
     require(patched[0x4c42c:0x52af0] == oem[0x4c42c:0x52af0], 'RAM initializer changed')
     allowed = {i for p in patches for i in range(p['file_offset'], p['file_offset']+len(bytes.fromhex(p['after'])))}

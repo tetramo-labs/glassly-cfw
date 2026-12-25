@@ -118,11 +118,9 @@ def plan(current, oem, mode, custom=None, backup=None, flash_id=None, allow_unve
     ustart, usize = userif_partition(layout)
     settings = ()
     if record == 0x38 and need == 0x40:
-        # Sep-format settings under a 0x40-format application reset the controller; migrate the record.
         target = target[:ustart] + migrate_userif(layout) + target[ustart+usize:]
         settings = tuple(range(ustart, ustart+usize, SECTOR))
     elif mode == 'restore-backup' and backup[ustart:ustart+usize] != current[ustart:ustart+usize]:
-        # The backed-up application goes back over the exact settings it was backed up with.
         require(record_size_of(backup[ustart:ustart+usize]) in (need, 'blank'), 'The backup settings do not fit its application')
         target = target[:ustart] + backup[ustart:ustart+usize] + target[ustart+usize:]
         settings = tuple(range(ustart, ustart+usize, SECTOR))

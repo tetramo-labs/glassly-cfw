@@ -1,6 +1,4 @@
 #!/bin/sh
-# Offline checks for the current unit (research/devices.json or GB_DEVICE), plus the
-# historical unit1 regressions that reproduce the 2026-10-25 boot failure.
 set -eu
 cd "$(dirname "$0")/.."
 unit=$(.venv/bin/python research/device_profile.py)

@@ -1,6 +1,3 @@
-/* Preserve the stock call's arguments, return address and stack exactly.
- * t0 is caller-saved under the demonstrated RISC-V integer ABI.
- */
 .section .text.entry,"ax",@progbits
 .align 1
 .global glassly_handler

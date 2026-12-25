@@ -38,7 +38,6 @@ def execute(body, edits, entry, arguments, count=1, direct=False):
     off = 0x04399fc8-BASE
     m.mem_write(0x0200f8b8, body[off:off+0x1e78])
     m.mem_map(SCRATCH, 0x20000)
-    # Immutable borrowed item records, with non-null raw payload pointers.
     for i in range(8):
         m.mem_write(SCRATCH+i*32, struct.pack('<8I', i, 0, SCRATCH+0x1000+i*16, 16, 0, 0, 0, 0))
     data_before = bytes(m.mem_read(SCRATCH, 0x10000))

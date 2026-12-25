@@ -6,7 +6,6 @@
 #define CFW_IMAGE_FREE cfw_heap13_free
 #endif
 
-/* The caller owns the display gate until its refresh is consumed. */
 static uint8_t *cfw_shadow_buffer(void) {
     customCfwContext *ctx = getCustomCfwContext();
     if (!ctx) return 0;

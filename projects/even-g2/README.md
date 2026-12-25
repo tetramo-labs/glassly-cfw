@@ -539,6 +539,42 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Restart a stuck microphone (revision 75)
+
+Stock starts the GX8002 even when it ignores the microphone open command. Two
+seconds later it counts audio frames, and with fewer than 20 it power-cycles
+the chip and starts again. Revision 70 shut the output down after two failed
+opens, which also skipped that check. A chip that had stopped answering then
+stayed silent until the glasses restarted.
+
+After the second failed open, the firmware now starts I2S, power-cycles the
+chip through the stock restart at `0x59919e` and tries once more. I2S runs
+during the restart because it also does in the stock recovery. The restart
+blocks the audio thread for about 1.6 seconds. A third failure still shuts the
+output down, and the next start tries again.
+
+Only the left temple records for the phone, and stock drops its settings
+replies. The last byte of the volume gate status (field 133 and its copy on the
+audio characteristic) therefore carries the microphone state above the side:
+
+| Bits | Meaning |
+| --- | --- |
+| 0–1 | 1 = right temple, 2 = left temple |
+| 2 | The last start needed a second open |
+| 3 | The last start failed |
+| 4 | The last start restarted the chip |
+| 5 | I2S is running |
+| 6 | The phone app holds the microphone (audio manager slot 5) |
+| 7 | Another feature holds the microphone |
+
+Bit 7 together with silence points at a leftover slot. The left temple opens
+the hardware only when its slot table goes from empty to one entry, so such a
+slot blocks every later start.
+
+`patches/host/wakeword_probe.py` replays both start paths with a chip that
+answers only after the power-cycle, and with one that never answers. The image
+ends 52 bytes under the MRAM ceiling. Not tested on glasses.
+
 ### Right panel wake after sleep (revision 74)
 
 If the wear sensor still reads off-head when the dashboard opens, the right
@@ -641,10 +677,11 @@ Both recording paths now check the GX8002 digital microphone open reply
 before enabling audio output. A transport error or a missing acknowledgement
 gets one retry on the audio thread. If both attempts fail, the firmware
 shuts down output and leaves the microphone available for another start.
+Revision 75 restarts the chip before giving up.
 This check runs even with idle microphone sleep disabled.
 
 Settings field 107 byte 23 keeps the idle input flags in bits 0–1. Bit 2
-means the last recording start needed a retry. Bit 3 means both attempts
+means the last recording start needed a retry. Bit 3 means every attempt
 failed. A first-attempt success clears both bits. These flags describe the
 command replies. They cannot detect noisy audio after a successful start.
 
@@ -776,10 +813,10 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v74
+from this directory. The probe accepts the pinned stock and v65 through v75
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
-accounting from v68, display timer batching from v69 and microphone startup
-recovery from v70.
+accounting from v68, display timer batching from v69, microphone startup
+recovery from v70 and the chip restart from v75.
 
 ```sh
 uv run --no-project --with unicorn python patches/host/wakeword_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin

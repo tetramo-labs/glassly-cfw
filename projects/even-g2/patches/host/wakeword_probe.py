@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00": "CFW 75",
     "8a2a1cefbef86a07608eb903d73f6ff4643f50b48197a15c4e77dbecd6335de6": "CFW 74",
     "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e": "CFW 73",
     "de1454eac24b1705763a2cffb18c440f7baea4080d0b2b488da2eb3517ea93de": "CFW 72",
@@ -44,11 +45,12 @@ CODE = (
     (0x492C9C, 0x492CD6), (0x439B20, 0x439DF0), (0x4A5E1A, 0x4A5E3C),
     (0x559A2E, 0x559BFE), (0x598FDE, 0x598FE4), (0x4A6362, 0x4A655C),
     (0x4A5ED6, 0x4A60C6), (0x4FA24E, 0x4FA270), (0x4F916A, 0x4F9196),
-    (0x5597C8, 0x5598BE), (0x4BFF34, 0x4BFF3A),
+    (0x5597C8, 0x5598BE), (0x4BFF34, 0x4BFF3A), (0x59919E, 0x5991F8),
+    (0x598E90, 0x598FDE),
 )
 
 
-def replay(main, switch, side, experiment, recovery=False, shift=0):
+def replay(main, switch, side, experiment, recovery=False, shift=0, restart=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(0x430000, 0x3D0000)
     cpu.mem_write(0x438000, main)
@@ -66,6 +68,7 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
     queued = []
     dmic = []
     open_replies = []
+    rails = []
     cpu.mem_write(0x20004EB0, struct.pack("<II", 0, 0x5597F1))
     cpu.mem_write(0x20077E4C, struct.pack("<I", 1000))
     stubs = {
@@ -74,7 +77,7 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
         0x5574C0: 0, 0x59A480: 0, GET_EVENT: 0, 0x59A4E4: 0, 0x46F178: 1,
         0x44AE14: 0, 0x46D4A8: 0, 0x46D378: 0, 0x46F05C: 0, 0x4FCF32: 1,
         DISPATCH: 0, 0x45855E: 0x20010000, 0x442B64: 7, 0x442C4C: 0,
-        0x55959C: 0, 0x59B8F0: 0, 0x598FE4: 0, 0x559222: 0,
+        0x55959C: 0, 0x59B8F0: 0, 0x598FE4: 0, 0x559222: 0, 0x5228C0: 0,
     }
 
     def hook(uc, address, size, data):
@@ -95,6 +98,9 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
             status, ack = open_replies.pop(0) if arg and open_replies else (0, 1)
             stubs[address] = status
             uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([ack, 0]))
+        elif address == 0x5228C0:
+            assert uc.mem_read(POWER + 1, 1)[0], "codec restarted without the I2S clock"
+            rails.append((arg, uc.reg_read(UC_ARM_REG_R1)))
         elif address in (0x598FE4, 0x5990BC):
             uc.mem_write(POWER + 1, bytes([int(address == 0x598FE4)]))
         elif address == 0x5574C0:
@@ -172,18 +178,28 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
                     if sleep:
                         setting(1)
                         dispatch(queued.pop())
+                    refused = [(-1, 0), (0, 0)]
                     for replies, flags in (
-                        ([(-1, 0), (0, 0)], 12),
+                        ((refused + [(0, 0)], 28), (refused + [(0, 1)], 20)) if restart else ((refused, 12),)
+                    ) + (
                         ([(0, 0), (0, 1)], 4),
                         ([(0, 1)], 0),
                     ):
+                        rails.clear()
                         dmic.clear()
                         open_replies[:] = replies
                         start = dispatch(struct.pack("<III", 0, 1, 1))
                         assert not open_replies and dmic == [1] * len(replies)
                         assert cpu.mem_read(ctx + 0xC01 + shift, 1)[0] == flags
-                        if flags == 12:
-                            assert 0x598FE4 not in start and not cpu.mem_read(POWER + 1, 1)[0]
+                        cycled = [(6, 0), (7, 0), (8, 0), (6, 1), (7, 1), (8, 1)]
+                        assert rails == (cycled if flags & 16 else [])
+                        waits = [v for addr, v in calls if addr == 0x442B2A]
+                        if flags & 16:
+                            assert waits[:4] == [100, 5, 20, 1500]
+                            waits = waits[4:]
+                        if flags & 8:
+                            assert not cpu.mem_read(POWER + 1, 1)[0]
+                            assert (0x598FE4 in start) == bool(flags & 16)
                             assert [v for addr, v in calls if addr == 0x59C3DC] == [0]
                             assert 0x559222 not in start
                             assert not cpu.mem_read(0x200784E6, 1)[0]
@@ -191,7 +207,7 @@ def replay(main, switch, side, experiment, recovery=False, shift=0):
                         else:
                             assert 0x598FE4 in start and not cpu.mem_read(ctx + 0xC00 + shift, 1)[0]
                             assert [v for addr, v in calls if addr == 0x59C3DC] == [1]
-                            assert [v for addr, v in calls if addr == 0x442B2A] == ([] if alternate else [50, 50])
+                            assert waits == ([] if alternate else [50, 50])
                             dispatch(struct.pack("<III", 0, 1, 0))
                     if sleep:
                         setting(0)
@@ -290,7 +306,8 @@ def probe(path):
         replay_power(main, revision >= 69, shift, lens_shift, size)
     for switch in (0, 1):
         for side in (1, 2):
-            replay(main, switch, side, experiment=revision >= 67, recovery=revision >= 70, shift=shift)
+            replay(main, switch, side, experiment=revision >= 67, recovery=revision >= 70, shift=shift,
+                   restart=revision >= 75)
 
 
 if __name__ == "__main__":

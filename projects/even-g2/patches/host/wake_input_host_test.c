@@ -7,7 +7,8 @@ static customCfwContext ctx;
 static customCfwContext *peekCustomCfwContext(void) { return &ctx; }
 static uint32_t now, posts, stock, events, opens, closes;
 static uint8_t power, i2s, codec_on, slots[8];
-static int timer_error, command_error;
+static int timer_error, command_error, restart_fixes;
+static uint32_t restarts;
 
 #undef FW_MS_TICK
 #define FW_MS_TICK now
@@ -18,6 +19,8 @@ static int timer_error, command_error;
 #define AUDIO_APP_SLOTS slots
 #define WAKE_DMIC_OPEN() (opens++, command_error)
 #define WAKE_DMIC_CLOSE() (closes++, command_error)
+#define WAKE_I2S_START() (i2s = 1)
+#define WAKE_CODEC_RESTART(quick) (assert(i2s && !(quick)), restarts++, command_error = restart_fixes ? 0 : command_error)
 #define WAKE_AUDIO_DISPATCH stock_dispatch
 #define WAKE_EVEN_AI(op,src) (assert((op) == 1 && !(src)), events++)
 #define FW_TIMER_NEW(cb,type,arg,attr) 7u
@@ -116,12 +119,21 @@ int main(void) {
     drain();
     command_error = -1;
     dispatch(1);
-    assert(opens == 6 && ctx.wake_input_closed && !i2s && ctx.mic_open_flags == 12);
-    command_error = 0;
+    assert(opens == 7 && restarts == 1 && ctx.wake_input_closed && !i2s && ctx.mic_open_flags == 28);
+    slots[5] = slots[3] = 1;
+    assert(mic_state_bits(&ctx) == (28 | 64 | 128));
+    slots[3] = 0;
+    restart_fixes = 1;
+    dispatch(1);
+    assert(opens == 10 && restarts == 2 && !ctx.wake_input_closed && i2s && ctx.mic_open_flags == 20);
+    assert(mic_state_bits(&ctx) == (20 | 32 | 64));
+    slots[5] = 0;
+    dispatch(0);
+    assert(ctx.wake_input_closed);
     wake_input_control(&ctx, 0);
     drain();
-    assert(opens == 7 && !ctx.wake_input_closed);
+    assert(opens == 11 && !ctx.wake_input_closed);
     dispatch(1);
-    assert(opens == 8 && i2s && ctx.mic_open_flags == 0);
+    assert(opens == 12 && restarts == 2 && i2s && ctx.mic_open_flags == 0);
     puts("PASS: idle input lease, audio priority, retries, expiry and wake events");
 }

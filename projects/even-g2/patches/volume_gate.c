@@ -67,7 +67,7 @@ static unsigned vg_status_body(customCfwContext *ctx, uint8_t *b) {
     vg_put16(b + 13, s->peak_rms);
     vg_put32(b + 15, s->passed);
     vg_put32(b + 19, s->dropped);
-    b[23] = (uint8_t)VG_SIDE();
+    b[23] = (uint8_t)(VG_SIDE() | mic_state_bits(ctx));
     s->peak_rms = 0u;
     return VG_STATUS_LEN;
 }

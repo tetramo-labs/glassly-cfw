@@ -6,9 +6,9 @@
         "file": "g1-glassly-cfw-60.app_update.bin",
         "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c",
         "from": "1.6.6",
-        "installed": 2,
+        "installed": 4,
         "failed": 0,
-        "good": 0,
+        "good": 1,
         "bad": 0
       },
       {
@@ -80,7 +80,7 @@
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "2.5.1.12",
-        "installed": 2,
+        "installed": 4,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -89,7 +89,7 @@
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "glassly-cfw",
-        "installed": 3,
+        "installed": 4,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -109,6 +109,15 @@
         "from": "2.5.1.12",
         "installed": 0,
         "failed": 1,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "g2-stock-2.3.0.24.evenota.bin",
+        "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979",
+        "from": "glassly-cfw",
+        "installed": 1,
+        "failed": 0,
         "good": 0,
         "bad": 0
       }
@@ -133,7 +142,26 @@
         "bad": 0
       }
     ],
-    "RayNeo iO": [],
+    "RayNeo iO": [
+      {
+        "file": "rayneo-io-glassly-cfw-23.ota.zip",
+        "sha256": "6905658ef4391cf472817f2f95d6822b80ae71e0a1ddccea72d6ea675f1d9325",
+        "from": "1.0.8.22",
+        "installed": 1,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "rayneo-io-stock-1.0.8.13.ota.zip",
+        "sha256": "11be9188478a20dd47fa9e195d3eb8ea1a18f574f843434dda5408c6771f3ff3",
+        "from": "glassly-cfw",
+        "installed": 1,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
+      }
+    ],
     "MemoMind One": [
       {
         "file": "memomind-one-glassly-cfw-31.bin",

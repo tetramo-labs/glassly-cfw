@@ -37,13 +37,13 @@
       },
       {
         "id": "glassly-cfw",
-        "displayName": "Glassly CFW v73",
+        "displayName": "Glassly CFW v74",
         "version": "2.3.0.24",
-        "revision": 73,
+        "revision": 74,
         "file": {
-          "name": "g2-glassly-cfw-73-2.3.0.24.evenota.bin",
-          "size": 4678451,
-          "sha256": "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e"
+          "name": "g2-glassly-cfw-74-2.3.0.24.evenota.bin",
+          "size": 4678515,
+          "sha256": "8a2a1cefbef86a07608eb903d73f6ff4643f50b48197a15c4e77dbecd6335de6"
         }
       }
     ],

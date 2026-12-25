@@ -539,6 +539,18 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Right panel wake after sleep (revision 74)
+
+If the wear sensor still reads off-head when the dashboard opens, the right
+panel can stay off after a blank screen. During a live framebuffer lease,
+presenting content now wakes either unmasked panel that Glassly put to sleep.
+A skipped or failed wake leaves the panel eligible for another attempt.
+A blank screen or an expired lease cannot override the wear reading.
+
+The panel host tests cover a stale wear reading, switching eyes, lease expiry
+and a failed wake followed by a redraw. The image ends 152 bytes under the
+MRAM ceiling. This change still needs testing on glasses.
+
 ### One SHOW for both lenses (revision 73)
 
 Element depth moves the two lenses' pictures apart, so the phone sent each lens
@@ -764,7 +776,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v73
+from this directory. The probe accepts the pinned stock and v65 through v74
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69 and microphone startup
 recovery from v70.

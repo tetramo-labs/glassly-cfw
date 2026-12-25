@@ -440,6 +440,42 @@ static void test_sleep_fail_open(void) {
     assert(g_state && g_ctx.lens.full && !g_ctx.lens.ticking);
 }
 
+static void test_right_panel_wakes_for_content_while_wear_reads_off(void) {
+    fresh(1);
+    hide();
+    g_now += 2000;
+    tick();
+    g_wear = 1;
+    assert(lens_prepare(&g_ctx, 1));
+    lens_copied(&g_ctx);
+    assert(!g_state && !g_ons);
+    assert(lens_idle_end(&g_ctx));
+    assert(!g_state && !g_ons);
+    assert(lens_prepare(&g_ctx, 0));
+    assert(g_state && g_ons == 1 && g_ctx.lens.waking);
+    uint16_t top = 10, bot = 20;
+    cfw_lens_rows(&g_ctx, &top, &bot);
+    assert(top == 0 && bot == PANEL_H);
+    assert(lens_prepare(&g_ctx, 0) && g_ons == 1);
+}
+
+static void test_right_panel_retries_only_when_unmasked_and_leased(void) {
+    fresh(1);
+    acquire();
+    g_wear = 1;
+    control(1, 2);
+    assert(lens_prepare(&g_ctx, 0) && !g_state && !g_ons);
+    control(1, 1);
+    g_now = g_ctx.direct_lease_deadline;
+    tick();
+    assert(lens_prepare(&g_ctx, 0) && !g_state && !g_ons);
+    acquire();
+    g_on_error = 1;
+    assert(!lens_prepare(&g_ctx, 0) && !g_state && g_ons == 1);
+    g_on_error = 0;
+    assert(lens_prepare(&g_ctx, 0) && g_state && g_ons == 2);
+}
+
 static void test_sleep_under_mask(void) {
     fresh(1);
     acquire();
@@ -465,6 +501,8 @@ int main(void) {
     test_sleep_and_wake();
     test_sleep_cancel();
     test_sleep_fail_open();
+    test_right_panel_wakes_for_content_while_wear_reads_off();
+    test_right_panel_retries_only_when_unmasked_and_leased();
     test_sleep_under_mask();
     test_right_lens_goes_dark_and_powers_down();
     test_stock_power_up_is_taken_back();

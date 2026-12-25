@@ -59,16 +59,16 @@ LENS_COLD static void lens_power_down(cfw_lens_panel *lp) {
     lp->down_tick = FW_MS_TICK;
 }
 
-LENS_COLD static int lens_restore(customCfwContext *ctx) {
+LENS_COLD static int lens_restore(customCfwContext *ctx, int presenting) {
     cfw_lens_panel *lp = &ctx->lens;
     if (lp->dark || !lp->powered_down) return 1;
     lp->full = 1u;
     if (LENS_FW_PANEL_STATE() == 0) {
-        if (FW_SIDE() != 1u || FW_WEAR_STATUS() != 1u) {
-            if (LENS_FW_PANEL_ON() != 0) return 0;
-            lp->waking = 1u;
-            lp->ups++;
-        }
+        if (FW_SIDE() == 1u && FW_WEAR_STATUS() == 1u &&
+            !(presenting && cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK))) return 1;
+        if (LENS_FW_PANEL_ON() != 0) return 0;
+        lp->waking = 1u;
+        lp->ups++;
     } else if ((uint32_t)(FW_MS_TICK - lp->down_tick) < LENS_CHECK_MS) {
         return 0;
     }
@@ -76,11 +76,15 @@ LENS_COLD static int lens_restore(customCfwContext *ctx) {
     return 1;
 }
 
-LENS_COLD static int lens_idle_end(customCfwContext *ctx) {
+LENS_COLD static int lens_resume(customCfwContext *ctx, int presenting) {
     if (!ctx->lens.idle && !ctx->lens.pending_blank && !ctx->lens.powered_down) return 1;
     ctx->lens.idle = 0u;
     ctx->lens.pending_blank = 0u;
-    return lens_restore(ctx);
+    return lens_restore(ctx, presenting);
+}
+
+static int lens_idle_end(customCfwContext *ctx) {
+    return lens_resume(ctx, 0);
 }
 
 LENS_COLD static int lens_black_keyframe(const uint8_t *buf) {
@@ -95,7 +99,7 @@ LENS_COLD static int lens_prepare(customCfwContext *ctx, int blank) {
     cfw_lens_panel *lp = &ctx->lens;
     if (!blank || !ctx->diag_hide || lp->sleep_disabled || !lp->timer ||
         !cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK))
-        return lens_idle_end(ctx);
+        return lens_resume(ctx, !blank);
     lp->pending_blank = 1u;
     return 1;
 }
@@ -119,7 +123,7 @@ LENS_COLD static void lens_light(customCfwContext *ctx) {
     lp->dark = 0u;
     lp->blank = 0u;
     lp->full = 1u;
-    if (!lp->idle) lens_restore(ctx);
+    if (!lp->idle) lens_restore(ctx, 0);
 }
 
 LENS_COLD static void lens_darken(customCfwContext *ctx) {
@@ -146,7 +150,7 @@ __attribute__((minsize)) void lens_tick(void *arg) {
     }
     if (lp->idle && (!ctx->direct_active || !ctx->diag_hide || (lp->linked && !ble_phone_linked()) ||
         !cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK))) lens_idle_end(ctx);
-    if (!lp->dark && !lp->idle && lens_restore(ctx)) return;
+    if (!lp->dark && !lp->idle && lens_restore(ctx, 0)) return;
     if (!lens_arm(ctx)) {
         lens_idle_end(ctx);
         lens_light(ctx);

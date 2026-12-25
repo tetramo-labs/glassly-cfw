@@ -6,15 +6,19 @@
         "file": "g1-glassly-cfw-60.app_update.bin",
         "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c",
         "from": "1.6.6",
-        "installed": 1,
-        "failed": 0
+        "installed": 2,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
       },
       {
         "file": "g1-stock-1.6.3.app_update.bin",
         "sha256": "4b366586d895abdd22c5b78cd433b40f64237cbb0b5a6a8f93a3166964cf52aa",
         "from": "glassly-cfw",
         "installed": 0,
-        "failed": 1
+        "failed": 1,
+        "good": 0,
+        "bad": 0
       }
     ],
     "Even Realities G2": [
@@ -23,28 +27,36 @@
         "sha256": "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e",
         "from": "2.5.0.14",
         "installed": 1,
-        "failed": 1
+        "failed": 1,
+        "good": 0,
+        "bad": 0
       },
       {
         "file": "g2-glassly-cfw-73-2.3.0.24.evenota.bin",
         "sha256": "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e",
         "from": "2.5.1.12",
         "installed": 1,
-        "failed": 0
+        "failed": 0,
+        "good": 0,
+        "bad": 0
       },
       {
         "file": "g2-glassly-cfw-73-2.3.0.24.evenota.bin",
         "sha256": "21e5eecf9f028594673e5eabcf2e0cbe8b9222576d722b6b1b1b76cdbd37e79e",
         "from": "glassly-cfw",
         "installed": 1,
-        "failed": 0
+        "failed": 0,
+        "good": 0,
+        "bad": 0
       },
       {
         "file": "g2-stock-2.3.0.24.evenota.bin",
         "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979",
         "from": "2.5.0.14",
         "installed": 0,
-        "failed": 1
+        "failed": 1,
+        "good": 0,
+        "bad": 0
       }
     ],
     "NIMO": [
@@ -53,11 +65,23 @@
         "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0",
         "from": "1.1.5.1",
         "installed": 1,
-        "failed": 0
+        "failed": 0,
+        "good": 0,
+        "bad": 0
       }
     ],
     "RayNeo iO": [],
-    "MemoMind One": [],
+    "MemoMind One": [
+      {
+        "file": "memomind-one-glassly-cfw-31.bin",
+        "sha256": "e2dd2e18daad5778268846906a1bddcd039245aaff9dbd2f5ea1ca4430edfc6b",
+        "from": "1.0.4.127",
+        "installed": 1,
+        "failed": 0,
+        "good": 0,
+        "bad": 0
+      }
+    ],
     "Halliday G2": []
   }
 }

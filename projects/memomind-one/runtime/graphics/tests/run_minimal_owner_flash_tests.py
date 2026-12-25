@@ -18,6 +18,8 @@ def main():
   if a.wake_control:
    run('wake-build',[*common,'runtime/portable/wake.c','runtime/portable/tests/test_wake.c','-o',out/'wake'])
    run('wake-host',[out/'wake'])
+   run('wake-renew-build',[*common,'-DMM_WAKE_RENEW=1','runtime/portable/wake.c','runtime/portable/tests/test_wake.c','-o',out/'wake-renew'])
+   run('wake-renew-host',[out/'wake-renew'])
   run('compile',[sys.executable,'scripts/compile_memomind_graphics.py',out/'build',*FLAGS,*(['--wake-control'] if a.wake_control else [])])
   run('construct',[sys.executable,'scripts/build_memomind_minimal_owner.py','captures/firmware/ota-1.0.3.127-glassly-text.bin',out/'build',out/'candidate'])
   run('queue-abi',[a.rv32_python,'tests/rv32/flash_broker_queue_abi_test.py','--build',out/'build','--image',out/'candidate/firmware.bin','--report',out/'queue-abi.json'])

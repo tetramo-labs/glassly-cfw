@@ -212,6 +212,7 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
     gesture_control = flash_canary and input_observer and wake_control and cfw_revision >= 31
     if gesture_control:
         flags += ["-DMM_GESTURE_CONTROL=1"]
+    wake_renew = wake_control and cfw_revision >= 32
     if sensor_capture:
         flags += ["-DMM_SENSOR_CAPTURE=1"]
     if ble_probe:
@@ -226,6 +227,8 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
             flags += ["-DMM_PANEL_CONTROL=1"]
     if wake_control:
         flags += ["-DMM_WAKE_CONTROL=1"]
+        if wake_renew:
+            flags += ["-DMM_WAKE_RENEW=1"]
     if minimal_launcher:
         flags += ["-DMM_MINIMAL_LAUNCHER=1"]
     if reset_undo_trim:
@@ -344,6 +347,7 @@ def compile_graphics(output, *, gate_fixture=False, scene_session=False, input_o
               "ble_probe": ble_probe,
               "ble_microphone": ble_microphone,
               "gesture_control": gesture_control,
+              "wake_renew": wake_renew,
               "lean_diagnostics": lean_diagnostics,
               "lean_capabilities": lean_capabilities,
               "command_bundles": command_bundles,

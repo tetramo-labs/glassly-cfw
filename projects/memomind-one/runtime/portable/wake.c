@@ -16,7 +16,7 @@ unsigned mm_wake_update(mm_wake *s,uint32_t now) {
     return effects;
 }
 unsigned mm_wake_control(mm_wake *s,const uint8_t *p,size_t n,uint32_t now) {
-    if(!s || !p || n!=6 || p[0]!='F' || p[1]!='C' || p[2]!=1 || p[3]>6)return MM_WAKE_INVALID;
+    if(!s || !p || n!=6 || p[0]!='F' || p[1]!='C' || p[2]!=1 || p[3]>MM_WAKE_LAST_OP)return MM_WAKE_INVALID;
     unsigned effects=mm_wake_update(s,now);
     uint16_t nonce=(uint16_t)p[4]|((uint16_t)p[5]<<8);
     switch(p[3]) {
@@ -33,6 +33,12 @@ unsigned mm_wake_control(mm_wake *s,const uint8_t *p,size_t n,uint32_t now) {
         if(!s->frame){s->presented=0;effects|=MM_WAKE_DROP_FRAME;}
         s->frame=1;s->frame_started=now;break;
     case 6:s->frame=0;s->presented=0;effects|=MM_WAKE_DROP_FRAME;break;
+#ifdef MM_WAKE_RENEW
+    case 7:
+        if(s->wake)s->wake_started=now;
+        if(s->frame)s->frame_started=now;
+        break;
+#endif
     }
     return effects;
 }

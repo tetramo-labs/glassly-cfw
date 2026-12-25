@@ -105,6 +105,11 @@ frame renewal preserves the scene, while fresh acquisition, release and expiry
 discard it. Incomplete message assembly still expires after30 seconds without
 graphics traffic. Mode11 and launcher destruction release both owners.
 
+Revision 32 adds renew7. It extends the wake and frame leases that are held,
+acquires neither and never calls the native wake path, so a phone can keep a
+hidden scene while the panel sleeps. The reply's lease bytes say what is left.
+Earlier revisions answer it with `invalid`.
+
 Cooked double-press requests a wake with a400ms fallback. CLAIM extends it to5s;
 matching READY completes it. A repeated double-press or timeout clears the
 custom frame and returns to the blank minimal owner. Single press, long press

@@ -88,7 +88,7 @@ class Tests(unittest.TestCase):
         m.power_blocked=False;m.active_launcher=False;m.control(1,result='busy');assert not m.owned_live()
         for flag in ('fail_image','fail_event','fail_timer'):
             m=WakeMachine();setattr(m,flag,True);m.control(5,result='allocation-failed');assert not (m.images or m.timers or m.owned_live())
-        m=WakeMachine();reply,_=m.service(0x79,m.request(b'FC\x01\x07\0\0'));assert reply['result']=='invalid' and not m.queue and not m.owned_live()
+        m=WakeMachine();reply,_=m.service(0x79,m.request(b'FC\x01'+bytes([8 if m.build.get('wake_renew') else 7])+b'\0\0'));assert reply['result']=='invalid' and not m.queue and not m.owned_live()
     def test_frame_renewal_expiry_and_fresh_acquisition(self):
         m=WakeMachine();m.establish();assert m.graphics()
         assert m.control(6)[1]==0 and not m.graphics()
@@ -100,6 +100,38 @@ class Tests(unittest.TestCase):
         m.timer('wake_tick',m.now+89999);assert m.graphics()
         m.timer('wake_tick',m.now+1);assert not m.graphics() and not m.timers
         assert m.control(0)[1]==0;m.cleanup()
+    def test_renewal_keeps_a_hidden_scene_without_waking_the_panel(self):
+        m=WakeMachine()
+        if not m.build.get('wake_renew'):self.skipTest('Renewal needs revision 32')
+        assert m.control(7)==bytes(9) and not m.wake_calls and not m.owned_live()
+        m.control(1);m.control(5);m.establish();assert m.wake_calls==1
+        m.power_on=False
+        for _ in range(20):
+            m.timer('wake_tick',m.now+60000);m.timer('tick',m.now)
+            state=m.control(7);assert state[0]==1 and state[1]==1 and state[7]==1 and state[5]==0
+        assert m.graphics() and m.pixel(6,6)==7 and m.wake_calls==1 and not m.power_on
+        assert m.control(5)[5]==1 and m.graphics() and m.wake_calls==2
+        m.timer('wake_tick',m.now+90000);assert not m.graphics()
+        assert m.control(7)[1]==0 and m.wake_calls==2
+        m.cleanup()
+    def test_objects_defined_while_blank_draw_from_references_alone(self):
+        m=WakeMachine();m.control(1);m.control(5);m.establish()
+        reply,_=m.send_scene(struct.pack('<BHHBB',39,0,0,1,0));assert reply[3]==0
+        assert m.pixel(6,6)==0
+        def define(number,version,left,gray):
+            data=bytearray(S.put_packet());struct.pack_into('<II',data,6,number,version)
+            data[16]=gray;struct.pack_into('<H',data,18,left);return bytes(data)
+        for packet in (define(2,1,40,9),define(1,2,5,3)):
+            reply,_=m.send_scene(packet);assert reply[3]==0
+        assert m.pixel(41,6)==0 and m.pixel(6,6)==0
+        if m.build.get('wake_renew'):
+            for _ in range(4):
+                m.timer('wake_tick',m.now+60000);m.timer('tick',m.now);assert m.control(7)[1]==1
+        m.control(5)
+        shown=bytearray(10);shown[0]=38;shown[5]=1;struct.pack_into('<H',shown,8,2)
+        reply,_=m.send_scene(bytes(shown)+struct.pack('<IIII',1,2,2,1));assert reply[3]==0,reply
+        assert m.pixel(6,6)==3 and m.pixel(41,6)==9
+        m.cleanup()
     def test_button_claim_ready_and_fallback(self):
         m=WakeMachine();m.control(1);m.control(5);m.establish()
         m.button(0x1f7c);event,response=m.ownership_replies[-1];state=bytes.fromhex(response['stateHex'])

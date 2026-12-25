@@ -61,7 +61,7 @@ static void *wake_snapshot(const wake_owner *o,const char *result,unsigned event
     void *r=P.json(text);return r?r:P.status(4,0);
 }
 static int wake_valid(const uint8_t *data,size_t n) {
-    return data && n==6 && data[0]=='F' && data[1]=='C' && data[2]==1 && data[3]<=6;
+    return data && n==6 && data[0]=='F' && data[1]=='C' && data[2]==1 && data[3]<=MM_WAKE_LAST_OP;
 }
 void glassly_wake_command(uint32_t command,void *request,const uint8_t *event,void **response) {
     (void)command;const uint8_t *data=0;size_t n=0;*response=0;

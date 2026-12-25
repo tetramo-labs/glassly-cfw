@@ -1,5 +1,27 @@
 # MemoMind One firmware investigation
 
+Revision 32 (`quiet-renewal-001`) lets a phone keep its scene on the glasses
+while the display is blank. A frame lease lasts 90 s and losing it frees every
+object, image and font. The only way to extend it was acquire (op 5 of service
+15 command 0x79), which also calls the stock wake (`042a88a8`), so the app had to
+choose between waking a blank panel every 30 s and starting the next dashboard
+from nothing. Op 7 extends the wake and frame leases that are held, acquires
+neither and does not touch the panel. Earlier revisions answer it `invalid`, so
+the app sends it from revision 32 up. Built only for revision 32 and later
+(`-DMM_WAKE_RENEW`): revision 31's runtime and released image
+(`e2dd2e18…`) rebuild byte for byte from these sources. Runtime 86,288 B
+(12,016 B free); the image, relabelled 2.0.3.127 as before, is 2,245,091 B
+(`439e5607…`). `tests/rv32/wake_control_runtime_emulator_test.py` holds a blank
+scene for 20 minutes of renewals without a wake call, and draws objects defined
+while blank from references alone. The cost is the memory of the scene (up to
+170 KiB) and its canvas for as long as the phone stays connected, as on every
+revision before the app began releasing it on 2026-12-18. The offline
+regression (`regression-32-01`) passes 149 of 158 suites; the other nine are the
+ones revision 31 could not run either, for the same reasons. Records in
+`analysis/quiet-renewal-20261225/`. Built 2026-12-25 and not flashed: untested on
+hardware, including that the stock display sleep leaves the launcher screen, and
+with it the scene, in place.
+
 Revision 31 (`phone-input-001`) gives a phone on Bluetooth LE, which is how an
 iPhone connects, the glasses microphone, and gives every phone the stock head
 gesture detectors and the stock "Hey Memo" wake word.

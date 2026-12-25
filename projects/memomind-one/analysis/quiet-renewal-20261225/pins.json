@@ -1,0 +1,121 @@
+{
+ "version": "GLASSLYCFW/32",
+ "release": "quiet-renewal-001",
+ "appHeaderSHA256": "8c8f3386ee78f9b6d5e2332498253955bae7533798b44e3b59b1f731a7316196",
+ "runtimeBytes": 86288,
+ "runtimeSHA256": "3b1f5dd9721df1e47ba56f278a529f1c3f3128aea49021735500a547c055879d",
+ "bundled": {
+  "label": "2.0.3.127",
+  "imageBytes": 2245091,
+  "imageSHA256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85",
+  "containerHeaderSHA256": "5478677db265cc18f938277b5dc6d3a16b5d0fef7a371dead23ea8521ba28fd4",
+  "streams": [
+   {
+    "index": 0,
+    "packedBytes": 171,
+    "rawBytes": 344,
+    "packedSHA256": "bb6a33cdaaaa371f6e9369e7612bd087f2f412c2f91417b435a5cdc64825f0c1",
+    "rawSHA256": null
+   },
+   {
+    "index": 1,
+    "packedBytes": 481265,
+    "rawBytes": 909676,
+    "packedSHA256": "ba0207d664287ede74c2a51612220e2848bd00df362defd22bf5488c65a8f3e1",
+    "rawSHA256": null
+   },
+   {
+    "index": 2,
+    "packedBytes": 437783,
+    "rawBytes": 695512,
+    "packedSHA256": "939ee004a8185d84d643ee6cf992fad437a5e8ab356cdaaf29ce7a01acd1bba0",
+    "rawSHA256": null
+   },
+   {
+    "index": 3,
+    "packedBytes": 973989,
+    "rawBytes": 1859504,
+    "packedSHA256": "c2a58bd5140937b1bd1b77a7a810f7d88bd46038f25ebca783864336e118d4b1",
+    "rawSHA256": null
+   },
+   {
+    "index": 4,
+    "packedBytes": 283737,
+    "rawBytes": 284300,
+    "packedSHA256": "8cd2c6c484d9ce80c7f21d7875b56cc4b9e61885ecda9d0e6a952541491b084c",
+    "rawSHA256": null
+   },
+   {
+    "index": 5,
+    "packedBytes": 986,
+    "rawBytes": 3616,
+    "packedSHA256": "69c8e1e73137ab5c9c818d422ba256166b32c116d4116098f18907efbbfbd4ee",
+    "rawSHA256": null
+   },
+   {
+    "index": 6,
+    "packedBytes": 67006,
+    "rawBytes": 81594,
+    "packedSHA256": "b697fbbf3145b2c0ecdf110eeaf0ecaef2320c6c6ed6d8f89078832aa5cc3bca",
+    "rawSHA256": null
+   }
+  ]
+ },
+ "built": {
+  "label": "1.0.3.127",
+  "imageBytes": 2245091,
+  "imageSHA256": "070dad8fd8cdd9e11e413b0f7add21bdfad67ec7bf3629f68a14b1a22de0d607",
+  "containerHeaderSHA256": "324c36e0b73ed5ddcae258a9340114cd75777a5b7f9bc19a65e2f0509ba34e3c",
+  "streams": [
+   {
+    "index": 0,
+    "packedBytes": 171,
+    "rawBytes": 344,
+    "packedSHA256": "bb6a33cdaaaa371f6e9369e7612bd087f2f412c2f91417b435a5cdc64825f0c1",
+    "rawSHA256": null
+   },
+   {
+    "index": 1,
+    "packedBytes": 481265,
+    "rawBytes": 909676,
+    "packedSHA256": "ba0207d664287ede74c2a51612220e2848bd00df362defd22bf5488c65a8f3e1",
+    "rawSHA256": null
+   },
+   {
+    "index": 2,
+    "packedBytes": 437783,
+    "rawBytes": 695512,
+    "packedSHA256": "939ee004a8185d84d643ee6cf992fad437a5e8ab356cdaaf29ce7a01acd1bba0",
+    "rawSHA256": null
+   },
+   {
+    "index": 3,
+    "packedBytes": 973989,
+    "rawBytes": 1859504,
+    "packedSHA256": "c2a58bd5140937b1bd1b77a7a810f7d88bd46038f25ebca783864336e118d4b1",
+    "rawSHA256": null
+   },
+   {
+    "index": 4,
+    "packedBytes": 283737,
+    "rawBytes": 284300,
+    "packedSHA256": "8cd2c6c484d9ce80c7f21d7875b56cc4b9e61885ecda9d0e6a952541491b084c",
+    "rawSHA256": null
+   },
+   {
+    "index": 5,
+    "packedBytes": 986,
+    "rawBytes": 3616,
+    "packedSHA256": "69c8e1e73137ab5c9c818d422ba256166b32c116d4116098f18907efbbfbd4ee",
+    "rawSHA256": null
+   },
+   {
+    "index": 6,
+    "packedBytes": 67006,
+    "rawBytes": 81594,
+    "packedSHA256": "b697fbbf3145b2c0ecdf110eeaf0ecaef2320c6c6ed6d8f89078832aa5cc3bca",
+    "rawSHA256": null
+   }
+  ]
+ }
+}

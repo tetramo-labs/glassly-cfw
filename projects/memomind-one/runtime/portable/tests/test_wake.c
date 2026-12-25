@@ -45,7 +45,17 @@ int main(void) {
     assert(mm_wake_update(&s,UINT32_MAX)==0 && s.wake);
     assert(mm_wake_update(&s,0)==0 && !s.wake);
     mm_wake before=s;
-    for(unsigned op=7;op<256;op++)assert(control(&s,op,0,1)==MM_WAKE_INVALID && !memcmp(&s,&before,sizeof(s)));
+#ifdef MM_WAKE_RENEW
+    assert(control(&s,7,0,100)==0 && !s.wake && !s.frame);
+    assert(control(&s,1,0,100)==0 && control(&s,7,0,60100)==0 && s.wake && !s.frame);
+    assert(control(&s,5,0,60100)==MM_WAKE_DROP_FRAME);
+    s.presented=1;
+    assert(control(&s,7,0,150000)==0 && s.wake && s.frame && s.presented);
+    assert(mm_wake_update(&s,239999)==0 && s.wake && s.frame);
+    assert(control(&s,7,0,240000)==MM_WAKE_DROP_FRAME && !s.wake && !s.frame);
+    before=s;
+#endif
+    for(unsigned op=MM_WAKE_LAST_OP+1;op<256;op++)assert(control(&s,op,0,1)==MM_WAKE_INVALID && !memcmp(&s,&before,sizeof(s)));
     uint8_t p[6]={'F','C',1,1,0,0};
     for(size_t n=0;n<6;n++)assert(mm_wake_control(&s,p,n,1)==MM_WAKE_INVALID);
     p[2]=2;assert(mm_wake_control(&s,p,6,1)==MM_WAKE_INVALID);

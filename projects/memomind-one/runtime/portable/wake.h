@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <stddef.h>
 #define MM_WAKE_LEASE_MS 90000u
+#ifdef MM_WAKE_RENEW
+#define MM_WAKE_LAST_OP 7
+#else
+#define MM_WAKE_LAST_OP 6
+#endif
 enum { MM_WAKE_DROP_FRAME=1, MM_WAKE_FALLBACK=2, MM_WAKE_NOTIFY=4, MM_WAKE_INVALID=8 };
 typedef struct {
     uint32_t wake_started,frame_started,pending_started,pending_ms;

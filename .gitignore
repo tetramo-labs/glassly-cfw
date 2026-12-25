@@ -5,3 +5,4 @@ __pycache__/
 /dist/
 /native/*.dylib
 .DS_Store
+node_modules/

@@ -1,0 +1,10 @@
+{
+  "name": "glassly-cfw-tools",
+  "private": true,
+  "scripts": {
+    "comments": "bun scripts/comments/check.ts"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

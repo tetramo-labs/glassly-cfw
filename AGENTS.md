@@ -6,6 +6,14 @@ The desktop app bundles hardware-verified images from firmware/.
 The Glassly App reads firmware/catalog.json from `main`: a push there reaches every installed app. See firmware/README.md.
 A workflow writes firmware/compatibility.json every hour from install reports. Do not edit it by hand.
 
+## Comments
+
+Comments are banned. `bun install && bun run comments` prints the few exceptions, and `bun run comments --fix`
+deletes the rest. Rename, extract or type surprising code instead; the reason for a change goes in the commit
+message. New findings about a stock firmware, its addresses or its wire formats go in
+`projects/<device>/docs/firmware-notes.md`. Generated, vendored and sealed evidence files are exempt; they are
+listed in `scripts/comments/config.ts`.
+
 ## Firmware changelogs
 
 For every new CFW or Halliday module revision, add `changelogs/<project>/<revision>.md`

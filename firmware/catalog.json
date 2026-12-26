@@ -133,15 +133,15 @@
     "MemoMind One": [
       {
         "id": "glassly-cfw",
-        "displayName": "Glassly CFW v31",
+        "displayName": "Glassly CFW v32",
         "version": "1.0.3.127",
-        "revision": 31,
-        "bootedVersion": "GLASSLYCFW/31",
-        "bootedHeader": "3081875053b079ab75c923eeea5e43de45d815db16a0de2bbf552eaa2f320194",
+        "revision": 32,
+        "bootedVersion": "GLASSLYCFW/32",
+        "bootedHeader": "8c8f3386ee78f9b6d5e2332498253955bae7533798b44e3b59b1f731a7316196",
         "file": {
-          "name": "memomind-one-glassly-cfw-31.bin",
-          "size": 2245193,
-          "sha256": "e2dd2e18daad5778268846906a1bddcd039245aaff9dbd2f5ea1ca4430edfc6b"
+          "name": "memomind-one-glassly-cfw-32.bin",
+          "size": 2245091,
+          "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85"
         }
       },
       {

@@ -1,2 +1,3 @@
 firmware/** -text
 third_party/jl-uboot-tool/data/** -text
+desktop/** text=auto eol=lf

@@ -20,14 +20,17 @@ def executable():
 
 def main():
     failed = False
-    for key in (key for key, device in DEVICES.items() if sys.platform in device.platforms):
+    for key, device in DEVICES.items():
+        if sys.platform not in device.platforms:
+            continue
+        mode = 'install' if 'install' in device.modes else device.modes[0]
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             output, events, cancel = folder / 'out', folder / 'events.jsonl', folder / 'cancel'
             output.mkdir()
             events.touch()
             cancel.touch()
-            subprocess.run([str(executable()), '--worker', key, 'install', '--output', str(output),
+            subprocess.run([str(executable()), '--worker', key, mode, '--output', str(output),
                             '--events', str(events), '--cancel', str(cancel)], timeout=120)
             lines = events.read_text().splitlines()
             result = json.loads(lines[-1]) if lines else {}

@@ -1,9 +1,9 @@
 {
   "files": {
-    "glassly-memomind-one-cfw-29.bin": {
-      "size": 2244115,
-      "sha256": "743a8fc0230e6281944e3264285511903f57704dfd3c927ab20d5a140c95f2f4",
-      "source": "tetramo-labs/glassly-cfw@3846e68414eb870b9fd01cc6d7b4c8adf4bc17c8 projects/memomind-one (GLASSLYCFW/29, wear-state-001): the built image (SHA-256 7f461aebd963220f4faebe6ff3772c81ca1885e0e91acd8234e0fc98f8e61bb0) relabelled 2.0.3.127 by scripts/memomind_ota.py relabel --major 2, both pinned by analysis/wear-20261206/pins.json; the same file the Glassly App bundles; passed the 147-suite offline regression, including the RV32 emulator suites, analysis/wear-20261206/regression-29-02/report.json; not yet flashed on glasses (revision 28, relabelled the same way, was flashed from the Glassly App on 2026-12-06)"
+    "glassly-memomind-one-cfw-32.bin": {
+      "size": 2245091,
+      "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85",
+      "source": "tetramo-labs/glassly-cfw@98f14dee projects/memomind-one (GLASSLYCFW/32), relabelled 2.0.3.127 by scripts/memomind_ota.py relabel --major 2; the same file the Glassly App downloads as memomind-one-glassly-cfw-32.bin from the app-assets release; no install on glasses recorded as of 2026-12-26 (revision 31, relabelled the same way, was installed from the Glassly App over 1.0.4.127)"
     },
     "official-memomind-one-1.0.3.127.bin": {
       "size": 2185697,

@@ -15,9 +15,9 @@
         "file": "g1-glassly-cfw-60.app_update.bin",
         "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c",
         "from": "glassly-cfw",
-        "installed": 2,
+        "installed": 3,
         "failed": 0,
-        "good": 0,
+        "good": 1,
         "bad": 0
       },
       {
@@ -80,16 +80,16 @@
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "2.5.1.12",
-        "installed": 10,
+        "installed": 13,
         "failed": 1,
-        "good": 2,
-        "bad": 1
+        "good": 4,
+        "bad": 2
       },
       {
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "glassly-cfw",
-        "installed": 7,
+        "installed": 8,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -136,10 +136,10 @@
         "file": "nimo-glassly-cfw-18-ota2.bin",
         "sha256": "143e1f4f8f6484768f35470ee38d38edb4c1e3c7b2b1ce0054ba369f563f137b",
         "from": "1.1.6.5",
-        "installed": 2,
+        "installed": 3,
         "failed": 0,
         "good": 1,
-        "bad": 0
+        "bad": 1
       },
       {
         "file": "nimo-glassly-cfw-18-ota2.bin",
@@ -174,9 +174,9 @@
         "file": "rayneo-io-glassly-cfw-23.ota.zip",
         "sha256": "6905658ef4391cf472817f2f95d6822b80ae71e0a1ddccea72d6ea675f1d9325",
         "from": "1.0.8.13",
-        "installed": 1,
+        "installed": 2,
         "failed": 0,
-        "good": 0,
+        "good": 1,
         "bad": 0
       },
       {
@@ -205,6 +205,15 @@
         "from": "1.0.4.127",
         "installed": 1,
         "failed": 0,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "memomind-one-glassly-cfw-32.bin",
+        "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85",
+        "from": "glassly-cfw",
+        "installed": 0,
+        "failed": 1,
         "good": 0,
         "bad": 0
       },

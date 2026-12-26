@@ -174,6 +174,31 @@
         "displayName": "Stock firmware",
         "version": "1.2.0.202610232100"
       }
+    ],
+    "Aizo Ring": [
+      {
+        "id": "glassly-cfw",
+        "displayName": "Glassly CFW v133 (experimental)",
+        "version": "4.17.06",
+        "revision": 133,
+        "installsOn": ["=4.17.06"],
+        "file": {
+          "name": "aizo-tm21-glassly-cfw-133.fot",
+          "size": 82944,
+          "sha256": "185ee3833453c127e6fef4e658727af73d9b0890bf8c82611dcdfeffe66c2b9c"
+        }
+      },
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "4.17.06",
+        "installsOn": ["=4.17.06"],
+        "file": {
+          "name": "aizo-tm21-stock-4.17.06.fot",
+          "size": 211456,
+          "sha256": "d16b0985e3b3c58e2c8ed7398d94fa47aece80c50d940479ff6bb598babaa8ec"
+        }
+      }
     ]
   }
 }

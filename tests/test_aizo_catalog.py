@@ -28,5 +28,12 @@ class AizoCatalogTests(unittest.TestCase):
             self.assertEqual(entry['version'], target)
             name = f"aizo-tm21-glassly-cfw-{entry['revision']}.fot"
             self.assertEqual(entry['file'], dict(name=name, size=files[name]['size'], sha256=files[name]['sha256']))
-        public = json.loads((ROOT / 'firmware/catalog.json').read_text())
-        self.assertNotIn('Aizo Ring', public['glasses'])
+
+    def test_the_app_list_offers_the_newest_build_and_the_vendor_package(self):
+        offers = json.loads((ROOT / 'firmware/catalog.json').read_text())['glasses']['Aizo Ring']
+        files = json.loads((ROOT / 'firmware/aizo-tm21/manifest.json').read_text())['files']
+        self.assertEqual([(offer['id'], offer.get('revision')) for offer in offers], [('glassly-cfw', 133), ('stock', None)])
+        for offer in offers:
+            self.assertEqual((offer['version'], offer['installsOn']), ('4.17.06', ['=4.17.06']))
+            pin = files[offer['file']['name']]
+            self.assertEqual(offer['file'], dict(offer['file'], size=pin['size'], sha256=pin['sha256']))

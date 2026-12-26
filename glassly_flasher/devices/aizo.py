@@ -4,7 +4,7 @@ import json
 import sys
 
 from . import tm21_session
-from .base import FlashError
+from .base import FlashError, Installed
 
 
 SERVICE = '0000fe02-0000-1000-8000-00805f9b34fb'
@@ -43,6 +43,13 @@ def identity(body):
         raise FlashError(f'Unexpected ring. Saw {brand!r} {model!r}, platform {platform!r}, '
                          f'hardware {hardware!r}, firmware {version!r}.')
     return dict(platform=platform, model=model, firmware=version, hardware=hardware, brand=brand)
+
+
+def installed(info):
+    version = info['firmware']
+    if version.startswith('1.'):
+        return Installed('glassly-cfw', revision=int(version.replace('.', '')))
+    return Installed('stock', version)
 
 
 class Replies:
@@ -138,6 +145,7 @@ def run(mode, output, reporter):
     reporter.check_cancel()
     (output / 'identity.json').write_text(json.dumps(summary, indent=2) + '\n')
     info = summary['device']
+    reporter.installed(installed(info))
     reporter.log(f"Recorded {info['model']} {info['platform']} hardware {info['hardware']}, "
                  f"firmware {info['firmware']}. Identity only. No flash image was saved.")
     return summary

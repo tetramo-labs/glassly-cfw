@@ -20,6 +20,47 @@ jobs:
       - run: python -m pip install -r requirements-build.txt
       - run: python -m pyflakes glassly_flasher tests scripts
       - run: python -m unittest discover -s tests -v
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - if: runner.os == 'Linux'
+        run: bash scripts/linux_packages.sh
+      - run: python -m pip install -r requirements-build.txt
+      - run: python scripts/build.py
+      - run: python scripts/smoke.py
+      - working-directory: desktop
+        run: bun run lint
+      - working-directory: desktop
+        run: bun run test
+      - working-directory: desktop
+        run: cargo fmt --check
+      - working-directory: desktop
+        run: cargo clippy --all-targets -- -D warnings
+      - working-directory: desktop
+        run: cargo test
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-${{ matrix.os }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7
   comments:
     runs-on: ubuntu-22.04
     steps:

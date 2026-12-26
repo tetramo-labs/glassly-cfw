@@ -114,6 +114,17 @@ def decode(image, allowed_apps):
     return data, key
 
 
+def installed_application(image):
+    """'glassly-cfw', 'stock' or 'factory' for a flash whose layout, configuration and application are known."""
+    known = {digest(paths.firmware('ananke/iine-v0900-app.bin').ljust(APP_BYTES, b'\xff')): 'stock',
+             FACTORY_APP_SHA: 'factory', CUSTOM_SHA: 'glassly-cfw', FIRST_CFW_SHA: 'glassly-cfw'}
+    try:
+        data, _ = decode(image, set(known))
+    except (RuntimeError, ValueError, struct.error):
+        return 'unknown'
+    return known[digest(data[BASE+APP_OFFSET:BASE+APP_OFFSET+APP_BYTES])]
+
+
 def plan(image, stock, custom, mode):
     require(mode in ('install', 'restore'), 'Invalid operation')
     require(len(stock) == APP_BYTES and digest(stock[:OEM_BYTES]) == OEM_SHA and stock[OEM_BYTES:] == b'\xff' * (APP_BYTES-OEM_BYTES),

@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-from ..base import Cancelled, FlashError
+from ..base import Cancelled, FlashError, Installed
 from ..jieli import Watchdog, wait_for_device
 from ..jieli.link import AmbiguousTarget, BulkOnlyLink, PassThroughLink
 
@@ -18,6 +18,9 @@ from .transport import Transport, program_with_plan, read_flash
 
 VENDOR, PRODUCT = 0x4c4a, 0x3442
 SESSION_SECONDS = 2100
+
+
+INSTALLED = {'custom': Installed('glassly-cfw'), 'withdrawn': Installed('glassly-cfw'), 'unknown': Installed('unknown')}
 
 
 def is_bd19_uboot(inquiry):
@@ -34,13 +37,13 @@ def open_link():
 
 
 def run(mode, output, reporter, link=None, backup=None):
-    require(mode in ('install', 'restore', 'backup', 'restore-backup'), 'Invalid operation')
+    require(mode in ('install', 'restore', 'backup', 'restore-backup', 'identify'), 'Invalid operation')
     oem = custom = None
     if mode == 'restore-backup':
         if backup is None or len(backup) != SIZE or classify(backup) == 'unknown':
             raise FlashError('The chosen file is not a complete read of a known Gamebrick image')
         print(f'Backup carries the {classify(backup)} application.', flush=True)
-    if mode != 'backup':
+    if mode not in ('backup', 'identify'):
         oem = official_application()
         custom = glassly_application()
         print('Official and Glassly applications verified.', flush=True)
@@ -58,6 +61,7 @@ def run(mode, output, reporter, link=None, backup=None):
     def record_check(image):
         found = examine(image)
         save('flash-check.json', (json.dumps(found, indent=2) + '\n').encode())
+        reporter.installed(INSTALLED.get(found['state'], Installed('stock')))
         print(f'Flash check: {summary(found)}.', flush=True)
 
     try:
@@ -66,7 +70,12 @@ def run(mode, output, reporter, link=None, backup=None):
             device = Transport(link, [])
             reporter.status('Loading the update helper into the controller…')
             device.initialize()
-            if mode == 'backup':
+            if mode == 'identify':
+                reporter.status('Reading the controller\'s flash…')
+                flash = read_flash(device, reporter.progress)
+                record_check(flash)
+                report = {'sha256': digest(flash), 'state': classify(flash), 'flash_modified': False}
+            elif mode == 'backup':
                 reporter.status('Reading the controller\'s flash (twice)…')
                 first = read_flash(device, reporter.progress)
                 save('flash-pass1.bin', first)
@@ -95,6 +104,7 @@ def run(mode, output, reporter, link=None, backup=None):
                 report = program_with_plan(device, source_and_target, save, reporter.progress)
                 report.update({k: v for k, v in planned.items() if k not in ('target', 'stock')})
                 report['changed_sectors'] = [hex(a) for a in report['changed_sectors']]
+                reporter.installed(INSTALLED.get(classify(planned['target']), Installed('stock')))
                 print('FLASH VERIFIED:', report['sha256'], flush=True)
             report.update(mode=mode, flash_bytes=SIZE)
             return report

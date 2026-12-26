@@ -1,4 +1,4 @@
-"""Run the built app's worker for every controller with cancel pre-set: proves the bundle imports and
+"""Run the bundled worker for every controller with cancel pre-set: proves the bundle imports and
 reads its firmware, enumerates USB, and stops before touching anything."""
 import json
 from pathlib import Path
@@ -12,10 +12,10 @@ from glassly_flasher.devices import DEVICES  # noqa: E402
 
 
 def executable():
-    built = ROOT / 'dist/pyinstaller'
     if sys.platform == 'darwin':
-        return built / 'Glassly Flash Tool.app/Contents/MacOS/Glassly Flash Tool'
-    return built / ('Glassly-Flash-Tool.exe' if sys.platform == 'win32' else 'Glassly-Flash-Tool')
+        app = ROOT / 'desktop/target/release/bundle/macos/Glassly Flash Tool.app'
+        return app / 'Contents/MacOS/glassly-flasher-worker'
+    return ROOT / ('desktop/target/release/glassly-flasher-worker' + ('.exe' if sys.platform == 'win32' else ''))
 
 
 def main():

@@ -17,7 +17,7 @@ import json
 import os
 import time
 
-from ..base import FlashError
+from ..base import FlashError, Installed
 from . import rfcomm
 from .image import CFW_REVISION, CFW_SHA256, STOCK_SHA256, STOCK_VERSION, load_cfw, load_stock
 from .protocol import (GmSession, OtaTransaction, ProtocolError, check_identity, describe_identity,
@@ -35,6 +35,15 @@ NO_FLASH_READ = ('The MemoMind One firmware has no command that reads its flash 
 
 def describe_installed(version, revision):
     return f'official firmware {version}' if revision is None else f'GLASSLYCFW/{revision}'
+
+
+def installed(device, tlvs):
+    if tlvs is None:
+        return Installed('unknown')
+    revision = installed_revision(tlvs)
+    if revision is None:
+        return Installed('stock', device.get('ver'))
+    return Installed('glassly-cfw', STOCK_VERSION if revision == CFW_REVISION else None, revision)
 
 
 class Session:
@@ -160,6 +169,7 @@ class Session:
                     capabilities = None
                 capabilities = capabilities or {'tlvs': [[k, v.hex()] for k, v in tlvs]}
             self.save('capabilities.json', capabilities)
+        self.reporter.installed(installed(device, tlvs))
         return device, tlvs, glasses
 
     def backup(self):
@@ -245,6 +255,7 @@ class Session:
                 continue
             if tlvs is None:
                 raise FlashError(f'After the restart the glasses reported {describe_identity(device)}.')
+            self.reporter.installed(installed(device, tlvs))
             return describe_installed(device.get('ver'), installed_revision(tlvs))
 
     def update(self, mode, image, target, image_sha256):

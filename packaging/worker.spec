@@ -1,12 +1,12 @@
 # PyInstaller spec for the release builds; run through scripts/build.py.
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT))
-from glassly_flasher import __version__  # noqa: E402
 
-NAME = 'Glassly Flash Tool'
+NAME = 'glassly-flasher-worker'
 VENDORED = [ROOT / 'third_party/jl-misctools/firmware', ROOT / 'third_party/jl-uboot-tool']
 
 datas = [(str(ROOT / 'firmware'), 'firmware'),
@@ -30,20 +30,6 @@ a = Analysis([str(ROOT / 'packaging/launch.py')], pathex=[str(ROOT), *map(str, V
              excludes=['unittest', 'pydoc', 'pyflakes', 'glassly_flasher.devices.aizo_update'])
 a.datas = [entry for entry in a.datas if Path(entry[0]).parts[:2] != ('firmware', 'aizo-tm21')]
 pyz = PYZ(a.pure)
-icon = str(ROOT / 'packaging/icon.png')
-
-if sys.platform == 'darwin':
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME, console=False, icon=icon)
-    coll = COLLECT(exe, a.binaries, a.datas, name=NAME)
-    app = BUNDLE(coll, name=f'{NAME}.app', icon=icon, bundle_identifier='com.tetramo.glassly-cfw-flasher',
-                 version=__version__, info_plist={'CFBundleShortVersionString': __version__,
-                                                  'NSHighResolutionCapable': True,
-                                                  'NSBluetoothAlwaysUsageDescription': 'Glassly Flash Tool connects to your '
-                                                  'glasses for firmware setup or your Aizo TM21 ring for identification.',
-                                                  'NSLocalNetworkUsageDescription': 'Glassly Flash Tool reaches Halliday G2 '
-                                                  'glasses over their own Wi-Fi network to back them up and install the '
-                                                  'Glassly firmware.',
-                                                  'LSMinimumSystemVersion': '12.0'})
-else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=NAME.replace(' ', '-'), console=False, icon=icon,
-              uac_admin=sys.platform == 'win32')
+exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=NAME, console=True, upx=False,
+          codesign_identity=os.environ.get('APPLE_SIGNING_IDENTITY'),
+          entitlements_file=str(ROOT / 'desktop/src-tauri/entitlements.plist') if sys.platform == 'darwin' else None)

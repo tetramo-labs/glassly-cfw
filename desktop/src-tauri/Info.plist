@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Glassly Flash Tool connects to your glasses for firmware setup or your Aizo TM21 ring for identification.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Glassly Flash Tool reaches Halliday G2 glasses over their own Wi-Fi network to back them up and install the Glassly firmware.</string>
+</dict>
+</plist>

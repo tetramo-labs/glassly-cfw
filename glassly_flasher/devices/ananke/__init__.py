@@ -10,10 +10,10 @@ import os
 import sys
 
 from ... import __version__
-from ..base import Cancelled, FlashError
+from ..base import Cancelled, FlashError, Installed
 from ..jieli import Watchdog, loader_blob, wait_for_device
 from ..jieli.link import AmbiguousTarget
-from .image import applications, digest, plan, require
+from .image import applications, digest, installed_application, plan, require
 from .link import BR23_INQUIRY, SIZE, Br23BulkOnlyLink, Br23PassThroughLink
 from .transport import INQUIRY, Transport, Writer, changed_sectors, read_full, readonly
 
@@ -28,6 +28,13 @@ def open_link():
     raise FlashError(f'Unsupported platform: {sys.platform}')
 
 
+def installed(image):
+    application = installed_application(image)
+    if application == 'factory':
+        return Installed('stock')
+    return Installed(application, None if application == 'unknown' else 'V0900')
+
+
 def save_json(path, value):
     with path.open('w') as f:
         json.dump(value, f, indent=2)
@@ -37,9 +44,9 @@ def save_json(path, value):
 
 
 def run(mode, output, reporter, link=None):
-    require(mode in ('install', 'restore', 'backup'), 'Invalid operation')
+    require(mode in ('install', 'restore', 'backup', 'identify'), 'Invalid operation')
     stock = custom = None
-    if mode != 'backup':
+    if mode not in ('backup', 'identify'):
         stock, custom = applications()
         print('Official V0900 and Glassly applications verified.', flush=True)
     meta = dict(operation=mode, complete=False, backup_complete=False, flash_write_attempted=False,
@@ -71,6 +78,12 @@ def run(mode, output, reporter, link=None):
             print('BR23 / UBOOT1.00 identity verified.', flush=True)
             reporter.status('Loading the update helper into the controller…')
             record(reader.prepare(inquiry, loader_blob('br23loader.bin'), record))
+            if mode == 'identify':
+                reporter.status('Reading the controller\'s flash…')
+                flash = read_full(reader, output/'single-read.bin', reporter.progress)
+                reporter.installed(installed(flash))
+                record(dict(complete=True))
+                return dict(mode=mode, sha256=digest(flash), flash_modified=False, flash_bytes=SIZE)
             reporter.status('Reading the controller\'s flash (twice)…')
             before = read_full(reader, output/'before-pass1.bin', reporter.progress)
             second = read_full(reader, output/'before-pass2.bin', reporter.progress)
@@ -80,6 +93,7 @@ def run(mode, output, reporter, link=None):
                           files=['before-pass1.bin', 'before-pass2.bin'], inquiry=inquiry.hex())
             readonly(output/'backup.json', (json.dumps(backup, indent=2)+'\n').encode())
             record(dict(backup_complete=True, before_sha256=digest(before), passes_match=True))
+            reporter.installed(installed(before))
             if mode == 'backup':
                 record(dict(complete=True))
                 print('BACKUP VERIFIED.', flush=True)
@@ -101,6 +115,7 @@ def run(mode, output, reporter, link=None):
             after = read_full(reader, output/'after.bin', reporter.progress)
             require(after == desired, 'Full flash readback mismatch; stop')
             record(dict(complete=True, full_readback_verified=True, after_sha256=digest(after)))
+            reporter.installed(installed(after))
             print('FLASH VERIFIED.', flush=True)
             return dict(mode=mode, before_sha256=digest(before), after_sha256=digest(after),
                         sectors_written=len(sectors), full_readback_verified=True, flash_bytes=SIZE)

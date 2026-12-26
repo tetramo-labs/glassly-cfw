@@ -3,7 +3,7 @@ import struct
 import tempfile
 import unittest
 
-from glassly_flasher.devices.base import FlashError, Reporter
+from glassly_flasher.devices.base import FlashError, Installed, Reporter
 from glassly_flasher.devices.eightbitdo import (BASE, META_BASE, META_SIZE, crc16, is_read_reply,
                                                 load_image, packet, session)
 from glassly_flasher.devices.eightbitdo import micro, zero2
@@ -24,6 +24,9 @@ class QuietReporter(Reporter):
 
     def progress(self, done, total):
         pass
+
+    def installed(self, installed):
+        self.lines.append(installed)
 
 
 def reply(cmd, data=b'', total=0, address=0):
@@ -171,6 +174,23 @@ class FakeDeviceTests(unittest.TestCase):
             self.assertEqual(result['baseline'], f'official {profile.official}')
             self.assertFalse({cmd for cmd, _ in device.commands} & {2, 3, 4})
             self.assertEqual(bytes(device.application), official)
+
+    def test_identify_reads_the_application_and_sends_no_restart(self):
+        for profile, version in ((zero2.PROFILE, '1.08'), (micro.PROFILE, '1.05')):
+            for mode, expected in (('restore', Installed('stock', version)), ('install', Installed('glassly-cfw', version))):
+                device = FakeBootloader(profile, image(profile, mode)[1])
+                reporter = QuietReporter()
+                with tempfile.TemporaryDirectory() as folder:
+                    session(profile, 'identify', device, Path(folder), reporter, None)
+                self.assertIn(expected, reporter.lines)
+                self.assertFalse({cmd for cmd, _ in device.commands} & {2, 3, 4, 7})
+
+    def test_unknown_firmware_is_reported_as_unknown(self):
+        reporter = QuietReporter()
+        with tempfile.TemporaryDirectory() as folder:
+            session(zero2.PROFILE, 'identify', FakeBootloader(zero2.PROFILE, b'\x42' * zero2.PROFILE.size), Path(folder),
+                    reporter, None)
+        self.assertIn(Installed('unknown'), reporter.lines)
 
     def test_unknown_baseline_is_never_erased(self):
         device = FakeBootloader(zero2.PROFILE, b'\x42' * zero2.PROFILE.size)

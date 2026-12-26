@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,20 +14,46 @@ jobs:
       matrix:
         os: [macos-15, macos-15-intel, windows-2022, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Tag matches the app version
-        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         run: test "v$(python -c 'import glassly_flasher as g; print(g.__version__)')" = "$GITHUB_REF_NAME"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: bash scripts/linux_packages.sh
       - run: python -m pip install -r requirements-build.txt
-      - run: python -c "import tkinter; tkinter.Tcl()"
       - run: python -m unittest discover -s tests
+      - name: Import the signing identity
+        if: runner.os == 'macOS'
+        env:
+          APPLE_DEVELOPER_ID_P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          ASC_API_KEY_P8_B64: ${{ secrets.ASC_API_KEY_P8_B64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: bash scripts/import_signing_identity.sh
       - run: python scripts/build.py
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
       - run: python scripts/smoke.py
+      - name: Notarize the disk image
+        if: runner.os == 'macOS'
+        run: |
+          image="$(ls dist/release/*.dmg)"
+          xcrun notarytool submit "$image" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+            --issuer "$APPLE_API_ISSUER" --wait --timeout 60m
+          xcrun stapler staple "$image"
+          spctl --assess --type open --context context:primary-signature -vv "$image"
+          spctl --assess --type execute -vv "desktop/target/release/bundle/macos/Glassly Flash Tool.app"
       - uses: actions/upload-artifact@v7
         with:
           name: flasher-${{ matrix.os }}
@@ -37,7 +62,6 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +69,7 @@ jobs:
         with:
           path: release
           merge-multiple: true
+      - run: python3 scripts/update_manifest.py release "$GITHUB_REPOSITORY"
       - run: cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - env:
           GH_TOKEN: ${{ github.token }}

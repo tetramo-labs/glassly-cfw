@@ -1,3 +1,4 @@
+from dataclasses import asdict
 import json
 import time
 
@@ -31,6 +32,9 @@ class EventReporter(Reporter):
         if done == total or now - self.last_progress > 0.2:
             self.last_progress = now
             self.emit(type='progress', done=done, total=total)
+
+    def installed(self, installed):
+        self.emit(type='installed', **asdict(installed))
 
     def cancelled(self):
         return self.cancel is not None and self.cancel.exists()

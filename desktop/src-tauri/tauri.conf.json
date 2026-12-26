@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Glassly Flash Tool",
+  "version": "../package.json",
+  "identifier": "com.tetramo.glassly-cfw-flasher",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:1430",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Glassly Flash Tool",
+        "width": 880,
+        "height": 760,
+        "minWidth": 760,
+        "minHeight": 560,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost https://raw.githubusercontent.com"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "nsis", "appimage"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "category": "Utility",
+    "shortDescription": "Installs Glassly firmware on controllers and smart glasses",
+    "externalBin": ["binaries/glassly-flasher-worker"],
+    "macOS": {
+      "minimumSystemVersion": "12.0",
+      "entitlements": "entitlements.plist",
+      "infoPlist": "Info.plist"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1QkNGQUQ2OUM4RkMzQkEKUldTNnc0K2MxdnE4eFVML3l4UmtuVlU2ZDE5V0NGbk9Edy92NUNwZmtxc2R1M3NvKytxT2xBRjQK",
+      "endpoints": ["https://github.com/tetramo-labs/glassly-cfw/releases/latest/download/latest.json"]
+    }
+  }
+}

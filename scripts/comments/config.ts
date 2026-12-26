@@ -20,6 +20,7 @@ export const evidence = ["projects/*/analysis/**", "projects/*/docs/evidence/**"
 
 export const externals = [
   "Ananke firmware",
+  "AppImage",
   "Bluetrum SDK",
   "Even G1 firmware",
   "Even G2 firmware",

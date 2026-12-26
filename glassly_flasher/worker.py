@@ -5,8 +5,9 @@ from pathlib import Path
 import sys
 import traceback
 
+from . import upload
 from .devices import DEVICES
-from .devices.base import Cancelled, FlashError
+from .devices.base import MODES, Cancelled, FlashError
 from .report import EventReporter, LineWriter
 
 
@@ -17,10 +18,25 @@ def give_back(folder, uid):
         os.chown(path, uid, -1)
 
 
+def upload_logs(request_path):
+    """Files the session named in a request file as a report and prints {'reportId'} or {'error'}."""
+    request = json.loads(Path(request_path).read_text('utf-8'))
+    device, mode, output = DEVICES[request['device']], request['mode'], Path(request['output'])
+    try:
+        report_id = upload.submit(upload.collect(output, request['transcript']),
+                                  upload.context(device.key, mode, output),
+                                  f'{device.name} {mode}: log upload from the flasher')
+    except upload.UploadError as e:
+        print(json.dumps({'error': e.args[1]}))
+        return 1
+    print(json.dumps({'reportId': report_id}))
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog='glassly-flash-tool --worker')
     parser.add_argument('device', choices=sorted(DEVICES))
-    parser.add_argument('mode', choices=['install', 'restore', 'backup', 'restore-backup', 'test'])
+    parser.add_argument('mode', choices=MODES)
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--events', type=Path, required=True)

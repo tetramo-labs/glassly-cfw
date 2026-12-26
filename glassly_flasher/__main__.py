@@ -31,6 +31,7 @@ def cli(argv):
 
     from . import paths
     from .devices import DEVICES
+    from .devices.base import MODES
     from .worker import main as worker
 
     parser = argparse.ArgumentParser(prog='glassly-flash-tool --cli',
@@ -38,7 +39,7 @@ def cli(argv):
                                      description='Flash from a terminal. IINE controllers, and every controller on '
                                                  'Linux, need sudo (Administrator on Windows).')
     parser.add_argument('device', choices=sorted(DEVICES))
-    parser.add_argument('mode', choices=['install', 'restore', 'backup', 'restore-backup', 'test'])
+    parser.add_argument('mode', choices=MODES)
     parser.add_argument('--backup', help='flash-pass1.bin from an earlier session, for restore-backup')
     parser.add_argument('--i-accept-the-risk', action='store_true', help='required for install and restore')
     parser.add_argument('--pairing-code', help='Wireless debugging pairing code, for Rokid Glasses without a cable')
@@ -48,14 +49,14 @@ def cli(argv):
         parser.error(f'{device.name} supports: {", ".join(device.modes)}')
     if args.pairing_code and not device.asks_pairing_code:
         parser.error(f'{device.name} does not use a pairing code')
-    if args.mode not in ('backup', 'test') and not args.i_accept_the_risk:
+    if args.mode not in ('backup', 'test', 'identify') and not args.i_accept_the_risk:
         parser.error('experimental firmware can leave the device unusable; pass --i-accept-the-risk')
     output = paths.backups_dir() / f'{device.key}-{args.mode}-{time.strftime("%Y%m%d-%H%M%S")}'
     output.mkdir(parents=True)
     events = Path(tempfile.mkdtemp(prefix='glassly-flasher-')) / 'events.jsonl'
     events.touch()
     console, done = sys.stdout, threading.Event()
-    console.write(device.update_mode + '\n')
+    console.write('\n'.join(device.steps) + '\n')
     thread = threading.Thread(target=follow, args=(events, done, console))
     thread.start()
     try:
@@ -76,8 +77,14 @@ def main():
         sys.exit(worker(argv[1:]))
     if argv[:1] == ['--cli']:
         sys.exit(cli(argv[1:]))
-    from .gui import main as gui
-    gui()
+    if argv[:1] == ['--upload'] and len(argv) == 2:
+        from .worker import upload_logs
+        sys.exit(upload_logs(argv[1]))
+    if argv == ['--describe']:
+        from .describe import document
+        sys.stdout.write(document())
+        return
+    sys.exit('Start the Glassly Flash Tool app, or use --cli DEVICE MODE from a terminal (--cli --help lists them).')
 
 
 if __name__ == '__main__':

@@ -11,7 +11,7 @@ import struct
 from typing import Callable, Optional
 
 from ... import paths
-from ..base import FlashError
+from ..base import FlashError, Installed
 
 BASE = 0x01018000
 VERSION_ADDRESS = 0x01017040
@@ -161,6 +161,15 @@ def save(folder, name, data):
         os.fsync(f.fileno())
 
 
+def installed(profile, baseline):
+    if baseline == 'unknown':
+        return Installed('unknown')
+    version = profile.official.removeprefix('v')
+    if baseline.startswith('Glassly'):
+        return Installed('glassly-cfw', version)
+    return Installed('stock', version if baseline.startswith('official') else None)
+
+
 def session(profile, mode, link, output, reporter, image):
     with (output / 'transport.log').open('x') as transcript:
         boot = Bootloader(link, transcript)
@@ -169,7 +178,7 @@ def session(profile, mode, link, output, reporter, image):
             raise FlashError(f'This is not an {profile.name} (bootloader reports product {product:#06x}). '
                              'Choose the matching controller in the flasher.')
         reporter.log(f'{profile.name} bootloader identified (product {product:#06x}).')
-        reporter.status('Backing up the controller')
+        reporter.status('Reading the controller' if mode == 'identify' else 'Backing up the controller')
         before = boot.read(BASE, profile.size, reporter.progress)
         save(output, 'before-application.bin', before)
         metadata = boot.read(META_BASE, META_SIZE)
@@ -177,7 +186,11 @@ def session(profile, mode, link, output, reporter, image):
         baseline = profile.baselines.get(sha256(before), 'unknown')
         summary = dict(device=profile.name, mode=mode, before_sha256=sha256(before), baseline=baseline,
                        version_record=u32(metadata, 0x40))
+        reporter.installed(installed(profile, baseline))
         reporter.log(f'Backup saved ({baseline} firmware, SHA256 {sha256(before)}).')
+        if mode == 'identify':
+            reporter.log('Nothing was written; the controller stays in update mode.')
+            return summary
         if mode == 'backup':
             boot.exchange(7, 0, 0, 0, wait=False)
             reporter.log('Nothing was written; restart sent.')
@@ -218,15 +231,16 @@ def session(profile, mode, link, output, reporter, image):
         save(output, 'after-metadata.bin', boot.read(META_BASE, META_SIZE))
         boot.exchange(7, 0, 0, 0, wait=False)
         reporter.log('Verified firmware and version; restart sent.')
+        reporter.installed(installed(profile, profile.baselines[sha256(after)]))
         summary.update(after_sha256=sha256(after), verified_bytes=profile.size, version_committed=profile.version,
                        reset_sent=True)
         return summary
 
 
 def run(profile, mode, output, reporter, connect=None):
-    if mode not in ('install', 'restore', 'backup'):
+    if mode not in ('install', 'restore', 'backup', 'identify'):
         raise FlashError(f'{profile.name} does not support {mode}')
-    image = load_image(profile, profile.images[mode]) if mode != 'backup' else None
+    image = load_image(profile, profile.images[mode]) if mode in profile.images else None
     if connect is None:
         from . import hidlink
         hidlink.refuse_vendor_updater()

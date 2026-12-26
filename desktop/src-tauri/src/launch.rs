@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-#[cfg(not(windows))]
 use std::process::Command;
 
 pub enum Failure {
@@ -116,11 +115,14 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
+    use std::fs::File;
     use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Stdio};
 
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED, HANDLE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
-    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, CREATE_NO_WINDOW};
     use windows_sys::Win32::UI::Shell::{
         IsUserAnAdmin, ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
@@ -128,10 +130,24 @@ mod platform {
 
     use super::*;
 
-    pub struct Process(HANDLE);
+    pub enum Process {
+        Plain(Child),
+        Elevated(Elevated),
+    }
 
     impl Process {
         pub fn exit_code(&mut self) -> std::io::Result<Option<i32>> {
+            match self {
+                Process::Plain(child) => Ok(child.try_wait()?.map(|status| status.code().unwrap_or(1))),
+                Process::Elevated(process) => process.exit_code(),
+            }
+        }
+    }
+
+    pub struct Elevated(HANDLE);
+
+    impl Elevated {
+        fn exit_code(&self) -> std::io::Result<Option<i32>> {
             if unsafe { WaitForSingleObject(self.0, 0) } != WAIT_OBJECT_0 {
                 return Ok(None);
             }
@@ -143,7 +159,7 @@ mod platform {
         }
     }
 
-    impl Drop for Process {
+    impl Drop for Elevated {
         fn drop(&mut self) {
             unsafe { CloseHandle(self.0) };
         }
@@ -153,9 +169,28 @@ mod platform {
         text.encode_wide().chain(std::iter::once(0)).collect()
     }
 
+    fn could_not_start(error: std::io::Error) -> Failure {
+        Failure::Failed(format!("Could not start the flasher: {error}"))
+    }
+
     pub fn start(launch: &Launch) -> Result<Process, Failure> {
-        let admin = launch.admin && unsafe { IsUserAnAdmin() } == 0;
-        let verb = wide(if admin { "runas" } else { "open" }.as_ref());
+        if launch.admin && unsafe { IsUserAnAdmin() } == 0 {
+            return start_elevated(launch).map(Process::Elevated);
+        }
+        let errors = File::create(launch.errors).map_err(could_not_start)?;
+        Command::new(launch.worker)
+            .args(launch.arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(errors)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map(Process::Plain)
+            .map_err(could_not_start)
+    }
+
+    fn start_elevated(launch: &Launch) -> Result<Elevated, Failure> {
+        let verb = wide("runas".as_ref());
         let file = wide(launch.worker.as_os_str());
         let line: Vec<String> = launch.arguments.iter().map(|argument| crate::quoting::windows(argument)).collect();
         let parameters = wide(line.join(" ").as_ref());
@@ -171,14 +206,11 @@ mod platform {
             ShellExecuteExW(&mut info)
         };
         if started != 0 {
-            return Ok(Process(info.hProcess));
+            return Ok(Elevated(info.hProcess));
         }
         match unsafe { GetLastError() } {
             ERROR_CANCELLED => Err(Failure::Declined),
-            code => {
-                let error = std::io::Error::from_raw_os_error(code as i32);
-                Err(Failure::Failed(format!("Could not start the flasher: {error}")))
-            }
+            code => Err(could_not_start(std::io::Error::from_raw_os_error(code as i32))),
         }
     }
 

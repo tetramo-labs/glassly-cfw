@@ -2,9 +2,9 @@
 
 Glassly Flash Tool installs the Glassly firmware on supported game controllers and smart glasses so they work with the Glassly App on iOS and Android. It can also put the official firmware back, back up a device before anything is written, and check that an installed CFW works.
 
-### Aizo TM21 development
+### Aizo TM21
 
-Keep stock Aizo TM21 and Mira rings on their original firmware. The first TM21 trial lost usable Bluetooth connectivity. The packaged flasher can save a stock TM21’s identity and version. There is no verified recovery path. The Glassly App offers Glassly firmware and the vendor's stock package for the ring; the stock restore has not run on a ring yet. The [development procedure](projects/aizo-tm21/README.md#development-update) covers the tested updates from 1.3.1 to 1.3.2 and from 1.3.2 to 1.3.3 on a replacement H25_017 already running Glassly firmware.
+Glassly CFW v133 for the Aizo TM21 is installed from the Glassly App. Leave Mira rings on their original firmware. The packaged flasher can save a stock TM21’s identity and version. There is no verified recovery path. The Glassly App offers Glassly firmware and the vendor's stock package for the ring; the stock restore has not run on a ring yet. The [development procedure](projects/aizo-tm21/README.md#development-update) covers the tested updates from 1.3.1 to 1.3.2 and from 1.3.2 to 1.3.3 on a replacement H25_017 already running Glassly firmware.
 
 <a id="flash-a-controller"></a>
 

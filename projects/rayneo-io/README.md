@@ -7,10 +7,13 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Experimental build `GLASSLYCFW-IO/23`** addresses a black display on
-Strix OS 1.0.8.13. The phone could identify v22 but never received a reply
-when it opened a page. The same diagnostic arrived thousands of times instead.
-The fix passed [offline tests](docs/V23.md) and needs hardware validation.
+**Experimental build `GLASSLYCFW-IO/24`** sends the glasses' microphone to
+the phone on Strix OS 1.0.8.13 again. Revisions 21 to 23 left the stock
+microphone policy in place there, so the Glassly App heard nothing from the
+glasses. The change passed [offline tests](docs/V24.md) and needs hardware validation.
+
+[Revision 23](docs/V23.md) addressed a black display on Strix OS 1.0.8.13.
+The phone could identify v22 but never received a reply when it opened a page.
 
 [Revision 22](docs/V22.md) changed panel wake handling and built one package
 per updater. Its 1.0.8.13 build booted on glasses with the reply failure above.
@@ -88,7 +91,7 @@ See [v11 validation and performance findings](docs/V11.md).
   (QUERY/IDENT, PAGE_OPEN/CLOSE, KEEPALIVE), both over business `0xF0` in each
   direction. On 1.0.4.12 the module registers its own RNLink receive table for
   business 0xF0, on 1.0.8.13 it takes it in the stock dispatcher. It advertises
-  IDENT `flags = 0xDF` with a valid context (`0xFF` on 1.0.4.12). Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
+  IDENT `flags = 0xFF` with a valid context. Each packet is `[opt][stream][chunk]`; see `docs/PROTOCOL.md`.
 * Object cache (RESET/PUT/SHOW/HIDE) with image/string/font assets, 4bpp RLE,
   the 13 geometry records (lines, rounded rects, circles, triangles, quads,
   beziers, arcs, pies: the G2 rasterizer, `geom.c`) and IMAGE/TEXT_CACHED/
@@ -131,8 +134,8 @@ Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-23.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
-| `rayneo-io-glassly-cfw-23-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
+| `rayneo-io-glassly-cfw-24.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
+| `rayneo-io-glassly-cfw-24-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
 | `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
 | `rayneo-io-stock-1.0.7.22.ota.zip` | the stock step from 1.0.4.12 to 1.0.8.13, made with `tools/ota_pack.py repack-stock` from the RayNeo download (SHA-256 `2f040d67…b78b`); `build_cfw.sh` does not build it |
 | `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |
@@ -187,6 +190,7 @@ python3 tools/check_arm_link.py               # stock receive code -> module (Un
 python3 tools/check_arm_uplink.py             # queued replies through the 1.0.8.13 sender (Unicorn)
 python3 tools/check_arm_restore.py            # same-version stock offer and manifest (Unicorn)
 python3 tools/check_arm_display.py            # stock screen power code with a page open (Unicorn)
+python3 tools/check_arm_mic.py                # stock remote microphone open with and without the gate patch (Unicorn)
 cd tools/suite && swift run rayneo-io-suite   # on the glasses: link, cfw, page, scene (after every flash)
 ```
 

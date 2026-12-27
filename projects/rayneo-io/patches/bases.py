@@ -35,8 +35,8 @@ class Base:
     branches: tuple
     lcdc_sites: tuple
     lcdc_target: int
+    mic_gate: tuple
     shim: tuple = None
-    mic_gate: int = None
 
 
 CURRENT = Base(
@@ -194,6 +194,7 @@ CURRENT = Base(
     ),
     lcdc_sites=(0x10620F76, 0x1062102C),
     lcdc_target=0x1061EE19,
+    mic_gate=(0x105538EC, 0x1055172E),
 )
 
 LEGACY = Base(
@@ -350,8 +351,8 @@ LEGACY = Base(
     ),
     lcdc_sites=(0x10755DB2, 0x10755E68),
     lcdc_target=0x10754035,
+    mic_gate=(0x106BAF2A, 0x106B92D2),
     shim=(0x106D9D1A, bytes.fromhex("00241f48204b84610360")),
-    mic_gate=0x106BAF2A,
 )
 
 BASES = (CURRENT, LEGACY)

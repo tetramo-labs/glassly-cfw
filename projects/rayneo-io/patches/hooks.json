@@ -1,13 +1,13 @@
 {
   "base": "nuttx_ap.bin (Strix OS 1.0.8.13)",
-  "revision": "GLASSLYCFW-IO/23",
+  "revision": "GLASSLYCFW-IO/24",
   "ap_load_base": "0x10190000",
   "partition_capacity": "0x9f0000",
   "size_ceiling_bytes": 9600000,
   "build_info_footer": "1d3457be00001930",
   "module_va": "0x10a82780",
   "module_bytes": 82116,
-  "ap_sha256": "93203b70673c4381511b36f4c5fea6a74ff5978a810ff881b328507978c4ca96",
+  "ap_sha256": "4b37b7e51e5090f4dd4c13a0735eb934822a61f8b2bb3e8ec671ceacec672146",
   "hooks": [
     {
       "site": "0x1068eaa0",
@@ -155,6 +155,13 @@
       "old": "fdf7f4fe",
       "new": "68f0acf2",
       "purpose": "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)"
+    },
+    {
+      "site": "0x105538ee",
+      "len": 2,
+      "old": "0020",
+      "new": "0120",
+      "purpose": "StateMonitorAdapter::isRemoteAudioStreamAllowed: return 1 (remote mic stream allowed)"
     }
   ]
 }

@@ -329,12 +329,15 @@ def build_ap(ap, src=None):
     for site in base.lcdc_sites:
         patch(site, _branch_bytes(site, base.lcdc_target, link=True), call(site, "cfw_lcdc_hook"),
               "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)")
-    if base.mic_gate:
-        at = base.mic_gate - BASE
-        if ap[at:at + len(MIC_GATE_STOCK)] != MIC_GATE_STOCK:
-            raise BuildError("isRemoteAudioStreamAllowed is not the expected `return 0` stub")
-        patch(base.mic_gate + 2, MIC_GATE_STOCK[2:4], MIC_GATE_OPEN,
-              "StateMonitorAdapter::isRemoteAudioStreamAllowed: return 1 (remote mic stream allowed)")
+    mic_gate, mic_gate_call = base.mic_gate
+    at = mic_gate - BASE
+    if ap[at:at + len(MIC_GATE_STOCK)] != MIC_GATE_STOCK:
+        raise BuildError("isRemoteAudioStreamAllowed is not the expected `return 0` stub")
+    at = mic_gate_call - BASE
+    if ap[at:at + 4] != _branch_bytes(mic_gate_call, mic_gate | 1, True):
+        raise BuildError(f"AudioAdapter::openRemoteAudioStream does not call the microphone gate at {mic_gate_call:#x}")
+    patch(mic_gate + 2, MIC_GATE_STOCK[2:4], MIC_GATE_OPEN,
+          "StateMonitorAdapter::isRemoteAudioStreamAllowed: return 1 (remote mic stream allowed)")
     ops.extend(version_ops(ap, base))
 
     ops.append({"offset": len(ap) - len(FOOTER), "old": FOOTER.hex(), "new": "00" * len(FOOTER),

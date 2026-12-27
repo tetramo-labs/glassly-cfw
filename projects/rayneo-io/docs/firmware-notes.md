@@ -298,3 +298,23 @@ rectangles and rings as outer/inner even-odd contours, open strokes as
 flattened polylines through g_line_q4). Included after geom.c (one
 translation unit), before scene.c and anim.c.
 ```
+
+## Stock Strix OS 1.0.8.13
+
+```text
+Remote microphone stream: AudioAdapter::openRemoteAudioStream is 0x105516e4,
+its gate StateMonitorAdapter::isRemoteAudioStreamAllowed the `return 0` stub
+at 0x105538ec (callers 0x1055172e and 0x10551738 only). The control handler
+MessageProcessor::handleAudioStreamControl is 0x1055b840. The message name
+table starts at 0x103a1ae0; entry n names type n + 1.
+
+Version request (handshake command 0x11, handle_rnlink_dev_info_req at
+0x106763b0): while the glasses accept a new bond (pairing mode), a request
+whose bond tag 0x1B is 2 is logged as "in pair mode, reject connect." and the
+GATT link is dropped (0x106765f0 to 0x10676616). Any other tag is accepted in
+that mode, after 0x10675374 clears the stored bond when the tag is 1 or the
+phone id differs from the bonded one. Outside pairing mode the tag is not
+read, and a request is dropped only when the glasses are bonded to a
+different phone id ("already bonded %s, but not peer dev.", 0x10676650 to
+0x1067669a).
+```

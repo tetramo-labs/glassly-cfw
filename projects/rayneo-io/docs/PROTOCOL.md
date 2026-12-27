@@ -114,13 +114,13 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   lenses apply them in the same handler call; each lens acks and replies to
   the record addressed to it.
 * IDENT: `ver=22`, `w=540`, `h=220`, `maxChunk=240`, `storeKiB` = 64..256 (revision 10 takes the largest of 256/192/128/96/64 KiB the heap grants; before it was a fixed 64), `revision=22`,
-  `flags = 0xDF` normally, `0xFF` in the 1.0.4.12 build. Flag bits: **bit0** = zlib COMPRESSED records
+  `flags = 0xFF` since revision 24 (`0xDF` in the 1.0.8.13 builds of revisions 21 to 23). Flag bits: **bit0** = zlib COMPRESSED records
   accepted (the stock inflater is used); **bit1** = raw packets accepted on
   business 0xF0; **bit2** = the heap context existed when IDENT was built
   (diagnostic; the phone only logs it); **bit3** = stereo (a scene per lens);
   **bit4** = the direct-framebuffer family is accepted (revision 7);
-  **bit5** = remote microphone support. The 1.0.8.13 build leaves this bit
-  clear and uses the stock microphone policy.
+  **bit5** = remote microphone support. The 1.0.8.13 builds of revisions 21 to 23
+  left this bit clear and used the stock microphone policy.
 * IDENT **bit6** = real head up/down events and HEAD_ANGLE control (revision 12).
 * IDENT **bit7** = the CFW's own head detector and the IMU stream (revision 16).
 * DIAG is a diagnostics reply the phone logs. `source` 1 = sent directly from

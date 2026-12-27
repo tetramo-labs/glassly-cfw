@@ -1,5 +1,8 @@
 # SAFETY — read before flashing
 
+**Revision 24 is experimental.** Its [microphone gate patch](V24.md) ran against
+the stock code in emulation only. Nobody has installed it.
+
 **Revision 23 is experimental.** The [reply queue fix](V23.md) ran against the
 stock sender in emulation only. The display remained black on a pair running
 v22 on Strix OS 1.0.8.13, despite the phone identifying the firmware.
@@ -44,7 +47,7 @@ Verified on this machine:
 * The OTA archive repacks deterministically. The offline protocol suites and
   simulated ARM link, sensor and display power checks pass.
 
-Hardware checks still needed for v23 include installation, boot, reconnect,
+Hardware checks still needed for v24 include the microphone and, as for v23, installation, boot, reconnect,
 IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 
 * There is **no verified recovery path**. If the glasses do not boot after
@@ -59,7 +62,7 @@ IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 * Keep the stock OTA matching the installed baseline. The build produces
   a stock repack for each updater. Recovery depends on a bootable device that still
   accepts OTA updates. A legacy v22 pair restored to 1.0.4.12. Restoring
-  stock 1.0.8.13 from either standard v22 or v23 remains unverified on hardware.
+  stock 1.0.8.13 from standard v22, v23 or v24 remains unverified on hardware.
 
 ## Scope
 

@@ -380,7 +380,7 @@ def build(source, strings, revision, out):
 
     hooks = []
     everywhere = branch_targets(disassemble(stock, LOAD))
-    for hook in profile.HOOKS:
+    for hook in (h for h in profile.HOOKS if revision >= h.get("since", 0)):
         at = hook["address"] - LOAD
         width = len(bytes.fromhex(hook["witness"]))
         nimo_ota.require(width == 8 or (width == 10 and hook["kind"] == "jump"), "Invalid hook width")

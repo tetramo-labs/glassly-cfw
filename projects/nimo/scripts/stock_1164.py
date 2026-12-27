@@ -40,6 +40,8 @@ HOOKS = [
      "target": "glassly_head_gate", "function": [0x0424B45C, 0x450], "replay": []},
     {"name": "imu-batch", "kind": "call", "address": 0x0424B51C, "witness": "eff09fcf8355c4dc",
      "target": "glassly_imu_gate", "function": [0x0424B45C, 0x450], "replay": ["lhu\ta1,-564(s0)"]},
+    {"name": "head-up-display-setting", "kind": "call", "address": 0x042A0CBE, "witness": "ef30d5da83477502",
+     "target": "glassly_head_up_gate", "function": [0x042A0C54, 0x182], "replay": ["lbu\ta5,39(a0)"], "since": 19},
 ]
 
 FRAMEBUFFERS = (0x020358C4, 0x0205A764)

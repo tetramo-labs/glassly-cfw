@@ -59,6 +59,7 @@ STACK_TOP = ROUTER_STACK[1]
 RETURN = 0x05000000
 FAKE_FLUSH = 0x05001000
 MUTEX, SCREEN, TIMER, LIGHT_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300
+SETTINGS, HEAD_UP_DISPLAY = 0x02090400, 39
 LIGHT_RELAY = 0x7E2D
 W, H, STRIDE = 540, 280, 270
 FB_BYTES = 0x12750
@@ -129,6 +130,7 @@ class Release1164:
         "critical_enter": 0x042094FE, "critical_exit": 0x04209510, "ancs_intake": 0x042D0B7C,
         "head_callback": 0x0420A128, "still_reset": 0x042A02F8, "imu_copy": 0x0424B214,
         "light_read": 0x0420AA80, "light_power": 0x0420A930, "display_wake": 0x04286138,
+        "settings": 0x041F4A6A,
     }
     LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x02012C07, 0x02013593, 0x02013AAE
     HW_HEAP_FREE = 194_520 - 67_664
@@ -193,6 +195,8 @@ class Machine:
         self.uc.mem_write(LOAD, body)
         stops = [hw.ROUTER_UNROUTED, hw.ROUTER_EPILOGUE, hw.KICK_REJOIN, hw.KICK_TAIL, hw.UI_DISPATCH_REJOIN, hw.ANCS_WHITELIST_REJOIN,
                  hw.ANCS_INTAKE_RETURN]
+        self.hook_returns = [int(h["returns"], 16) for h in report["hooks"] if h["name"] == "head-up-display-setting"]
+        stops += self.hook_returns
         pages = sorted({a & ~0xFFF for a in [*hw.STOCK.values(), *stops]} - {RAM & ~0xFFF})
         for page in pages:
             if not RAM <= page < RAM + RAM_SIZE and not body_page <= page < end_page:
@@ -237,7 +241,8 @@ class Machine:
             (hw.FB_BACK, hw.FB_BACK + 1, True), (hw.FB_FRONT, hw.FB_FRONT + 1, True),
             (hw.LIGHT_POWERED, hw.LIGHT_POWERED + 1, False), (hw.LIGHT_WANTED, hw.LIGHT_WANTED + 1, False),
             (hw.LIGHT_FACTORY, hw.LIGHT_FACTORY + 1, False),
-            (hw.FB, hw.FB + FB_BYTES, True), (hw.FB + FB_BYTES, hw.FB + 2 * FB_BYTES, False)]
+            (hw.FB, hw.FB + FB_BYTES, True), (hw.FB + FB_BYTES, hw.FB + 2 * FB_BYTES, False),
+            (SETTINGS + HEAD_UP_DISPLAY, SETTINGS + HEAD_UP_DISPLAY + 1, False)]
         self.tick_ms = 10
         for address in [*hw.STOCK.values(), RETURN, FAKE_FLUSH, *stops]:
             self.uc.hook_add(u.UC_HOOK_CODE, self.stub, begin=address, end=address)
@@ -440,6 +445,8 @@ class Machine:
             self.wakes += 1
         elif name in ("head_callback", "imu_copy"):
             self.stock_args.append((name, a[0], a[1]))
+        elif name == "settings":
+            result = SETTINGS
         elif name == "critical_enter":
             self.critical += 1
         elif name == "critical_exit":
@@ -460,7 +467,7 @@ class Machine:
         self.uc.emu_start(function, until, count=50_000_000)
         pc = self.pc()
         if pc in (RETURN, hw.ROUTER_UNROUTED, hw.ROUTER_EPILOGUE, hw.KICK_REJOIN, hw.KICK_TAIL, hw.UI_DISPATCH_REJOIN,
-                  hw.ANCS_WHITELIST_REJOIN, hw.ANCS_INTAKE_RETURN):
+                  hw.ANCS_WHITELIST_REJOIN, hw.ANCS_INTAKE_RETURN, *self.hook_returns):
             self.stopped_at = pc
         check(self.stopped_at is not None, f"call to {function:#x} did not return (pc {pc:#x})")
         check(self.critical == 0, "returned inside a critical section")
@@ -1054,6 +1061,32 @@ def test_right(build):
     demo_session(build, False)
 
 
+@test("v19: stock reads its head-up display setting as off while the display is owned")
+def test_head_up_gate(build):
+    m = Machine(build)
+    hook = next(h for h in m.report["hooks"] if h["name"] == "head-up-display-setting")
+    site, rejoin = int(hook["address"], 16), int(hook["returns"], 16)
+    check(int(hook["target_address"], 16) == m.symbols["glassly_head_up_gate"], "hook reaches the head-up gate")
+    saved = {x: 0x4000 + x for x in (8, 9, 18, 19, 20)}
+
+    def stock_reads(setting, start=m.symbols["glassly_head_up_gate"], until=RETURN):
+        m.uc.mem_write(SETTINGS + HEAD_UP_DISPLAY, bytes([setting]))
+        m.set(15, 0xAA)
+        m.call(start, regs=saved, until=until)
+        check(m.pc() == until and m.reg(2) == STACK_TOP, "head-up gate returns with the stack as it found it")
+        check(all(m.reg(x) == v for x, v in saved.items()), "callee-saved registers through the head-up gate")
+        check(m.reg(10) == SETTINGS and m.calls[-1] == "settings", "the stock settings call is replayed")
+        return m.reg(15)
+
+    check(stock_reads(1) == 1 and stock_reads(0) == 0, "not owned: the stock setting passes through")
+    check(stock_reads(1, site, rejoin) == 1, "not owned: the patched site rejoins stock with the setting")
+    check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+    check(stock_reads(1) == 0 and stock_reads(1, site, rejoin) == 0, "owned: stock takes its setting-off path")
+    check(stock_reads(0) == 0, "owned: a setting that is already off stays off")
+    check(m.command(0x22)[2][:1] == b"\0", "release")
+    check(stock_reads(1) == 1, "released: the stock setting passes through again")
+
+
 @test("v14: a black canvas lets the display go off, content wakes it, the lease renews and runs out")
 def test_dark_and_lease(build):
     m = Machine(build, False)
@@ -1381,6 +1414,8 @@ def main():
         tests[:0] = [test_store_sizes, test_compact_font]
     if revision >= 18:
         tests.insert(0, test_panel_recovery)
+    if revision >= 19:
+        tests.insert(0, test_head_up_gate)
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

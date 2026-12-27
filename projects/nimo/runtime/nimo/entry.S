@@ -10,6 +10,8 @@
 #define STILL_RESET 0x042a02f8
 #define IMU_COPY 0x0424b214
 #define IMU_COUNT -564
+#define STOCK_SETTINGS 0x041f4a6a
+#define HEAD_UP_DISPLAY 39
 #else
 #define KICK_OFFSET 1157
 #define KICK_REJOIN 0x041f7044
@@ -214,3 +216,20 @@ glassly_imu_gate:
     lhu     a1, IMU_COUNT(s0)
     ret
 
+#if defined(NIMO_1164) && GLASSLY_CFW_REVISION >= 19
+    .balign 4
+    .globl glassly_head_up_gate
+glassly_head_up_gate:
+    addi    sp, sp, -16
+    sw      ra, 12(sp)
+    li      t1, STOCK_SETTINGS
+    jalr    ra, t1, 0
+    lbu     a5, HEAD_UP_DISPLAY(a0)
+    li      t0, NIMO_RAM_BASE
+    lbu     t1, NIMO_RAM_OWNED(t0)
+    beqz    t1, 11f
+    li      a5, 0
+11: lw      ra, 12(sp)
+    addi    sp, sp, 16
+    ret
+#endif

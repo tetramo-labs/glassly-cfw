@@ -1,12 +1,39 @@
 # NIMO runtime (GLASSLYCFW/3 and later)
 
-Revisions 17 and 18 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
+Revisions 17 to 19 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
 supersede the addresses below for that base.
 
 Revisions 3 through 16 target the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
 the firmware Nimo-4026 runs. Same approach as the MemoMind CFW: a freestanding
 RV32 blob appended to the application partition, entered from byte-guarded
 patches of stock call sites, binding stock functions by address.
+
+## Revision 19
+
+On revision 18 a head-up re-powers the panel behind a black Glassly screen for about three
+seconds and leaves the stock low-power state, because the stock head handler wakes the display
+whenever its head-up display setting is on. [The stock notes](firmware-notes.md#display-power-on-stock-1164)
+give the addresses.
+
+The stock head-up handler at `0x042a0c54` reads the setting with the call and load at
+`0x042a0cbe`. Revision 19 replaces those eight bytes with a call to `glassly_head_up_gate`.
+The gate makes the same stock settings call (`0x041f4a6a`), loads byte 39 into a5 and clears it
+while the runtime owns the display. It returns to `0x042a0cc6`. Stock then takes the path it
+takes with the setting off: it records the head position and skips presence, the wake and the
+head-up screen. The setting itself is not written. With the display released the gate returns
+the stored value, so the stock head-up screen works as before.
+
+The head gate and the input lease are unchanged, so head-up (86) and head-down (87) still
+reach the phone. A scene the phone sends in answer wakes the panel through the revision 18
+path. A touch on the arm that is not the master still wakes the panel through the stock
+dispatcher.
+
+The hook is listed with `"since": 19` in [the 1.1.6.4 profile](../scripts/stock_1164.py), and
+revision 18 still builds byte for byte. The [offline manifest](../analysis/cfw19-manifest.json)
+records the build. The RV32 test runs the gate and the patched stock site with the display
+released, owned and released again, and checks the registers stock keeps across the call. It
+does not run the stock handler past the hook, and nothing here has run on glasses.
+[Hardware checks](../tests/hardware/steps-19.json) remain pending.
 
 ## Revision 18
 

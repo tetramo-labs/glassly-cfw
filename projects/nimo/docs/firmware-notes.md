@@ -210,9 +210,14 @@ callback (pointer 0x02012940, 0x042482bc), which raises events 0x80 and
 0x81; 0x04248dfe handles them with 0x042a0c54 (up) and 0x042a0dd6 (down).
 A head-up with the head-up display setting on (settings byte 39) calls
 presence, publishes the event and, when the display is off, the wake with
-src 1. With the setting off it returns before any of that. The head sensor
-setup (0x0424bd60) reads the same settings byte as its enable, so head
-events are expected to stop with the setting off.
+src 1. With the setting off it records the head position and returns
+before any of that. The callback keeps the last four results (0x041dce10)
+before it raises an event.
+
+Head-up display setting. The setter 0x041d98ba stores a changed value in
+byte 39 and calls 0x041d8a7c. The head sensor setup (0x0424bd60, called
+once at boot from 0x0420a970) passes the same byte to 0x020041d4 with id
+224 and logs it as "en".
 ```
 
 What follows for the runtime, by reading only:
@@ -224,10 +229,12 @@ What follows for the runtime, by reading only:
   and powers the panel on. The panel shows the black canvas until three more seconds have passed. The
   input gate holds back only the UI message, which is not what wakes the panel.
 - A touch on the arm that is not the master reaches its stock dispatcher, whose touch path also wakes.
-- Not established: whether a powered panel that shows black gives off visible light, and how often
-  this happens in normal wear. The Glassly App logs `NIMO: idle display` lines with the panel state
+- Not established: whether a powered panel that shows black gives off visible light, how often
+  this happens in normal wear, and whether the head sensor stops sampling or reporting while the
+  setting is off. The Glassly App logs `NIMO: idle display` lines with the panel state
   after a blank frame and after a head-up to answer the second.
 
-Not built: a revision in which the head gate keeps the stock callback from waking the panel while
-the runtime owns the display. Skipping the callback would also leave the stock head state stale after
-a release, so the wake itself is the better place to stop.
+GLASSLYCFW/19 hooks the read of the setting at 0x042a0cbe so that stock sees it as off while the
+runtime owns the display; [the runtime notes](runtime.md#revision-19) describe the gate. Skipping the
+stock callback in the head gate was the other option. It would leave the callback's history and the
+recorded head position stale after a release.

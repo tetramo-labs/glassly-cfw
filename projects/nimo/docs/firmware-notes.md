@@ -169,3 +169,65 @@ lacks returns -1 with the pixels and dirty unchanged. Glyphs are clipped to
 target; the box they cover is added to dirty as one entry (the last
 entry grows instead of filling the list). No allocation; user is unused.
 ```
+
+## Display power on stock 1.1.6.4
+
+Read on 2026-12-26 from the disassembly of the 1.1.6.4 Release image (db4148), after a wearer on
+GLASSLYCFW/18 reported coloured streaks with nothing on the display and poor battery. Nothing in this
+section has been seen on glasses.
+
+```text
+Auto-off tick 0x04284f14. Registered with the time module (0x041f57b4, ten
+callback slots) and run once a second. While the display is on (0x04204f5c)
+and the lit flag (gp+44, 0x02012154) is clear it counts in 0x02013554; any
+other tick zeroes the count. At 3 it runs 0x04284680 through 0x042198bc,
+which powers the panel off (0x04204f2a) when the generation 0x02013540 is
+unchanged, the hold flag 0x02013565 is clear, the lit flag is still clear
+and 0x0428439c (power transition flags 0x02013550 and 0x02013545) answers 0.
+0x04284660 then asks for the static state. With the display off and the lit
+flag set, the same tick posts UI message 177, a wake request.
+
+Hold flag 0x02013565. Written only by 0x04284eea(on), called from
+0x04225f44 and 0x0422610c (a stock feature, not identified). The runtime
+never writes it.
+
+Cancel 0x042843e0(reason). Adds one to the generation and zeroes the count.
+
+Static state. 0x04284610(static) posts message 41; its handler 0x04285422
+stores the state in 0x02013564 and calls 0x04200e2c(!static), the Bluetooth
+policy. Presence (0x04285380) leaves the state: cancel with reason 4, then
+static 0.
+
+Wake 0x04285efa(src), wrappers 0x04286138 (src 1) and 0x04286128 (src 0).
+Refused by 0x04285e78 while the critical battery blank is armed. Otherwise
+cancel with reason 3, static 0 and the panel on. The src 1 wrapper has 13
+callers, among them the touch path of the UI dispatcher (0x0421dcd8), the
+head handler (0x042a0da8) and the relay between the arms (0x042c625a,
+0x042c62d2, 0x042c6a32).
+
+Head. The detector's result goes through the head gate to the stock
+callback (pointer 0x02012940, 0x042482bc), which raises events 0x80 and
+0x81; 0x04248dfe handles them with 0x042a0c54 (up) and 0x042a0dd6 (down).
+A head-up with the head-up display setting on (settings byte 39) calls
+presence, publishes the event and, when the display is off, the wake with
+src 1. With the setting off it returns before any of that. The head sensor
+setup (0x0424bd60) reads the same settings byte as its enable, so head
+events are expected to stop with the setting off.
+```
+
+What follows for the runtime, by reading only:
+
+- While the runtime owns the display and the canvas is black, the lit flag stays clear and the panel
+  goes off after three seconds. The stock firmware then enters its static state.
+- The head gate runs the stock callback whether or not the runtime owns the display, and the Glassly
+  App turns the head-up display setting on at every connect. So each head-up leaves the static state
+  and powers the panel on. The panel shows the black canvas until three more seconds have passed. The
+  input gate holds back only the UI message, which is not what wakes the panel.
+- A touch on the arm that is not the master reaches its stock dispatcher, whose touch path also wakes.
+- Not established: whether a powered panel that shows black gives off visible light, and how often
+  this happens in normal wear. The Glassly App logs `NIMO: idle display` lines with the panel state
+  after a blank frame and after a head-up to answer the second.
+
+Not built: a revision in which the head gate keeps the stock callback from waking the panel while
+the runtime owns the display. Skipping the callback would also leave the stock head state stale after
+a release, so the wake itself is the better place to stop.

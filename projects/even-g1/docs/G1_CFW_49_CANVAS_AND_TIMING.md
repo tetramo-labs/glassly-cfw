@@ -3,6 +3,13 @@
 G1CFW/50 adds LZ4-compressed STREAM messages on top of this (see the protocol
 document's STREAM section); everything below still applies.
 
+G1CFW/61 changes three things described below: a tween frame pushes up to
+eight row bands instead of one rectangle, the tween clock stands still while
+the panel powers up and redraws, and content that arrives while the panel is
+off wakes it on the BLE thread instead of waiting for the 200 ms checker
+pass. The protocol document's OBJ_ANIM and panel sections have the rules. Not
+tested on glasses.
+
 Revision 49 is stock 1.6.3 with two changes. It passes the offline suite
 (90 tests, the ASan/UBSan host test and the shapes-suite replay) and has not
 been flashed.

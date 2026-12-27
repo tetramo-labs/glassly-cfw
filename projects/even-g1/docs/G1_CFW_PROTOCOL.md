@@ -317,9 +317,13 @@ engine or shape records, so showing a scene again costs one SHOW.
   `frames` 0 applies the targets at once. From G1CFW/49 progress is elapsed
   time over `frames x period_ms`, counted from one period before the OBJ_ANIM
   ran: a frame that takes longer than the period skips ahead, so a glide ends
-  on time. Entries merge into the running
+  on time. From G1CFW/61 that clock stands still while the panel powers up
+  and while a wake or repeat push redraws the whole frame, so a tween that
+  was running when the panel came on continues from where it was instead of
+  skipping the part nobody saw. Entries merge into the running
   set by object id, so an ANIM for one object never disturbs another's
-  glide; up to 16 objects animate at a time (`0B` when the set is full).
+  glide; up to 20 objects animate at a time (16 before G1CFW/61; `0B` when
+  the set is full).
   Easing 0 linear, 1 smoothstep, 2 ease-out, 3 ease-in, or `80` (G1CFW/40)
   for a CSS cubic-bezier whose four control bytes `x1 y1 x2 y2` (0-255 for
   0.0-1.0, g2flash's curve encoding: ease `40 1A 40 FF`, ease-in-out
@@ -333,7 +337,12 @@ engine or shape records, so showing a scene again costs one SHOW.
   (kind-4 shapes have a type-aware box with a stroke margin of `width + 2`;
   from G1CFW/54 paths and rotated shapes are boxed by the edges they are
   drawn from instead of forcing a whole-canvas push); a kind-3 shapes object
-  has no box and forces a whole-frame push. (G1CFW/17 to /37 took fixed 8-byte glide
+  has no box and forces a whole-frame push. From G1CFW/61 the boxes are
+  no longer joined into one rectangle: boxes whose rows lie within 8 rows of
+  each other share a band, up to eight bands are kept (a ninth joins the band
+  nearest to it), and each band is composed and pushed on its own with its
+  own columns. Two objects far apart therefore cost their own rows, not the
+  rows between them. `frames` 0 entries push the same way. (G1CFW/17 to /37 took fixed 8-byte glide
   entries `id, tx, ty, frames, easing`.)
 - `26` ANIM_STATE: reply `[active][period_ms][ticks:u32][full_pushes:u32][frame_ms:u16]`
   (`frame_ms`, G1CFW/49: compose and push time of the last tween frame).
@@ -617,7 +626,8 @@ connection pointer at `0x20007ef4`, cleared by the disconnect callback): a
 microphone capture stops on the first pass without a central, and after
 150 passes (30 s) the SHOW list and tweens are dropped and a worn panel goes
 off. With bit 5, the panel bit 5 switched off comes back on the pass after
-content arrives, also in the wear dead band.
+content arrives (with the content itself from G1CFW/61), also in the wear
+dead band.
 From G1CFW/59 a worn event leaves an idle panel asleep. With bit 5 set,
 a blank canvas also powers down in mode 4 after eight passes (1.6 s).
 A visible frame still gets the 20 s wear grace. The first pass without a
@@ -627,6 +637,19 @@ instead of on. The IPC handler then writes `0x46` (worn) over every radio-link
 report, about six seconds apart, so the mode never reaches 4 and no threshold
 turns the panel off. The case, deep sleep, a blank canvas (bit 5) and 30 s
 without a phone still do.
+From G1CFW/61 content does not wait for the pass. When a drawing or object
+command (`01`-`03`, `06`, `08`-`0B`, `0D`, `20`-`22`, `24`, `25`) or a STREAM packet
+finds the panel off and leaves something to show (a shown object or a direct
+draw, or bit 5 clear), the CFW runs the pass's own decision at once on the BLE
+thread, after the reply has gone out: same modes, same thresholds, same hold,
+nothing counted towards the 20 s wait. A panel that the pass would have lit up
+to 200 ms later lights now; one the pass would leave dark (mode 4, the case,
+deep sleep, a low wear word, a hold, bit 4) stays dark. The command's own
+reply is unchanged: a SHOW that met the panel off still answers `04`, and the
+frame goes out with the wake push. PANEL 9 and INPUT_CONTROL still wait for
+the pass. Power changes from the pass, the events and this path now take the
+stock LCD mutex, so two threads cannot run the panel callbacks at once or
+while a frame is being pushed.
 PANEL (`05`) still works for manual control.
 - `32` INPUT_EVENT: unsolicited `F0 32 00 [class][code][count:u16]`, class 0
   gesture, class 1 stock event, from the temple that produced it. The host

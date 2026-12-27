@@ -163,3 +163,42 @@ relay's record format (SOURCE, APP, then the attributes the stock
 requests; the phone fills in 4, 6 and 7 empty); without one it is dropped, so the
 stock popup never draws over the scene. Actions (op 4) are refused.
 ```
+
+## Stock frame push and panel power (1.6.3, read 2026-12-27 for G1CFW/61)
+
+```text
+The frame push at 0x4abd0 (FW_REFLASH_FB) returns -1 at once while the
+panel's powered word (panel + 0x35c) is 0. Otherwise it walks rows y0..y1
+and sends each row as its own SPI transaction: it writes a 5-byte header
+(02, three address bytes holding row << 10 | column, ff) over the frame
+bytes just before the row's first pushed byte, takes the LCD mutex
+(k_mutex_lock 0x75660, wait forever; the same mutex FW_LCD_LOCK takes),
+writes header + (x1 - x0) / 2 bytes through the SPI device's write entry,
+unlocks (0x75800) and puts the overwritten frame bytes back. After the
+last row it sends command 0x97 (0x80ece) and waits 1 ms (0x80ec4). So one
+push costs a transaction per row (the header plus that row's bytes) and
+about 1 ms per call; rows between two changed areas are paid for in full.
+```
+
+```text
+Panel callbacks in the panel context, 1.6.3: off 0x4a720, suspend
+0x4a780, on 0x4a7cc, resume 0x4a8ac. resume returns -1 when bit 8 of the
+halfword at panel + 0x504 is clear, and also when the powered word is
+already set. Past those checks, with the rail flag at panel - 0x48 set
+it runs the driver resume (0x4aef0) and the panel id read (0x4afdc),
+which takes the LCD mutex itself; with the rail flag clear it calls on
+and then 0x4a830 with the byte at panel + 0x369. on returns 0 without
+doing anything when the rail flag is already set. panel init (0x80e50)
+calls the clear hook at 0x80d76 (cfw_panel_init_clear), which also takes
+the LCD mutex. The mutex is a k_mutex, so the owner may
+take it again: G1CFW/61 holds it around the callbacks to keep the BLE
+thread, the work-mode checker and the event poster from switching the
+panel at the same time or during a push.
+```
+
+```text
+The display thread (entry 0x4c460, the loop that calls the refresh handler
+at 0x4c238) is created at 0x4c7ac with a 0x1400-byte (5,120) stack at
+0x200293e0 and priority -14. A G1CFW/61 tween frame is 32 bytes deeper on
+it than a /60 one (the band loop's frame under the tick).
+```

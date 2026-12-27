@@ -167,12 +167,19 @@ static void host_panel_wait(uint32_t ms)
     if (host_lcd_depth <= 0 || ms != 1 || !panel_sync_busy) panel_order_errors++;
     panel_sync_busy = 0;
 }
-static uint32_t reflash_cost_ticks;
+static uint32_t reflash_cost_ticks, row_cost_ticks, frame_cost_ticks;
+static int push_log[8][4], pushes_logged;
 static int host_reflash(int col, int row, int x0, int y0, int x1, int y1)
 {
     reflash_calls++;
-    host_ticks += reflash_cost_ticks;
     if (y0 < 0 || y1 > 199 || y0 > y1) abort();
+    host_ticks += reflash_cost_ticks + frame_cost_ticks + row_cost_ticks * (uint32_t)(y1 - y0 + 1);
+    frame_cost_ticks = 0;
+    if (pushes_logged < 8) {
+        int pushed[4] = { x0, x1, row + y0, row + y1 };
+        memcpy(push_log[pushes_logged], pushed, sizeof pushed);
+    }
+    pushes_logged++;
     if (host_lcd_depth <= 0) host_unlocked_pushes++;
     int r[6] = { col, row, x0, y0, x1, y1 };
     memcpy(last_rect, r, sizeof r);
@@ -205,7 +212,8 @@ static int panel_cb_calls;
 static int host_panel_on(uint8_t *panel) { panel_cb_calls++; *(int *)(panel + FW_PANEL_POWERED) = 1; return 0; }
 static int host_panel_off(uint8_t *panel) { panel_cb_calls++; *(int *)(panel + FW_PANEL_POWERED) = 0; return 0; }
 static int resume_calls, suspend_calls, resume_refuses;
-static int host_panel_resume(uint8_t *panel) { panel_cb_calls++; resume_calls++; if (resume_refuses) return -1; *(int *)(panel + FW_PANEL_POWERED) = 1; return 0; }
+static uint32_t panel_wake_cost_ticks;
+static int host_panel_resume(uint8_t *panel) { panel_cb_calls++; resume_calls++; host_ticks += panel_wake_cost_ticks; if (resume_refuses) return -1; *(int *)(panel + FW_PANEL_POWERED) = 1; return 0; }
 static int host_panel_suspend(uint8_t *panel) { panel_cb_calls++; suspend_calls++; *(int *)(panel + FW_PANEL_POWERED) = 0; return 0; }
 static int jbd_resume_calls, jbd_suspend_calls;
 static int host_jbd_resume(uint8_t *panel) { (void)panel; panel_cb_calls++; jbd_resume_calls++; return 0; }
@@ -297,6 +305,21 @@ static int count_level(int x0, int y0, int x1, int y1, int level)
     int n = 0;
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) if (px(x, y) == level) n++;
     return n;
+}
+
+static int pushed(int x0, int x1, int row0, int row1)
+{
+    for (int i = 0; i < pushes_logged && i < 8; i++) {
+        if (push_log[i][0] == x0 && push_log[i][1] == x1 && push_log[i][2] == row0 && push_log[i][3] == row1) return 1;
+    }
+    return 0;
+}
+
+static int put_rect(int id, int x, int y, int w, int h, int level)
+{
+    uint8_t put[] = { 0xF0, 0x20, (uint8_t)id, 0, 1, 0, 2, 0x01, (uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8),
+                      (uint8_t)w, (uint8_t)(w >> 8), (uint8_t)h, (uint8_t)(h >> 8), 0, 0, (uint8_t)level, 0, 0 };
+    return send_packet(put, sizeof put) == 0 && last_reply[2] == CFW_OK;
 }
 
 static int dirty_matches_full(void)
@@ -474,7 +497,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/60", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/61", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     const uint8_t only_sid[] = { 0xF0 };
     CHECK(send_packet(only_sid, 1) == 0 && last_reply[2] == CFW_BAD_LENGTH);
@@ -1057,9 +1080,9 @@ int main(int argc, char **argv)
     cfw_display_tick(state, 0x10, 0, 2);
     CHECK(send_packet(astate, sizeof astate) == 0 && last_reply[3] == 0 && px(100, 100) == 8);
     CHECK(send_packet(show68, sizeof show68) == 0 && last_reply[2] == CFW_OK && px(100, 100) == 15 && px(500, 100) == 0);
-    uint8_t many[2 + 2 + 17 * 8];
-    many[0] = 0xF0; many[1] = 0x25; many[2] = 0; many[3] = 17;
-    for (int i = 0; i < 17; i++) {
+    uint8_t many[2 + 2 + 21 * 8];
+    many[0] = 0xF0; many[1] = 0x25; many[2] = 0; many[3] = 21;
+    for (int i = 0; i < 21; i++) {
         uint8_t dot[sizeof o6];
         memcpy(dot, o6, sizeof o6); dot[2] = (uint8_t)(20 + i); dot[12] = (uint8_t)(10 + i); dot[16] = 2;
         CHECK(send_packet(dot, sizeof dot) == 0 && last_reply[2] == CFW_OK);
@@ -1067,9 +1090,10 @@ int main(int argc, char **argv)
         e[0] = (uint8_t)(20 + i); e[1] = 0; e[2] = 0x01; e[3] = 0; e[4] = 2; e[5] = 0; e[6] = 200; e[7] = 0;
     }
     CHECK(send_packet(many, sizeof many) == 0 && last_reply[2] == CFW_NO_MEMORY);
-    many[3] = 16;
+    many[3] = 20;
     CHECK(send_packet(many, sizeof many - 8) == 0 && last_reply[2] == CFW_OK);
     CHECK(send_packet(astate, sizeof astate) == 0 && last_reply[3] == 1);
+    CHECK(host_ram2[0] == 0 && host_ram2[sizeof host_ram2 - 1] == 0);
     const uint8_t hide_all[] = { 0xF0, 0x22, 0x00 };
     CHECK(send_packet(hide_all, sizeof hide_all) == 0 && last_reply[2] == CFW_OK);
     CHECK(send_packet(astate, sizeof astate) == 0 && last_reply[3] == 0);
@@ -1652,21 +1676,21 @@ int main(int argc, char **argv)
     CHECK(send_packet(show_low, sizeof show_low) == 0 && last_reply[2] == CFW_OK);
     uint8_t glide_slow[] = { 0xF0, 0x25, 33, 1, 51, 0, 0x02, 0x00, 10, 0, 0xFA, 0x00 };
     CHECK(send_packet(glide_slow, sizeof glide_slow) == 0 && last_reply[2] == CFW_OK);
-    reflash_cost_ticks = 50u * 32768u / 1000u;
     uint32_t slow_start = host_ticks;
     int slow_ticks = 0;
     while (cfw_animation()->active && slow_ticks < 40) {
+        frame_cost_ticks = 50u * 32768u / 1000u;
         cfw_display_tick(state, 0x10, 0, 2);
         slow_ticks++;
     }
     uint32_t slow_ms = (host_ticks - slow_start) * 1000u / 32768u;
-    reflash_cost_ticks = 0;
+    frame_cost_ticks = 0;
     CHECK(slow_ticks >= 5 && slow_ticks <= 8 && slow_ms >= 280 && slow_ms <= 400 && last_sleep == (int)CFW_TICK_REST);
     CHECK(panel_cache[350 * 320 + 10] == 0x99 && cfw_animation()->frame_ms >= 49 && cfw_animation()->frame_ms <= 50);
     CHECK(send_packet(glide_low, sizeof glide_low) == 0 && last_reply[2] == CFW_OK);
-    reflash_cost_ticks = 10u * 32768u / 1000u;
+    frame_cost_ticks = 10u * 32768u / 1000u;
     cfw_display_tick(state, 0x10, 0, 2);
-    reflash_cost_ticks = 0;
+    frame_cost_ticks = 0;
     CHECK(last_sleep == 23 || last_sleep == 24);
     for (int i = 0; i < 4; i++) cfw_display_tick(state, 0x10, 0, 2);
     CHECK(!cfw_animation()->active);
@@ -1686,9 +1710,9 @@ int main(int argc, char **argv)
     post_calls = 0;
     CHECK(send_packet(glide_slow, sizeof glide_slow) == 0 && last_reply[2] == CFW_OK && post_calls == 1);
     cfw_display_tick(state, 0x10, 0, 2);
-    reflash_cost_ticks = 10u * 32768u / 1000u;
+    frame_cost_ticks = 10u * 32768u / 1000u;
     cfw_display_tick(state, 0x10, 0, 2);
-    reflash_cost_ticks = 0;
+    frame_cost_ticks = 0;
     CHECK(host_ticks < 0x10000u && post_calls == 3 && (last_sleep == 23 || last_sleep == 24));
     CHECK(cfw_animation()->frame_ms >= 9 && cfw_animation()->frame_ms <= 10);
     uint8_t level50[] = { 0xF0, 0x25, 0, 1, 50, 0, 0x00, 0x01, 1, 0, 5, 0 };
@@ -1970,6 +1994,199 @@ int main(int argc, char **argv)
     cfw_work_mode_tick();
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 1);
 
+    int *lit = (int *)(panel + FW_PANEL_POWERED);
+    int top = *(int *)(panel + FW_PANEL_ROW_OFFSET);
+    cfw_input *wake_in = cfw_input_state();
+    CHECK(send_packet(in_blank, sizeof in_blank) == 0 && send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    cfw_display_tick(state, 0x10, 0, 2);
+    CHECK(*lit == 0 && wake_in->blanked == 1 && !cfw_animation()->repush);
+    int wake_calls = panel_cb_calls, wake_resumes = resume_calls;
+    uint8_t wake_autos = wake_in->panel_autos;
+    memset(panel_cache, 0, sizeof panel_cache);
+    post_calls = 0;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && last_reply[1] == 0x21 && last_reply[2] == CFW_PANEL_OFF);
+    CHECK(*lit == 1 && panel_cb_calls == wake_calls + 1 && resume_calls == wake_resumes + 1);
+    CHECK(wake_in->panel_autos == (uint8_t)(wake_autos + 1) && wake_in->blanked == 0 && wake_in->push_ticks == 0);
+    CHECK(cfw_animation()->repush == 1 && post_calls == 1 && panel_cache[(top + 12) * 320 + 20] == 0);
+    cfw_display_tick(state, 0x10, 0, 2);
+    CHECK(panel_cache[(top + 12) * 320 + 20] == 0xCC && !panel_dark && !panel_order_errors && !cfw_animation()->repush);
+    cfw_work_mode_tick();
+    CHECK(*lit == 1 && panel_cb_calls == wake_calls + 1);
+
+    state[FW_STATE_WORK_MODE] = 4;
+    CHECK(send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    int dark_calls = panel_cb_calls;
+    CHECK(*lit == 0);
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && last_reply[2] == CFW_PANEL_OFF && *lit == 0 && panel_cb_calls == dark_calls);
+    cfw_work_mode_tick();
+    CHECK(*lit == 0 && panel_cb_calls == dark_calls);
+    state[FW_STATE_WORK_MODE] = 3;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 1 && panel_cb_calls == dark_calls + 1);
+
+    CHECK(send_packet(panel_hold, sizeof panel_hold) == 0 && *lit == 0);
+    dark_calls = panel_cb_calls;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    CHECK(send_packet(panel_release, sizeof panel_release) == 0 && last_reply[4] == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    cfw_work_mode_tick();
+    CHECK(*lit == 1);
+
+    uint8_t in_host_panel[] = { 0xF0, 0x30, 0x70 };
+    CHECK(send_packet(in_host_panel, sizeof in_host_panel) == 0 && send_packet(panel_force_off, sizeof panel_force_off) == 0 && *lit == 0);
+    dark_calls = panel_cb_calls;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    CHECK(send_packet(in_blank, sizeof in_blank) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 1);
+
+    cfw_work_mode(5);
+    state[FW_STATE_WORK_MODE] = 5;
+    dark_calls = panel_cb_calls;
+    CHECK(*lit == 0 && send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    state[FW_STATE_WORK_MODE] = 3;
+    host_wear_word = 55;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    host_wear_word = 40;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    host_wear_word = 56;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 1);
+
+    CHECK(send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    CHECK(*lit == 0 && wake_in->blanked == 1);
+    dark_calls = panel_cb_calls;
+    cfw_stock_event(6, 0, 0);
+    host_wear_word = 53;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && panel_cb_calls == dark_calls);
+    host_wear_word = 55;
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 1);
+
+    uint8_t in_blank_no_wear[] = { 0xF0, 0x30, 0xE0 };
+    host_wear_word = 66;
+    CHECK(send_packet(in_blank_no_wear, sizeof in_blank_no_wear) == 0 && send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    CHECK(*lit == 0 && state[FW_STATE_WEAR_DETECT] == 0);
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 1 && state[FW_STATE_WEAR_DETECT] == 0);
+    CHECK(send_packet(in_blank, sizeof in_blank) == 0);
+    cfw_work_mode_tick();
+    CHECK(*lit == 1 && state[FW_STATE_WEAR_DETECT] == 1);
+
+    CHECK(send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    CHECK(*lit == 0);
+    uint8_t stream_show[] = { 0xF0, 0x10, 0x00, 0x03, 9, 0, 0, 0, 0x21, 6, 0, 0x03, 2, 1, 0, 4, 0 };
+    uint16_t stream_crc = cfw_crc16(stream_show + 8, 9);
+    stream_show[6] = (uint8_t)stream_crc; stream_show[7] = (uint8_t)(stream_crc >> 8);
+    CHECK(send_packet(stream_show, sizeof stream_show) == 0 && last_reply[1] == 0x10 && last_reply[2] == CFW_PANEL_OFF && last_reply[4] == 1);
+    CHECK(cfw_objects()->shown_count == 2 && *lit == 1);
+    cfw_display_tick(state, 0x10, 0, 2);
+
+    CHECK(put_rect(60, 100, 20, 40, 10, 15) && send_packet(dhide, sizeof dhide) == 0);
+    for (unsigned i = 0; i < CFW_BLANK_TICKS; i++) cfw_work_mode_tick();
+    uint8_t slide[] = { 0xF0, 0x25, 33, 1, 60, 0, 0x01, 0x00, 10, 0, 200, 0 };
+    CHECK(send_packet(slide, sizeof slide) == 0 && last_reply[2] == CFW_OK && *lit == 0);
+    uint8_t show_slide[] = { 0xF0, 0x21, 0x03, 1, 60, 0 };
+    panel_wake_cost_ticks = 80u * 32768u / 1000u;
+    CHECK(send_packet(show_slide, sizeof show_slide) == 0 && *lit == 1);
+    cfw_work_mode_tick();
+    panel_wake_cost_ticks = 0;
+    const cfw_obj *slider = cfw_obj_find(cfw_objects(), 60);
+    frame_cost_ticks = 120u * 32768u / 1000u;
+    cfw_display_tick(state, 0x10, 0, 2);
+    CHECK(frame_cost_ticks == 0 && slider->p[0] >= 109 && slider->p[0] <= 111);
+    cfw_display_tick(state, 0x10, 0, 2);
+    CHECK(slider->p[0] >= 109 && slider->p[0] <= 112);
+    int slide_ticks = 2;
+    while (cfw_animation()->active && slide_ticks < 40) {
+        cfw_display_tick(state, 0x10, 0, 2);
+        slide_ticks++;
+    }
+    CHECK(slide_ticks >= 10 && slide_ticks <= 12 && slider->p[0] == 200);
+    CHECK(panel_cache[(top + 20) * 320 + 100] == 0xFF && panel_cache[(top + 20) * 320 + 99] == 0 && panel_cache[(top + 20) * 320 + 119] == 0xFF);
+
+    CHECK(put_rect(60, 100, 20, 40, 10, 15) && put_rect(61, 400, 300, 60, 12, 15) && put_rect(62, 300, 150, 10, 10, 15));
+    uint8_t show_bands[] = { 0xF0, 0x21, 0x03, 3, 60, 0, 61, 0, 62, 0 };
+    CHECK(send_packet(show_bands, sizeof show_bands) == 0 && last_reply[2] == CFW_OK);
+    uint8_t two_glides[] = { 0xF0, 0x25, 33, 2, 60, 0, 0x01, 0x00, 4, 0, 140, 0, 61, 0, 0x01, 0x00, 4, 0, 0xB8, 0x01 };
+    CHECK(send_packet(two_glides, sizeof two_glides) == 0 && last_reply[2] == CFW_OK);
+    reflash_calls = 0; pushes_logged = 0;
+    reflash_cost_ticks = 36; row_cost_ticks = 8;
+    cfw_display_tick(state, 0x10, 0, 2);
+    reflash_cost_ticks = 0; row_cost_ticks = 0;
+    CHECK(reflash_calls == 2 && pushed(100, 150, top + 20, top + 29) && pushed(400, 470, top + 300, top + 311));
+    CHECK(send_packet(astate, sizeof astate) == 0 && last_reply[13] >= 6 && last_reply[13] <= 8 && last_reply[14] == 0);
+    CHECK(panel_cache[(top + 20) * 320 + 54] == 0 && panel_cache[(top + 20) * 320 + 55] == 0xFF && panel_cache[(top + 20) * 320 + 74] == 0xFF);
+    CHECK(panel_cache[(top + 300) * 320 + 204] == 0 && panel_cache[(top + 300) * 320 + 205] == 0xFF && panel_cache[(top + 311) * 320 + 234] == 0xFF);
+    CHECK(panel_cache[(top + 150) * 320 + 150] == 0xFF && dirty_matches_full());
+    for (int i = 0; i < 3; i++) cfw_display_tick(state, 0x10, 0, 2);
+    CHECK(!cfw_animation()->active && slider->p[0] == 140 && dirty_matches_full());
+
+    CHECK(put_rect(63, 200, 38, 20, 10, 15));
+    uint8_t show_near[] = { 0xF0, 0x21, 0x03, 2, 60, 0, 63, 0 };
+    CHECK(send_packet(show_near, sizeof show_near) == 0 && last_reply[2] == CFW_OK);
+    uint8_t dim_two[] = { 0xF0, 0x25, 0, 2, 60, 0, 0x00, 0x01, 0, 0, 9, 0, 63, 0, 0x00, 0x01, 0, 0, 9, 0 };
+    reflash_calls = 0; pushes_logged = 0;
+    CHECK(send_packet(dim_two, sizeof dim_two) == 0 && last_reply[2] == CFW_OK && reflash_calls == 1 && pushed(140, 220, top + 20, top + 47));
+    CHECK(put_rect(63, 200, 39, 20, 10, 9) && send_packet(show_near, sizeof show_near) == 0);
+    dim_two[10] = 15; dim_two[18] = 15;
+    reflash_calls = 0; pushes_logged = 0;
+    CHECK(send_packet(dim_two, sizeof dim_two) == 0 && last_reply[2] == CFW_OK && reflash_calls == 2);
+    CHECK(pushed(140, 180, top + 20, top + 29) && pushed(200, 220, top + 39, top + 48) && dirty_matches_full());
+
+    const int far_rows[] = { 0, 30, 60, 90, 120, 150, 180, 300, 215 };
+    uint8_t show_far[4 + 2 * 9] = { 0xF0, 0x21, 0x03, 9 };
+    uint8_t dim_far[4 + 8 * 9] = { 0xF0, 0x25, 0, 9 };
+    for (int i = 0; i < 9; i++) {
+        CHECK(put_rect(64 + i, 40 * i, far_rows[i], 20, 10, 15));
+        show_far[4 + 2 * i] = (uint8_t)(64 + i); show_far[5 + 2 * i] = 0;
+        uint8_t entry[8] = { (uint8_t)(64 + i), 0, 0x00, 0x01, 0, 0, 9, 0 };
+        memcpy(dim_far + 4 + 8 * i, entry, sizeof entry);
+    }
+    CHECK(send_packet(show_far, sizeof show_far) == 0 && last_reply[2] == CFW_OK);
+    reflash_calls = 0; pushes_logged = 0;
+    CHECK(send_packet(dim_far, sizeof dim_far) == 0 && last_reply[2] == CFW_OK && reflash_calls == 8);
+    for (int i = 0; i < 6; i++) CHECK(pushed(40 * i, 40 * i + 20, top + 30 * i, top + 30 * i + 9));
+    CHECK(pushed(240, 340, top + 180, top + 224) && pushed(280, 300, top + 300, top + 309) && dirty_matches_full());
+    uint8_t no_box[] = { 0xF0, 0x20, 73, 0, 1, 0, 0, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0xE7, 0x03, 15, 0, 0 };
+    CHECK(send_packet(no_box, sizeof no_box) == 0 && last_reply[2] == CFW_OK);
+    uint8_t dim_whole[] = { 0xF0, 0x25, 0, 2, 64, 0, 0x00, 0x01, 0, 0, 15, 0, 73, 0, 0x00, 0x01, 0, 0, 9, 0 };
+    reflash_calls = 0; pushes_logged = 0;
+    CHECK(send_packet(dim_whole, sizeof dim_whole) == 0 && last_reply[2] == CFW_OK && reflash_calls == 2);
+    CHECK(pushed(0, 640, top, top + 199) && pushed(0, 640, top + 200, top + 379));
+    for (int i = 0; i < 14; i++) {
+        uint8_t drop[] = { 0xF0, 0x24, 1, (uint8_t)(60 + i), 0 };
+        CHECK(send_packet(drop, sizeof drop) == 0 && last_reply[2] == CFW_OK);
+    }
+    uint8_t show_wander[4 + 2 * 12] = { 0xF0, 0x21, 0x03, 12 };
+    for (int i = 0; i < 12; i++) {
+        CHECK(put_rect(80 + i, 50 * i, 30 * i, 40, 12, 15));
+        show_wander[4 + 2 * i] = (uint8_t)(80 + i); show_wander[5 + 2 * i] = 0;
+    }
+    CHECK(send_packet(show_wander, sizeof show_wander) == 0 && last_reply[2] == CFW_OK);
+    uint32_t wander_seed = 61;
+    int wander_mismatches = 0, wander_refused = 0;
+    for (int round = 0; round < 60; round++) {
+        uint8_t wander[4 + 3 * 10] = { 0xF0, 0x25, 33, 3 };
+        for (int k = 0; k < 3; k++) {
+            wander_seed = wander_seed * 1664525u + 1013904223u;
+            int x = (int)((wander_seed >> 12) % 640) - 20, y = (int)((wander_seed >> 22) % 380) - 10;
+            uint8_t entry[10] = { (uint8_t)(80 + (wander_seed >> 8) % 12), 0, 0x03, 0x00, (uint8_t)(1 + (wander_seed >> 4) % 4), 0,
+                                  (uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8) };
+            memcpy(wander + 4 + 10 * k, entry, sizeof entry);
+        }
+        if (send_packet(wander, sizeof wander) != 0 || last_reply[2] != CFW_OK) wander_refused++;
+        for (int tick = 0; tick < 3; tick++) {
+            cfw_display_tick(state, 0x10, 0, 2);
+            if (!dirty_matches_full()) wander_mismatches++;
+        }
+    }
+    CHECK(wander_refused == 0 && wander_mismatches == 0);
+    for (int i = 0; i < 12; i++) {
+        uint8_t drop[] = { 0xF0, 0x24, 1, (uint8_t)(80 + i), 0 };
+        CHECK(send_packet(drop, sizeof drop) == 0 && last_reply[2] == CFW_OK);
+    }
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && last_reply[2] == CFW_OK && *lit == 1);
+
     CHECK(send_packet(in_release, sizeof in_release) == 0);
     host_wear_word = 66;
     cfw_mic *mic = cfw_mic_state();
@@ -1987,6 +2204,7 @@ int main(int argc, char **argv)
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 0 && cfw_objects()->shown_count == 0);
     for (unsigned i = 0; i < 200; i++) cfw_work_mode_tick();
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 0 && cfw_input_state()->idle_ticks == 255);
+    CHECK(send_packet(dshow0, sizeof dshow0) == 0 && *lit == 0 && cfw_objects()->shown_count == 2);
     host_ancs_conn = &host_ancs_conn_object;
     cfw_work_mode_tick();
     CHECK(*(int *)(panel + FW_PANEL_POWERED) == 1 && cfw_input_state()->idle_ticks == 0);

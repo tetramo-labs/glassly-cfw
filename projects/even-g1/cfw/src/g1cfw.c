@@ -3,7 +3,7 @@
 
 #define CFW_SID 0xF0u
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 60u
+#define CFW_PROTOCOL 61u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -43,6 +43,19 @@ static int cfw_stock_writes_our_ram(const uint8_t *data, uint32_t len)
 
 #define CFW_CTX_MAGIC 0x31574643u
 #define CFW_MSG_MAX   4096u
+
+CFW_COLD __attribute__((noinline)) static int cfw_fresh(void *state, uint32_t size, uint32_t magic)
+{
+    uint32_t *marker = state;
+    if (*marker == magic) {
+        return 0;
+    }
+    for (uint8_t *p = state; size--;) {
+        *p++ = 0;
+    }
+    *marker = magic;
+    return 1;
+}
 
 typedef struct {
     uint32_t magic;
@@ -106,13 +119,7 @@ _Static_assert(sizeof(cfw_ctx) + CFW_MSG_MAX + CFW_ASSET_MAX * sizeof(cfw_asset)
 CFW_COLD static cfw_journal *cfw_journal_state(void)
 {
     cfw_journal *j = (cfw_journal *)(FW_CFW_RAM + sizeof(cfw_ctx) + CFW_MSG_MAX + CFW_ASSET_MAX * sizeof(cfw_asset));
-    if (j->magic != CFW_JOURNAL_MAGIC) {
-        uint8_t *b = (uint8_t *)j;
-        for (uint32_t i = 0; i < sizeof *j; i++) {
-            b[i] = 0;
-        }
-        j->magic = CFW_JOURNAL_MAGIC;
-    }
+    cfw_fresh(j, sizeof *j, CFW_JOURNAL_MAGIC);
     return j;
 }
 
@@ -160,13 +167,7 @@ static uint32_t cfw_asset_expected(const cfw_asset *a)
 __attribute__((noinline)) static cfw_ctx *cfw_context(void)
 {
     cfw_ctx *c = (cfw_ctx *)FW_CFW_RAM;
-    if (c->magic != CFW_CTX_MAGIC) {
-        uint8_t *p = (uint8_t *)c;
-        for (uint32_t i = 0; i < sizeof *c; i++) {
-            p[i] = 0;
-        }
-        c->magic = CFW_CTX_MAGIC;
-    }
+    cfw_fresh(c, sizeof *c, CFW_CTX_MAGIC);
     return c;
 }
 
@@ -275,7 +276,7 @@ static uint8_t *cfw_panel(void)
 }
 
 #define CFW_CANVAS_H 380u
-#define CFW_ANIM_MAX    16u
+#define CFW_ANIM_MAX    20u
 #define CFW_ANIM_VALUES 13u
 #define CFW_ANIM_GLIDES 11u
 #define CFW_ANIM_LEVEL_BIT 0x100u
@@ -290,6 +291,10 @@ typedef struct {
     uint8_t  curve[4];
     int16_t  from[CFW_ANIM_GLIDES], to[CFW_ANIM_GLIDES];
 } cfw_anim;
+
+#define CFW_DIRTY_BANDS 8u
+#define CFW_BAND_GAP 8u
+typedef struct { uint16_t x0, y0, x1, y1; } cfw_span;
 
 typedef struct {
     uint32_t magic;
@@ -306,9 +311,12 @@ typedef struct {
     uint16_t render_errors;
     uint16_t frame_ms;
     uint32_t ticked;
+    uint32_t dark_time;
+    cfw_span dirty[CFW_DIRTY_BANDS];
+    uint32_t dirty_whole;
     cfw_anim items[CFW_ANIM_MAX];
 } cfw_anims;
-#define CFW_ANIM_MAGIC 0x334d4e41u
+#define CFW_ANIM_MAGIC 0x344d4e41u
 static cfw_anims *cfw_animation(void);
 
 static int32_t cfw_band(void)
@@ -324,6 +332,11 @@ static uint32_t cfw_clock(void)
 static uint32_t cfw_clock_since(uint32_t now, uint32_t since)
 {
     return (now - since) & 0x7FFFFFFu;
+}
+
+CFW_COLD static void cfw_tweens_wait(cfw_anims *a, uint32_t since)
+{
+    a->dark_time += cfw_clock_since(cfw_clock(), since);
 }
 
 static uint8_t *cfw_row(uint8_t *panel, uint32_t y, uint32_t x)
@@ -1781,13 +1794,7 @@ typedef struct {
 __attribute__((noinline)) static cfw_objs *cfw_objects(void)
 {
     cfw_objs *o = (cfw_objs *)FW_CFW_RAM2;
-    if (o->magic != CFW_OBJ_MAGIC) {
-        uint8_t *p = (uint8_t *)o;
-        for (uint32_t i = 0; i < sizeof *o; i++) {
-            p[i] = 0;
-        }
-        o->magic = CFW_OBJ_MAGIC;
-    }
+    cfw_fresh(o, sizeof *o, CFW_OBJ_MAGIC);
     return o;
 }
 
@@ -1810,12 +1817,7 @@ static cfw_obj *cfw_obj_find(cfw_objs *o, uint16_t id)
 static cfw_anims *cfw_animation(void)
 {
     cfw_anims *a = (cfw_anims *)(FW_CFW_RAM2 + sizeof(cfw_objs) + CFW_OBJ_MAX * sizeof(cfw_obj));
-    if (a->magic != CFW_ANIM_MAGIC) {
-        uint8_t *p = (uint8_t *)a;
-        for (uint32_t i = 0; i < sizeof *a; i++) {
-            p[i] = 0;
-        }
-        a->magic = CFW_ANIM_MAGIC;
+    if (cfw_fresh(a, sizeof *a, CFW_ANIM_MAGIC)) {
         a->period_ms = 33;
         a->clip_y1 = FW_FRAME_HEIGHT;
         a->window = 1;
@@ -2458,22 +2460,78 @@ static uint8_t cfw_obj_present(const cfw_rect *dirty)
     return status;
 }
 
-CFW_COLD static void cfw_anim_touch(const cfw_obj *obj, cfw_rect *dirty, int *full)
+CFW_COLD static void cfw_dirty_none(cfw_anims *a)
+{
+    for (uint32_t i = 0; i < CFW_DIRTY_BANDS; i++) {
+        a->dirty[i].x1 = 0;
+    }
+    a->dirty_whole = 0;
+}
+
+CFW_COLD static void cfw_span_join(cfw_span *s, const cfw_span *b)
+{
+    if (!b->x1) {
+        return;
+    }
+    if (b->x0 < s->x0) s->x0 = b->x0;
+    if (b->y0 < s->y0) s->y0 = b->y0;
+    if (b->x1 > s->x1) s->x1 = b->x1;
+    if (b->y1 > s->y1) s->y1 = b->y1;
+}
+
+CFW_COLD static void cfw_dirty_add(cfw_anims *a, const cfw_obj *obj)
 {
     cfw_rect box;
-    if (cfw_obj_bbox(obj, &box)) {
-        cfw_rect_union(dirty, &box);
-    } else {
-        *full = 1;
+    if (!cfw_obj_bbox(obj, &box)) {
+        a->dirty_whole = 1;
+        return;
+    }
+    if (!box.w) {
+        return;
+    }
+    cfw_span s = { (uint16_t)box.x0, (uint16_t)box.y0, (uint16_t)(box.x0 + box.w), (uint16_t)(box.y0 + box.h) };
+    cfw_span *into = 0;
+    uint32_t nearest = ~0u;
+    for (uint32_t i = CFW_DIRTY_BANDS; i-- > 0;) {
+        cfw_span *b = &a->dirty[i];
+        uint32_t gap = 0;
+        if (b->x1) {
+            gap = s.y0 > b->y1 ? (uint32_t)(s.y0 - b->y1) : b->y0 > s.y1 ? (uint32_t)(b->y0 - s.y1) : 0;
+            if (gap <= CFW_BAND_GAP) {
+                cfw_span_join(&s, b);
+                b->x1 = 0;
+                gap = 0;
+            }
+        }
+        if (gap <= nearest) {
+            nearest = gap;
+            into = b;
+        }
+    }
+    cfw_span_join(&s, into);
+    *into = s;
+}
+
+CFW_COLD static void cfw_dirty_present(cfw_anims *a)
+{
+    if (a->dirty_whole) {
+        cfw_obj_present(0);
+        return;
+    }
+    for (uint32_t i = 0; i < CFW_DIRTY_BANDS; i++) {
+        const cfw_span *b = &a->dirty[i];
+        cfw_rect r = { b->x0, b->y0, (uint32_t)(b->x1 - b->x0), (uint32_t)(b->y1 - b->y0) };
+        if (b->x1) {
+            cfw_obj_present(&r);
+        }
     }
 }
 
-static uint32_t cfw_anim_step(cfw_anims *a, uint32_t now, cfw_rect *dirty, int *full)
+static uint32_t cfw_anim_step(cfw_anims *a, uint32_t now)
 {
     cfw_objs *o = cfw_objects();
     uint32_t left = 0;
-    dirty->x0 = dirty->y0 = dirty->w = dirty->h = 0;
-    *full = 0;
+    cfw_dirty_none(a);
     for (uint32_t i = 0; i < a->count; i++) {
         cfw_anim *g = &a->items[i];
         if (!g->dur) {
@@ -2483,13 +2541,13 @@ static uint32_t cfw_anim_step(cfw_anims *a, uint32_t now, cfw_rect *dirty, int *
         int32_t k = el >= g->dur ? 1024 : cfw_ease(g, el * 1024 / g->dur);
         cfw_obj *obj = cfw_obj_find(o, g->id);
         if (obj) {
-            cfw_anim_touch(obj, dirty, full);
+            cfw_dirty_add(a, obj);
             for (uint32_t v = 0; v < CFW_ANIM_GLIDES; v++) {
                 if (g->mask & (1u << v)) {
                     cfw_obj_set_value(obj, v, g->from[v] + ((int32_t)(g->to[v] - g->from[v]) * k) / 1024);
                 }
             }
-            cfw_anim_touch(obj, dirty, full);
+            cfw_dirty_add(a, obj);
         }
         if (el >= g->dur) {
             g->dur = 0;
@@ -2634,37 +2692,39 @@ CFW_COLD static void cfw_panel_up(uint8_t *panel, int now)
 CFW_COLD static void cfw_auto_panel(cfw_input *in, int on)
 {
     uint8_t *panel = cfw_panel();
+    int *powered = (int *)(panel + FW_PANEL_POWERED);
     on = on && !in->held;
-    int powered = *(int *)(panel + FW_PANEL_POWERED) != 0;
-    if (on && !powered) {
+    if (on == (*powered != 0)) {
+        return;
+    }
+    FW_LCD_LOCK(-1);
+    if (on && !*powered) {
+        uint32_t since = cfw_clock();
         // external(Even G1 firmware): the resume callback refuses on these units, so the power-on path follows it.
         FW_PANEL_CB_OF(panel, FW_PANEL_CB_RESUME)(panel);
-        if (*(int *)(panel + FW_PANEL_POWERED) == 0) {
+        if (!*powered) {
             FW_PANEL_CB_OF(panel, FW_PANEL_CB_ON)(panel);
             FW_PANEL_WRITE_BRIGHTNESS(panel[FW_PANEL_BRIGHTNESS_LEVEL]);
         }
         in->panel_autos++;
         cfw_panel_up(panel, 0);
-    } else if (!on && powered) {
+        cfw_tweens_wait(cfw_animation(), since);
+    } else if (!on && *powered) {
         FW_PANEL_CB_OF(panel, FW_PANEL_CB_SUSPEND)(panel);
-        if (*(int *)(panel + FW_PANEL_POWERED) != 0) {
+        if (*powered) {
             FW_PANEL_CB_OF(panel, FW_PANEL_CB_OFF)(panel);
         }
         in->panel_autos++;
         in->push_ticks = 0;
     }
+    FW_LCD_UNLOCK();
 }
 
 
 CFW_COLD static cfw_input *cfw_input_state(void)
 {
     cfw_input *in = (cfw_input *)(FW_CFW_RAM2 + sizeof(cfw_objs) + CFW_OBJ_MAX * sizeof(cfw_obj) + sizeof(cfw_anims));
-    if (in->magic != CFW_INPUT_MAGIC) {
-        uint8_t *p = (uint8_t *)in;
-        for (uint32_t i = 0; i < sizeof *in; i++) {
-            p[i] = 0;
-        }
-        in->magic = CFW_INPUT_MAGIC;
+    if (cfw_fresh(in, sizeof *in, CFW_INPUT_MAGIC)) {
         in->wear_on = CFW_WEAR_ON_DEFAULT;
         in->wear_off = CFW_WEAR_OFF_DEFAULT;
     }
@@ -2807,6 +2867,17 @@ CFW_COLD static void cfw_panel_for_mode(cfw_input *in, uint32_t mode, int tick)
     }
 }
 
+CFW_COLD static void cfw_panel_for_content(void)
+{
+    cfw_input *in = cfw_input_state();
+    if (*(int *)(cfw_panel() + FW_PANEL_POWERED) == 0 && !cfw_blank(in)) {
+        if (FW_ANCS_CONN() != 0) {
+            in->idle_ticks = 0;
+        }
+        cfw_panel_for_mode(in, FW_GET_STATE()[FW_STATE_WORK_MODE], 0);
+    }
+}
+
 CFW_COLD static void cfw_panel_hold(int hold)
 {
     cfw_input *in = cfw_input_state();
@@ -2907,13 +2978,7 @@ __attribute__((naked)) void cfw_suspend_entry(void)
 CFW_COLD static cfw_view *cfw_view_state(void)
 {
     cfw_view *v = (cfw_view *)((uint8_t *)cfw_input_state() + sizeof(cfw_input));
-    if (v->magic != CFW_VIEW_MAGIC) {
-        uint8_t *p = (uint8_t *)v;
-        for (uint32_t i = 0; i < sizeof *v; i++) {
-            p[i] = 0;
-        }
-        v->magic = CFW_VIEW_MAGIC;
-    }
+    cfw_fresh(v, sizeof *v, CFW_VIEW_MAGIC);
     return v;
 }
 
@@ -2960,12 +3025,7 @@ typedef struct {
 CFW_COLD static cfw_imu *cfw_imu_state(void)
 {
     cfw_imu *m = (cfw_imu *)((uint8_t *)cfw_view_state() + sizeof(cfw_view));
-    if (m->magic != CFW_IMU_MAGIC) {
-        uint8_t *p = (uint8_t *)m;
-        for (uint32_t i = 0; i < sizeof *m; i++) {
-            p[i] = 0;
-        }
-        m->magic = CFW_IMU_MAGIC;
+    if (cfw_fresh(m, sizeof *m, CFW_IMU_MAGIC)) {
         m->period_ms = 50;
     }
     return m;
@@ -3058,13 +3118,7 @@ _Static_assert(sizeof(cfw_objs) + CFW_OBJ_MAX * sizeof(cfw_obj) + sizeof(cfw_ani
 CFW_COLD static cfw_mic *cfw_mic_state(void)
 {
     cfw_mic *m = (cfw_mic *)((uint8_t *)cfw_imu_state() + sizeof(cfw_imu));
-    if (m->magic != CFW_MIC_MAGIC) {
-        uint8_t *p = (uint8_t *)m;
-        for (uint32_t i = 0; i < sizeof *m; i++) {
-            p[i] = 0;
-        }
-        m->magic = CFW_MIC_MAGIC;
-    }
+    cfw_fresh(m, sizeof *m, CFW_MIC_MAGIC);
     return m;
 }
 
@@ -3132,13 +3186,7 @@ CFW_COLD static void cfw_mic_control(const uint8_t *p, uint32_t n)
 CFW_COLD static cfw_ancs *cfw_ancs_state(void)
 {
     cfw_ancs *a = (cfw_ancs *)((uint8_t *)cfw_mic_state() + sizeof(cfw_mic));
-    if (a->magic != CFW_ANCS_MAGIC) {
-        uint8_t *p = (uint8_t *)a;
-        for (uint32_t i = 0; i < sizeof *a; i++) {
-            p[i] = 0;
-        }
-        a->magic = CFW_ANCS_MAGIC;
-    }
+    cfw_fresh(a, sizeof *a, CFW_ANCS_MAGIC);
     return a;
 }
 
@@ -3330,19 +3378,17 @@ CFW_COLD int cfw_display_tick(uint8_t *state, uint32_t screen, uint32_t p3, uint
     FW_LCD_LOCK(-1);
     uint32_t t0 = cfw_clock();
     a->ticked = t0;
+    uint32_t tween_now = t0 - a->dark_time;
     if (a->repush) {
         a->repush = 0;
         cfw_repush(cfw_panel());
+        cfw_tweens_wait(a, t0);
     }
     uint32_t period = m->period_ms;
     if (a->active) {
-        cfw_rect dirty;
-        int full;
-        uint32_t left = cfw_anim_step(a, t0, &dirty, &full);
-        if (full) {
-            a->full_pushes++;
-        }
-        cfw_obj_present(full ? 0 : &dirty);
+        uint32_t left = cfw_anim_step(a, tween_now);
+        a->full_pushes += a->dirty_whole;
+        cfw_dirty_present(a);
         a->ticks++;
         a->frame_ms = (uint16_t)(cfw_clock_since(cfw_clock(), t0) * 125u / 128u);
         if (left == 0) {
@@ -3433,10 +3479,10 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
     if (p[0] >= 1) {
         a->period_ms = p[0];
     }
-    uint32_t unit = a->period_ms * 128u / 125u, now = cfw_clock();
+    uint32_t unit = a->period_ms * 128u / 125u, now = cfw_clock() - a->dark_time;
     if (!unit) unit = 1;
-    cfw_rect snapped = { 0, 0, 0, 0 };
-    int full = 0, started = 0;
+    int started = 0;
+    cfw_dirty_none(a);
     pos = 2;
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *e = p + pos;
@@ -3446,14 +3492,14 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
         const uint8_t *v = e + 6;
         cfw_anim *g = cfw_anim_find(a, obj->id);
         if (frames == 0) {
-            cfw_anim_touch(obj, &snapped, &full);
+            cfw_dirty_add(a, obj);
             for (uint32_t k = 0; k < CFW_ANIM_VALUES; k++) {
                 if (mask & (1u << k)) {
                     cfw_obj_set_value(obj, k, rd16s(v));
                     v += 2;
                 }
             }
-            cfw_anim_touch(obj, &snapped, &full);
+            cfw_dirty_add(a, obj);
             if (g) {
                 g->dur = 0;
             }
@@ -3493,9 +3539,7 @@ CFW_COLD static uint8_t cfw_obj_anim(const uint8_t *p, uint32_t n)
         pos += cfw_anim_entry_len(e);
     }
     o->revision++;
-    if (snapped.w || full) {
-        cfw_obj_present(full ? 0 : &snapped);
-    }
+    cfw_dirty_present(a);
     if (started) {
         a->active = 1;
         cfw_kick(a);
@@ -3795,6 +3839,7 @@ CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
         uint8_t status = cfw_run_record(data[1], data + 2, len - 2);
         FW_LCD_UNLOCK();
         cfw_reply(data[1], status, 0, 0);
+        cfw_panel_for_content();
         break;
     }
     case CFW_OBJ_STATE:
@@ -3811,6 +3856,7 @@ CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
         break;
     case CFW_STREAM:
         cfw_stream(data + 2, len - 2);
+        cfw_panel_for_content();
         break;
     case CFW_STATS:
         cfw_stats();

@@ -14,13 +14,13 @@
       },
       {
         "id": "glassly-cfw",
-        "displayName": "Glassly CFW v60",
+        "displayName": "Glassly CFW v61",
         "version": "1.6.3",
-        "revision": 60,
+        "revision": 61,
         "file": {
-          "name": "g1-glassly-cfw-60.app_update.bin",
+          "name": "g1-glassly-cfw-61.app_update.bin",
           "size": 970085,
-          "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c"
+          "sha256": "90312ce2eacaeb006a3324a9fc5f3e97d65a3c1895c36f2071faef8dcc7e7c65"
         }
       }
     ],

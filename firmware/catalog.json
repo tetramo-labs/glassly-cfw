@@ -49,6 +49,17 @@
     ],
     "NIMO": [
       {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.1.6.4",
+        "bootedVersion": "FW-VERSION-v1.1.6.4-20261211221840-db4148-Release",
+        "file": {
+          "name": "nimo-stock-1.1.6.4.bin",
+          "size": 2140172,
+          "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0"
+        }
+      },
+      {
         "id": "glassly-cfw",
         "displayName": "Glassly CFW v18",
         "version": "1.1.6.4",
@@ -58,17 +69,6 @@
           "name": "nimo-glassly-cfw-18-ota2.bin",
           "size": 2165228,
           "sha256": "143e1f4f8f6484768f35470ee38d38edb4c1e3c7b2b1ce0054ba369f563f137b"
-        }
-      },
-      {
-        "id": "stock",
-        "displayName": "Stock firmware",
-        "version": "1.1.6.4",
-        "bootedVersion": "FW-VERSION-v1.1.6.4-20261211221840-db4148-Release",
-        "file": {
-          "name": "nimo-stock-1.1.6.4.bin",
-          "size": 2140172,
-          "sha256": "9df4ebc137f162f36e27ede994bf9087eb3582e3c00003d50a06a7805c6da0e0"
         }
       }
     ],
@@ -132,6 +132,17 @@
     ],
     "MemoMind One": [
       {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.0.3.127",
+        "bootedVersion": "1.0.3.127",
+        "file": {
+          "name": "memomind-one-stock-1.0.3.127.bin",
+          "size": 2185697,
+          "sha256": "08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712"
+        }
+      },
+      {
         "id": "glassly-cfw",
         "displayName": "Glassly CFW v32",
         "version": "1.0.3.127",
@@ -143,20 +154,14 @@
           "size": 2245091,
           "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85"
         }
-      },
-      {
-        "id": "stock",
-        "displayName": "Stock firmware",
-        "version": "1.0.3.127",
-        "bootedVersion": "1.0.3.127",
-        "file": {
-          "name": "memomind-one-stock-1.0.3.127.bin",
-          "size": 2185697,
-          "sha256": "08ff64abb1fc66c12779bbc2f34d44eeabf8a9433bb0089ca842245b64acf712"
-        }
       }
     ],
     "Halliday G2": [
+      {
+        "id": "stock",
+        "displayName": "Stock firmware",
+        "version": "1.2.0.202610232100"
+      },
       {
         "id": "glassly-cfw",
         "displayName": "Glassly CFW v3",
@@ -168,11 +173,6 @@
           "size": 51176,
           "sha256": "bd8209187173123e793235af1acf244d035d47099c169eb2d51841c100dd5e4a"
         }
-      },
-      {
-        "id": "stock",
-        "displayName": "Stock firmware",
-        "version": "1.2.0.202610232100"
       }
     ],
     "Aizo Ring": [

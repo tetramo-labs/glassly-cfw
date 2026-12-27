@@ -82,6 +82,11 @@ class FirmwareCatalogTests(unittest.TestCase):
             if model == "MemoMind One" and entry["id"] == "glassly-cfw":
                 self.assertRegex(entry["bootedHeader"], r"^[0-9a-f]{64}$")
 
+    def test_stock_is_listed_before_glassly_firmware(self):
+        for model, entries in self.catalog["glasses"].items():
+            with self.subTest(model=model):
+                self.assertEqual(entries[0]["id"], "stock")
+
     def test_every_model_can_go_back_to_stock(self):
         for model, entries in self.catalog["glasses"].items():
             with self.subTest(model=model):

@@ -1,13 +1,7 @@
-import type {Device, Kind} from "@/devices"
+import {SECTIONS, type Device} from "@/devices"
 import {IMAGES} from "@/images"
 
 import {UpdateNotice} from "./UpdateNotice"
-
-const SECTIONS: [Kind, string][] = [
-  ["controller", "Controllers"],
-  ["glasses", "Glasses"],
-  ["ring", "Rings"],
-]
 
 export function Sidebar({
   devices,
@@ -26,7 +20,7 @@ export function Sidebar({
     <nav className="flex w-60 shrink-0 flex-col border-r border-border bg-surface/50 dark:bg-black/15">
       <div data-tauri-drag-region className="h-12 shrink-0" />
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 pb-3">
-        {SECTIONS.map(([kind, title]) => {
+        {SECTIONS.map(({kind, title}) => {
           const members = devices.filter((device) => device.kind === kind)
           if (members.length === 0) return null
           return (

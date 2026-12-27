@@ -43,8 +43,14 @@ function currentPlatform(): string {
 
 export const DEVICES = registry as Device[]
 
+export const SECTIONS: {kind: Kind; title: string}[] = [
+  {kind: "glasses", title: "Glasses"},
+  {kind: "ring", title: "Rings"},
+  {kind: "controller", title: "Controllers"},
+]
+
 export const devicesHere = (platform = currentPlatform()) =>
-  DEVICES.filter((device) => device.platforms.includes(platform))
+  SECTIONS.flatMap(({kind}) => DEVICES.filter((device) => device.kind === kind && device.platforms.includes(platform)))
 
 export const asksForPassword = (device: Device, platform = currentPlatform()) => device.elevate.includes(platform)
 

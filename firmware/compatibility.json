@@ -6,9 +6,9 @@
         "file": "g1-glassly-cfw-60.app_update.bin",
         "sha256": "db4426a46098e7646228138df9dcab42a41ed1e79603d45643f72a40f6e1072c",
         "from": "1.6.6",
-        "installed": 4,
+        "installed": 5,
         "failed": 0,
-        "good": 1,
+        "good": 2,
         "bad": 0
       },
       {
@@ -80,9 +80,9 @@
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "2.5.1.12",
-        "installed": 13,
-        "failed": 1,
-        "good": 4,
+        "installed": 15,
+        "failed": 0,
+        "good": 6,
         "bad": 2
       },
       {
@@ -212,10 +212,10 @@
         "file": "memomind-one-glassly-cfw-32.bin",
         "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85",
         "from": "glassly-cfw",
-        "installed": 0,
-        "failed": 1,
+        "installed": 1,
+        "failed": 0,
         "good": 0,
-        "bad": 0
+        "bad": 1
       },
       {
         "file": "memomind-one-stock-1.0.3.127.bin",
@@ -227,6 +227,7 @@
         "bad": 0
       }
     ],
-    "Halliday G2": []
+    "Halliday G2": [],
+    "Aizo Ring": []
   }
 }

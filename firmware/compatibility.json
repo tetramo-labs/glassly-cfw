@@ -80,7 +80,7 @@
         "file": "g2-glassly-cfw-75-2.3.0.24.evenota.bin",
         "sha256": "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00",
         "from": "2.5.1.12",
-        "installed": 17,
+        "installed": 18,
         "failed": 0,
         "good": 8,
         "bad": 2
@@ -116,7 +116,7 @@
         "file": "g2-stock-2.3.0.24.evenota.bin",
         "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979",
         "from": "glassly-cfw",
-        "installed": 4,
+        "installed": 5,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -148,6 +148,15 @@
         "installed": 1,
         "failed": 0,
         "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "nimo-glassly-cfw-19-ota2.bin",
+        "sha256": "760597a2a3acf7239eb04a309cc33ae0a8df124d84f914968f58ed0f992c986e",
+        "from": "glassly-cfw",
+        "installed": 1,
+        "failed": 0,
+        "good": 1,
         "bad": 0
       },
       {
@@ -192,7 +201,7 @@
         "file": "rayneo-io-stock-1.0.8.13.ota.zip",
         "sha256": "11be9188478a20dd47fa9e195d3eb8ea1a18f574f843434dda5408c6771f3ff3",
         "from": "glassly-cfw",
-        "installed": 2,
+        "installed": 3,
         "failed": 0,
         "good": 0,
         "bad": 0
@@ -205,6 +214,15 @@
         "from": "1.0.4.127",
         "installed": 1,
         "failed": 0,
+        "good": 0,
+        "bad": 0
+      },
+      {
+        "file": "memomind-one-glassly-cfw-32.bin",
+        "sha256": "439e56070efc1fd7aed6d6caff30b0885d7fe95282f20499221d05164bcb0e85",
+        "from": "1.0.4.127",
+        "installed": 0,
+        "failed": 1,
         "good": 0,
         "bad": 0
       },

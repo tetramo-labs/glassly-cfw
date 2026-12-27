@@ -66,6 +66,28 @@ __attribute__((noinline)) static void blank_panel(void)
     nimo_free(rows);
 }
 
+#if GLASSLY_CFW_REVISION >= 20
+_Static_assert(NIMO_FRAME_BYTES / 4u <= UINT16_MAX, "lit_word indexes every canvas word");
+
+static int find_lit_word(const uint32_t *w, uint32_t from, uint32_t to, uint16_t *lit_word)
+{
+    for (uint32_t i = from; i < to; i++)
+        if (w[i] != 0u) {
+            *lit_word = (uint16_t)i;
+            return 1;
+        }
+    return 0;
+}
+
+static int frame_blank(const uint8_t *fb)
+{
+    const uint32_t *w = (const uint32_t *)(const void *)fb;
+    nimo_session *s = NIMO_RAM->session;
+    uint16_t untracked = 0, *lit_word = s && s->shadow == fb ? &s->lit_word : &untracked;
+    uint32_t last_lit = *lit_word;
+    return !find_lit_word(w, last_lit, NIMO_FRAME_BYTES / 4u, lit_word) && !find_lit_word(w, 0, last_lit, lit_word);
+}
+#else
 static int frame_blank(const uint8_t *fb)
 {
     const uint32_t *w = (const uint32_t *)(const void *)fb;
@@ -73,6 +95,7 @@ static int frame_blank(const uint8_t *fb)
         if (w[i] != 0u) return 0;
     return 1;
 }
+#endif
 
 static void track_dark(const uint8_t *fb)
 {

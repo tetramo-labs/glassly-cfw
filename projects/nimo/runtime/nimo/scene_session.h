@@ -31,6 +31,10 @@ typedef struct {
     mm_scene_dirty bundle_dirty;
     uint8_t bundle_full;
     uint8_t lens;
+#if GLASSLY_CFW_REVISION >= 20
+    uint8_t ticking;
+    uint32_t timer_phase, tick_began;
+#endif
 } mm_scene_session;
 
 int mm_scene_session_init(mm_scene_session *, const mm_scene_session_hooks *,

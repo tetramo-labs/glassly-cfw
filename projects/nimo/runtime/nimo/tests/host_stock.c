@@ -213,9 +213,11 @@ int nimo_panel_flush(const uint8_t *fb, uint32_t x, uint32_t row0, uint32_t w, u
     assert(nrows != 0 && row0 + nrows <= NIMO_PANEL_H && host.flush_count < 512);
     host.flushes[host.flush_count].row0 = row0;
     host.flushes[host.flush_count].nrows = nrows;
+    host.flushes[host.flush_count].at = host.now;
     host.flush_count++;
     if (host.flush_rc == 0)
         memcpy(host.panel + row0 * NIMO_PANEL_STRIDE, fb + row0 * NIMO_PANEL_STRIDE, nrows * NIMO_PANEL_STRIDE);
+    host.now += host.flush_ms;
     return host.flush_rc;
 }
 

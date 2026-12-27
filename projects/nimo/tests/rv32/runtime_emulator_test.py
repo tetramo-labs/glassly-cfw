@@ -223,6 +223,7 @@ class Machine:
         if crumbs is not None:
             self.uc.mem_write(self.crumbs[0], crumbs)
         self.replies, self.queue, self.flushes, self.calls = [], [], [], []
+        self.flush_ms, self.flush_times = 0, []
         self.stock_args = []
         self.left, self.light_timer_fn, self.light_period, self.lux, self.light_error = left, None, 0, 0, 0
         self.allocations, self.freed, self.lock_depth, self.now = {}, [], 0, 5000
@@ -401,6 +402,8 @@ class Machine:
             rows = bytes(self.uc.mem_read(a[0] + a[2] * STRIDE, a[4] * STRIDE))
             if self.u8(hw.PANEL_UP):
                 self.flushes.append((a[2], a[4], a[0], rows))
+                self.flush_times.append(self.now)
+            self.now += self.flush_ms
         elif name == "set_brightness":
             if a[0] <= 32:
                 self.uc.mem_write(hw.PANEL_BRIGHTNESS, struct.pack("<H", a[0]))
@@ -1087,6 +1090,48 @@ def test_head_up_gate(build):
     check(stock_reads(1) == 1, "released: the stock setting passes through again")
 
 
+PUMP_MS = 10
+EVERY_SLOT = [40, 70, 100, 140, 170, 200, 240, 270, 300, 330, 370, 400, 430, 470, 500,
+              530, 570, 600, 630, 660, 700, 730, 760, 800, 830, 860, 900, 930, 960, 990]
+EVERY_SLOT_THREE_QUARTERS_BUSY = [34, 68, 102, 136, 170, 204, 238, 272, 306, 330, 364, 398, 432, 466, 500,
+                                  534, 568, 602, 636, 660, 694, 728, 762, 796, 830, 864, 898, 932, 966, 990]
+NEXT_SLOT_AFTER_EACH_WRITE = [40, 100, 140, 200, 240, 300, 370, 430, 470, 530, 570, 630, 700, 760, 800, 860, 900, 960]
+EVERY_OTHER_SLOT = [40, 100, 170, 240, 300, 370, 430, 500, 570, 630, 700, 760, 830, 900, 960]
+
+
+def glide_frame_times(build, flush_ms, until_ms):
+    m = Machine(build, False)
+    check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+    m.flush_ms = flush_ms
+    started = m.now
+    reply = m.command(0x20, scene_packets.retained()["scene-retained.bin"])[2]
+    check(reply[0] == 0 and reply[4] == 0 and m.now == started + flush_ms, f"retained scene reply {reply.hex()}")
+    shown = len(m.flush_times)
+    pump_due = started + PUMP_MS
+    while True:
+        m.now = max(m.now, pump_due)
+        if m.now - started >= until_ms:
+            break
+        pump_due = m.now + PUMP_MS
+        m.call(m.timer_fn, TIMER, context="ui", label="pump")
+    return m, [at - started for at in m.flush_times[shown:]]
+
+
+@test("v20: glide frames keep the 33 ms phase of their SHOW through a 10 ms pump, and a panel write over three quarters of a period waits for the next slot")
+def test_frame_phase(build):
+    schedules = {0: EVERY_SLOT, 8: EVERY_SLOT, 24: EVERY_SLOT_THREE_QUARTERS_BUSY, 30: NEXT_SLOT_AFTER_EACH_WRITE,
+                 40: EVERY_OTHER_SLOT}
+    for flush_ms, expected in schedules.items():
+        _, frames = glide_frame_times(build, flush_ms, 1000)
+        check(frames == expected, f"{flush_ms} ms panel write: frames at {frames}")
+    m, frames = glide_frame_times(build, 8, 2100)
+    check(len(frames) == 60 and frames[-1] == 1980, f"the 60-frame glide took {len(frames)} frames, last at {frames[-1]}")
+    check(m.replies[-1] == (0x7E, 0x24, bytes([0, 3, 0])), f"settled notice {m.replies[-1]}")
+    frame = bytes(m.uc.mem_read(hw.FB, STRIDE * H))
+    check(pixel(frame, 0, 460, 60) == 15 and pixel(frame, 0, 60, 60) == 0, "glide end position")
+    EVIDENCE["frame_phase"] = {"pump_ms": PUMP_MS, "period_ms": 33, "frames_in_first_second": {str(flush_ms): len(expected) for flush_ms, expected in schedules.items()}}
+
+
 @test("v14: a black canvas lets the display go off, content wakes it, the lease renews and runs out")
 def test_dark_and_lease(build):
     m = Machine(build, False)
@@ -1416,6 +1461,8 @@ def main():
         tests.insert(0, test_panel_recovery)
     if revision >= 19:
         tests.insert(0, test_head_up_gate)
+    if revision >= 20:
+        tests.insert(0, test_frame_phase)
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

@@ -75,6 +75,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [NIMO](../projects/nimo/README.md)
 
+- [v20 · Smoother animations](nimo/20.md)
 - [v19 · Keep the display off on a head-up while idle](nimo/19.md)
 - [v18 · Recover a sleeping display](nimo/18.md)
 - [v17 · Experimental support for NIMO 1.1.6.4](nimo/17.md)

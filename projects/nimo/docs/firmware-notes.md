@@ -238,3 +238,47 @@ GLASSLYCFW/19 hooks the read of the setting at 0x042a0cbe so that stock sees it 
 runtime owns the display; [the runtime notes](runtime.md#revision-19) describe the gate. Skipping the
 stock callback in the head gate was the other option. It would leave the callback's history and the
 recorded head position stale after a release.
+
+## GUI loop on stock 1.1.6.4
+
+Read on 2026-12-27 from the disassembly of the 1.1.6.4 Release image (db4148), to learn how often the
+runtime's display timer can run. Nothing in this section has been seen on glasses.
+
+```text
+Loop 0x042196a2, in the function that starts at 0x04219662. Each pass waits
+in 0x04209730(handle at 0x02012d20, 1, 6, timeout), calls 0x0424c454(0) and
+starts over with no timeout while the ready byte 0x02012d3d is clear.
+
+Queued jobs 0x04219234. Drains the ring that 0x042198bc (the runtime's
+nimo_gui_post_async) fills. A non-zero return makes the next wait return
+at once.
+
+Delayed messages 0x04218be2. Walks 48 entries of 424 bytes and returns the
+milliseconds until the earliest one, or -1 with none. At 8 or less the loop
+skips the timer handler for this pass and waits with timeout 0.
+
+Timer handler 0x04260c3c. It has the shape of LVGL's lv_timer_handler: it
+walks the timer list at 0x020719d4, runs what is due and returns the
+milliseconds until the next timer, or -1 with none. For a due timer it
+stores the tick (0x04262aa4) as the last run at 0x04260d48 and only then
+calls the callback at 0x04260d56. The loop reads the tick
+(0x042094ec) before and after it. A run longer than 30 ms is logged once
+and then counted in the record at 0x0206608c.
+
+After the handler: 0x04218cfe(tick), 0x042172e8(tick) and 0x04206218(1),
+which jumps through RAM 0x0200f908. The next wait uses the smaller of the
+handler's answer and the delayed message time.
+```
+
+What follows for the runtime, by reading only:
+
+- The loop sleeps for as long as the nearest LVGL timer allows, so a timer period shorter than the
+  runtime's 10 ms would be asked for. Whether the wait can be that short depends on the system tick.
+- A timer's period counts from the start of its callback, so a callback that runs longer than its
+  period is due again as soon as it returns. The tests model the timer that way. An animation frame
+  whose drawing and panel write take over 30 ms counts as a slow handler run in the stock record.
+- Not established: what 0x04206218(1) does (a one-tick delay or a yield would both fit), the length of
+  a system tick, and how long a partial panel write blocks the UI task.
+
+GLASSLYCFW/20 keeps the 10 ms timer and corrects the frame times in the runtime instead;
+[the runtime notes](runtime.md#revision-20) give the reasons.

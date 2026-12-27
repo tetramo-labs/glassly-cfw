@@ -43,11 +43,28 @@ static uintptr_t timer_new(void *user,void (*callback)(void *),void *arg) {
     mm_scene_session *s=user;
     return callback==mm_scene_tick && arg==&s->core ? 1u:0u;
 }
+#if GLASSLY_CFW_REVISION >= 20
+static uint32_t frame_base(const mm_scene_session *s,uint32_t at,uint32_t period) {
+    uint32_t elapsed=at-s->timer_phase,began=s->tick_began-s->timer_phase;
+    uint32_t boundary=elapsed-elapsed%period;
+    if (boundary>began && elapsed-began<=period*3u/4u) boundary-=period;
+    return s->timer_phase+boundary;
+}
+static void timer_start(void *user,uintptr_t timer,uint32_t ms) {
+    mm_scene_session *s=user;
+    if (timer!=1u || !ms) return;
+    uint32_t at=now(s);
+    if (s->ticking) at=frame_base(s,at,ms);
+    else s->timer_phase=at;
+    s->timer_period=ms;s->timer_started=at;s->timer_armed=1;
+}
+#else
 static void timer_start(void *user,uintptr_t timer,uint32_t ms) {
     mm_scene_session *s=user;
     if (timer!=1u || !ms) return;
     s->timer_period=ms;s->timer_started=now(s);s->timer_armed=1;
 }
+#endif
 static void timer_stop(void *user,uintptr_t timer) {
     mm_scene_session *s=user;(void)timer;s->timer_armed=0;
 }
@@ -81,6 +98,9 @@ int mm_scene_session_init(mm_scene_session *s,const mm_scene_session_hooks *hook
     s->hooks=*hooks;s->raster=*raster;s->budget=budget;s->headroom=headroom;
     s->live_bytes=s->peak_bytes=0;s->denied_allocations=0;s->timer_armed=0;
     s->timer_started=s->timer_period=0;s->lens=0;
+#if GLASSLY_CFW_REVISION >= 20
+    s->timer_phase=s->tick_began=0;s->ticking=0;
+#endif
     mm_scene_platform p={s,allocate,deallocate,now,active,shadow,timer_new,timer_start,
         timer_stop,0,0,present,settled,0,hooks->builtin_text ? builtin_text:0};
     if (mm_scene_init(&s->core,&p,store_limit)) return -1;
@@ -197,9 +217,17 @@ void mm_scene_session_pump(mm_scene_session *s) {
     if (!active(s)) {
         s->timer_armed=0;mm_scene_lose(&s->core);mm_scene_reap(&s->core);return;
     }
+#if GLASSLY_CFW_REVISION >= 20
+    uint32_t at=now(s);
+    if (s->timer_armed && (uint32_t)(at-s->timer_started)>=s->timer_period) {
+        s->timer_armed=0;mark(s,MM_SCENE_MARK_RENDER);
+        s->tick_began=at;s->ticking=1;mm_scene_tick(&s->core);s->ticking=0;
+    }
+#else
     if (s->timer_armed && (uint32_t)(now(s)-s->timer_started)>=s->timer_period) {
         s->timer_armed=0;mark(s,MM_SCENE_MARK_RENDER);mm_scene_tick(&s->core);
     }
+#endif
 }
 void mm_scene_session_dispose(mm_scene_session *s) {
     if (!s || !s->initialized) return;

@@ -1307,6 +1307,150 @@ static void test_panel_recovery(int left)
 }
 #endif
 
+static uint32_t start_glide(uint32_t flush_ms)
+{
+    host_reset(0);
+    request_id = 0;
+    acquire();
+    reset_scene();
+    put_rect(1, 5, 5, 10, 5, 7);
+    uint32_t one[1] = { 1 };
+    show(one, 1, 0);
+    host.flush_ms = flush_ms;
+    uint8_t g[24] = { 38 };
+    g[5] = 7;
+    g[10] = 4; w32(g + 11, 1); w16(g + 15, 300); w16(g + 17, 0); g[19] = 60;
+    g[20] = 0; g[21] = 0; g[22] = 255; g[23] = 255;
+    uint32_t started = host.now;
+    assert(cache_status(scene(g, sizeof g)) == 0 && session()->scene.timer_armed);
+    assert(host.now == started + flush_ms && host.timer_period == NIMO_PUMP_MS);
+    return started;
+}
+
+static unsigned pump_frames(uint32_t started, uint32_t first_pump, uint32_t until, uint32_t *frames, unsigned cap)
+{
+    unsigned n = 0;
+    uint32_t pump_due = started + first_pump;
+    for (;;) {
+        if ((int32_t)(host.now - pump_due) < 0) host.now = pump_due;
+        if (host.now - started >= until) return n;
+        pump_due = host.now + NIMO_PUMP_MS;
+        unsigned before = host.flush_count;
+        host_timer_tick();
+        if (host.flush_count == before) continue;
+        assert(host.flush_count == before + 1 && n < cap);
+        expect_rows(before, 5, 10);
+        frames[n++] = host.flushes[before].at - started;
+    }
+}
+
+static void expect_first_second(uint32_t flush_ms, const uint32_t *expected, unsigned count)
+{
+    uint32_t frames[64];
+    uint32_t started = start_glide(flush_ms);
+    unsigned n = pump_frames(started, NIMO_PUMP_MS, 1000, frames, 64);
+    printf("frame schedule: %u ms flush, 10 ms pump, 33 ms period: %u frames in the first second at", flush_ms, n);
+    for (unsigned i = 0; i < n; i++) printf(" %u", frames[i]);
+    printf("\n");
+    assert(n == count);
+    for (unsigned i = 0; i < n; i++) assert(frames[i] == expected[i]);
+    assert(panel_matches_shadow());
+}
+
+static void test_frame_schedule(void)
+{
+#if GLASSLY_CFW_REVISION >= 20
+    static const uint32_t every_slot[30] = {
+        40, 70, 100, 140, 170, 200, 240, 270, 300, 330, 370, 400, 430, 470, 500,
+        530, 570, 600, 630, 660, 700, 730, 760, 800, 830, 860, 900, 930, 960, 990,
+    };
+    static const uint32_t every_slot_three_quarters_busy[30] = {
+        34, 68, 102, 136, 170, 204, 238, 272, 306, 330, 364, 398, 432, 466, 500,
+        534, 568, 602, 636, 660, 694, 728, 762, 796, 830, 864, 898, 932, 966, 990,
+    };
+    static const uint32_t next_slot_after_each_write[18] = {
+        40, 100, 140, 200, 240, 300, 370, 430, 470, 530, 570, 630, 700, 760, 800, 860, 900, 960,
+    };
+    static const uint32_t every_other_slot[15] = {
+        40, 100, 170, 240, 300, 370, 430, 500, 570, 630, 700, 760, 830, 900, 960,
+    };
+    expect_first_second(0, every_slot, 30);
+    expect_first_second(8, every_slot, 30);
+    expect_first_second(24, every_slot_three_quarters_busy, 30);
+    expect_first_second(30, next_slot_after_each_write, 18);
+    expect_first_second(40, every_other_slot, 15);
+
+    uint32_t frames[64];
+    uint32_t started = start_glide(8);
+    assert(pump_frames(started, NIMO_PUMP_MS, 2100, frames, 64) == 60 && frames[59] == 1980);
+    assert(!session()->scene.timer_armed && last()->key == KEY_SETTLED);
+    assert(pixel(host.panel, 306, 6) == 7 && pixel(host.panel, 6, 6) == 0 && panel_matches_shadow());
+
+    started = start_glide(8);
+    assert(pump_frames(started, NIMO_PUMP_MS, 110, frames, 64) == 3 && frames[2] == 100);
+    assert(pump_frames(started, 300, 400, frames, 64) == 3);
+    assert(frames[0] == 300 && frames[1] == 330 && frames[2] == 370);
+    printf("v20: frames keep the 33 ms phase of their animation, a frame over three quarters of a period waits for the next slot, a stalled pump resumes on the next slot\n");
+#else
+    uint32_t every_50[20], every_64[16], every_70[14], every_80[12], every_40[24];
+    for (unsigned i = 0; i < 24; i++) every_40[i] = 40 + 40 * i;
+    for (unsigned i = 0; i < 20; i++) every_50[i] = 40 + 50 * i;
+    for (unsigned i = 0; i < 16; i++) every_64[i] = 34 + 64 * i;
+    for (unsigned i = 0; i < 14; i++) every_70[i] = 40 + 70 * i;
+    for (unsigned i = 0; i < 12; i++) every_80[i] = 40 + 80 * i;
+    expect_first_second(0, every_40, 24);
+    expect_first_second(8, every_50, 20);
+    expect_first_second(24, every_64, 16);
+    expect_first_second(30, every_70, 14);
+    expect_first_second(40, every_80, 12);
+    printf("before v20: every frame waits a full period after the one before it has been written\n");
+#endif
+}
+
+#if GLASSLY_CFW_REVISION >= 20
+static int shadow_black(void)
+{
+    for (unsigned i = 0; i < NIMO_FRAME_BYTES; i++)
+        if (session()->shadow[i] != 0) return 0;
+    return 1;
+}
+
+static void test_v20_lit_word(void)
+{
+    host_reset(1);
+    request_id = 0;
+    acquire();
+    assert(NIMO_RAM->dark == 1 && shadow_black() && session()->lit_word == 0);
+    reset_scene();
+    put_rect(1, 20, 270, 30, 6, 9);
+    put_rect(2, 20, 4, 30, 6, 9);
+    uint32_t low[1] = { 1 }, high[1] = { 2 }, both[2] = { 1, 2 };
+    uint32_t low_row = 270u * NIMO_PANEL_STRIDE / 4u, high_row_end = 10u * NIMO_PANEL_STRIDE / 4u;
+
+    show(low, 1, 0);
+    uint16_t remembered = session()->lit_word;
+    assert(NIMO_RAM->dark == 0 && !shadow_black() && remembered >= low_row && panel_matches_shadow());
+    show(both, 2, 0);
+    assert(NIMO_RAM->dark == 0 && session()->lit_word == remembered && pixel(host.panel, 22, 6) == 9);
+    show(high, 1, 0);
+    assert(NIMO_RAM->dark == 0 && !shadow_black() && session()->lit_word < high_row_end);
+    assert(pixel(host.panel, 22, 272) == 0 && panel_matches_shadow());
+
+    unsigned darks = NIMO_RAM->darks;
+    uint8_t hide[7] = { 39, 0, 0, 0, 0, 1, 0 };
+    assert(cache_status(scene(hide, sizeof hide)) == 0);
+    assert(NIMO_RAM->dark == 1 && NIMO_RAM->darks == darks + 1 && shadow_black() && nimo_host_lit == 0);
+    show(low, 1, 0);
+    assert(NIMO_RAM->dark == 0 && session()->lit_word >= low_row && nimo_host_lit == 1 && panel_matches_shadow());
+
+    uint8_t pattern = 2;
+    host_reply *r = command(KEY_DRAW_TEST, &pattern, 1);
+    assert(r->data[0] == STATUS_OK && NIMO_RAM->dark == 1 && shadow_black());
+    release();
+    printf("v20: the black check starts at the last lit word, wraps around, and still finds a canvas that went black\n");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--scenes")) {
@@ -1340,6 +1484,10 @@ int main(int argc, char **argv)
 #if GLASSLY_CFW_REVISION >= 18
     test_panel_recovery(1);
     test_panel_recovery(0);
+#endif
+    test_frame_schedule();
+#if GLASSLY_CFW_REVISION >= 20
+    test_v20_lit_word();
 #endif
     printf("PASS: NIMO session host tests\n");
     return 0;

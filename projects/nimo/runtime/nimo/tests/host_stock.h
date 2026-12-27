@@ -5,7 +5,7 @@
 #include "glassly.h"
 
 typedef struct { uint32_t cmd, key, len; uint8_t data[640]; } host_reply;
-typedef struct { uint32_t row0, nrows; } host_flush;
+typedef struct { uint32_t row0, nrows, at; } host_flush;
 
 typedef struct {
     host_reply replies[256];
@@ -23,6 +23,7 @@ typedef struct {
     host_flush flushes[512];
     unsigned flush_count;
     int flush_rc;
+    uint32_t flush_ms;
     uint8_t panel[NIMO_FRAME_BYTES];
     unsigned brightness_calls;
     uint32_t brightness;

@@ -49,6 +49,9 @@ typedef struct nimo_session {
     uint8_t wake_attempts;
     uint32_t next_wake;
 #endif
+#if GLASSLY_CFW_REVISION >= 20
+    uint16_t lit_word;
+#endif
 } nimo_session;
 
 typedef struct {

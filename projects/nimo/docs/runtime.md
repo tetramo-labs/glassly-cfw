@@ -1,12 +1,71 @@
 # NIMO runtime (GLASSLYCFW/3 and later)
 
-Revisions 17 to 19 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
+Revisions 17 to 20 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
 supersede the addresses below for that base.
 
 Revisions 3 through 16 target the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
 the firmware Nimo-4026 runs. Same approach as the MemoMind CFW: a freestanding
 RV32 blob appended to the application partition, entered from byte-guarded
 patches of stock call sites, binding stock functions by address.
+
+## Revision 20
+
+Wearers describe NIMO animations as laggy next to Even G2, which gets the same frames from the
+phone at the same 33 ms period. Up to revision 19 the frame timer restarts after each frame has been
+drawn and written to the panel, and the 10 ms display timer then rounds the wait up. One frame
+takes the drawing and panel time, plus 33 ms, plus up to 10 ms. The frame rate falls as the
+panel write gets slower, and a tween that should take two seconds takes longer.
+
+Revision 20 keeps a phase for the frame timer in [the scene session](../runtime/nimo/scene_session.c).
+A SHOW that arms the timer sets the phase to that moment. Each frame after it is due on a multiple of
+the period from the phase, so the display timer's rounding no longer adds up: 33, 66 and 99 ms
+become 40, 70 and 100 ms. A slot that passes while a frame is drawn and written is served by the
+next display timer run when that frame took no longer than three quarters of the period, 24 ms.
+A frame that took longer, or a display timer run that the UI task delivered late, waits for the
+next slot after it, so late frames skip ahead and never queue. Tweens are computed from the clock,
+so a skipped slot shows as a larger step and the tween still ends on time.
+
+The three-quarter limit bounds how busy animation frames keep the UI task. At the full rate it
+draws and writes for at most 24 of every 33 ms, and a longer frame is followed by at least one
+display timer period of rest. Even G2 never starts a frame less than a quarter period after it
+armed the timer (`cfw_scene_next_frame` in `projects/even-g2/patches/scene.c`), and revision 19
+always rested a full period between frames. Whether the stock NIMO firmware tolerates a saturated
+UI task is not established.
+
+The change is in the session's two timer hooks. The scene core is generated from the pinned
+Even G2 reference and is unchanged. The display timer stays at 10 ms. The stock GUI loop would
+accept a shorter period ([stock notes](firmware-notes.md#gui-loop-on-stock-1164)), but a faster
+timer would only even out the 30 and 40 ms steps between frames. It would not add frames, it
+would wake the UI task more often, and the cost could not be measured without glasses.
+
+The black check that decides whether to keep the panel lit read the canvas from the first word to
+the first lit one on every panel write, up to 18,900 words for a canvas lit only at the bottom.
+Revision 20 remembers the lit word it found and starts the next check there, wrapping around. The
+answer is the same, since the canvas is black exactly when no word is lit.
+
+The session gains `ticking`, `timer_phase` and `tick_began`, and the display session gains
+`lit_word`. No stock call, hook or fixed RAM address is added. The changes are compiled only for
+revision 20 and later, and revisions 18 and 19 still build byte for byte.
+
+These numbers come from the host test and the RV32 emulator with a modelled display timer and a
+panel write that takes a fixed time. None of them is a measurement on glasses.
+
+| Panel write per frame | Frames in the first second, revision 19 | Revision 20 |
+| --------------------- | --------------------------------------- | ----------- |
+| 0 ms                  | 24                                      | 30          |
+| 8 ms                  | 20                                      | 30          |
+| 24 ms                 | 16                                      | 30          |
+| 30 ms                 | 14                                      | 18          |
+| 40 ms                 | 12                                      | 15          |
+
+The emulator ran 34,208 runtime instructions for a frame of a 70 by 30 box sliding near the top of
+the canvas on revision 19, and 88,208 near the bottom. Revision 20 ran 23,243 in both places.
+
+How long a panel write really takes is not known, and it decides the result: frames that need
+more than 24 ms to draw and write lose slots, down to 18 frames a second at 30 ms and 15 at 40 ms.
+The [offline manifest](../analysis/cfw20-manifest.json)
+records the build. [Hardware checks](../tests/hardware/steps-20.json) remain pending, and nothing
+here has run on glasses.
 
 ## Revision 19
 

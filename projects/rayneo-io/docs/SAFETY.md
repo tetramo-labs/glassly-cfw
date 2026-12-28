@@ -1,7 +1,8 @@
 # SAFETY — read before flashing
 
 **Revision 24 is experimental.** Its [microphone gate patch](V24.md) ran against
-the stock code in emulation only. Nobody has installed it.
+the stock code in emulation only. The Glassly App offers it without a result
+from glasses.
 
 **Revision 23 is experimental.** The [reply queue fix](V23.md) ran against the
 stock sender in emulation only. The display remained black on a pair running

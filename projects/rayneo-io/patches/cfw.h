@@ -213,9 +213,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CFW_GRAY_ON  8u
 
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 24u
-#define REV_TEXT  "24"
-#define REV_STRING "GLASSLYCFW-IO/24"
+#define REV_MAJOR 25u
+#define REV_TEXT  "25"
+#define REV_STRING "GLASSLYCFW-IO/25"
 #define MAX_CHUNK 240u
 #define STORE_KIB_MAX 256u
 #define STORE_KIB_MIN 64u
@@ -606,6 +606,7 @@ typedef struct {
     uint8_t compass_axes;
     uint8_t compass_started;
     uint8_t compass_span_valid;
+    uint8_t compass_avg_valid;
     int8_t compass_rc;
     volatile uint16_t compass_heading;
     volatile uint8_t compass_accuracy;

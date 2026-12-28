@@ -179,7 +179,10 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
 * COMPASS `[1b][heading u16 LE deci-degrees][accuracy u8 0..3]` (revision 6): the
   heading of the device's forward axis from the sensor hub's synchronized
   IMU+magnetometer stream, tilt-compensated, hard iron removed by the midpoint
-  of the magnetometer range seen since the stream started (look around once);
+  of the magnetometer range seen so far (look around once). Until accuracy is 2
+  the heading can be off by any amount, so the phone holds it back. Since
+  revision 25 the range survives CONTROL 6 stop and start, and starts over when
+  one axis spans more than 130 µT, which the earth's field cannot cause;
   sent when it moved >= 2° and >= 200 ms after the last one. COMPASS_RAW
   `[1d][ax ay az][gx gy gz][mx my mz][heading u16][accuracy]` (i16 LE: accel
   x1000, gyro x100, mag x100) every 100 ms in raw mode, for calibration.

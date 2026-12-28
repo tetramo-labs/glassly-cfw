@@ -33,8 +33,8 @@ EOF
 BASES="1.0.8.13 1.0.4.12"
 ap_pin() {
   case "$1" in
-    1.0.8.13) echo "4b37b7e51e5090f4dd4c13a0735eb934822a61f8b2bb3e8ec671ceacec672146" ;;
-    1.0.4.12) echo "1cafc878eeda44be431b158cab2756077000ccf4a09d861dba5ee60f0b9bc851" ;;
+    1.0.8.13) echo "f3efa40519b78155f392bda193c4eb9b1cac9ee6166620f7568c69070dde4d2f" ;;
+    1.0.4.12) echo "7e743441417de75d8c96ba7dd324ec4312487964b981f4242f07abb0c8440bf6" ;;
   esac
 }
 REVISION=$(sed -n 's/^#define REV_STRING "\(.*\)"/\1/p' "$(dirname "$0")/patches/cfw.h")

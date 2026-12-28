@@ -49,32 +49,44 @@ static uint32_t cp_atan2_deci(int32_t y, int32_t x) {
 #define COMPASS_DEVICE_MAP 0x20u
 #define CP_SPAN_MIN    1500
 #define CP_SPAN_GOOD   3000
+#define CP_SPAN_MAX    13000
+
+static void cp_track_range(customCfwContext *ctx, const int32_t m[3]) {
+    int restart = !ctx->compass_span_valid;
+    for (unsigned i = 0; i < 3 && !restart; i++) {
+        if (m[i] < ctx->compass_min[i]) ctx->compass_min[i] = m[i];
+        if (m[i] > ctx->compass_max[i]) ctx->compass_max[i] = m[i];
+        restart = ctx->compass_max[i] - ctx->compass_min[i] > CP_SPAN_MAX;
+    }
+    if (!restart) return;
+    for (unsigned i = 0; i < 3; i++) ctx->compass_min[i] = ctx->compass_max[i] = m[i];
+    ctx->compass_span_valid = 1;
+    ctx->compass_avg_valid = 0;
+}
 
 void cfw_compass_sample(customCfwContext *ctx, const int32_t a_in[3], const int32_t g[3], const int32_t m_in[3]) {
     int32_t a[3] = { a_in[0], a_in[1], a_in[2] };
     int32_t m[3] = { m_in[0], m_in[1], m_in[2] };
     int32_t m0[3] = { m[0], m[1], m[2] };
     uint32_t axes = 0;
+    cp_track_range(ctx, m);
     for (unsigned i = 0; i < 3; i++) {
-        if (!ctx->compass_span_valid) { ctx->compass_min[i] = m[i]; ctx->compass_max[i] = m[i]; }
-        if (m[i] < ctx->compass_min[i]) ctx->compass_min[i] = m[i];
-        if (m[i] > ctx->compass_max[i]) ctx->compass_max[i] = m[i];
         int32_t span = ctx->compass_max[i] - ctx->compass_min[i];
         if (span >= CP_SPAN_GOOD) axes += 2; else if (span >= CP_SPAN_MIN) axes += 1;
         if (span >= CP_SPAN_MIN) m[i] -= (ctx->compass_min[i] + ctx->compass_max[i]) / 2;
     }
     for (unsigned i = 0; i < 3; i++) {
-        if (!ctx->compass_span_valid) { ctx->compass_avg_m[i] = m[i]; ctx->compass_avg_a[i] = a[i]; }
+        if (!ctx->compass_avg_valid) { ctx->compass_avg_m[i] = m[i]; ctx->compass_avg_a[i] = a[i]; }
         ctx->compass_avg_m[i] += (m[i] - ctx->compass_avg_m[i]) / 4;
         ctx->compass_avg_a[i] += (a[i] - ctx->compass_avg_a[i]) / 4;
         m[i] = ctx->compass_avg_m[i]; a[i] = ctx->compass_avg_a[i];
     }
-    ctx->compass_span_valid = 1;
+    ctx->compass_avg_valid = 1;
     uint8_t accuracy = (uint8_t)(axes >= 5 ? 3 : (axes >= 3 ? 2 : (axes >= 1 ? 1 : 0)));
     int32_t d[3] = { -a[0], -a[1], -a[2] };
     int32_t len = cp_isqrt((uint32_t)(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]));
     if (len < 64) return;
-    for (unsigned i = 0; i < 3; i++) d[i] = (d[i] << 10) / len;
+    for (unsigned i = 0; i < 3; i++) d[i] = d[i] * 1024 / len;
     for (unsigned i = 0; i < 3; i++) m[i] >>= 2;
     int32_t e[3];
     e[0] = d[1] * m[2] - d[2] * m[1];
@@ -117,7 +129,7 @@ void cfw_compass_control(customCfwContext *ctx, uint8_t arg) {
         return;
     }
     if (!ctx->compass_mode) {
-        ctx->compass_span_valid = 0;
+        ctx->compass_avg_valid = 0;
         ctx->compass_seq = ctx->compass_sent_seq = 0;
         ctx->compass_last_heading = 0xffffu;
     }

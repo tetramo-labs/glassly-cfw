@@ -7,10 +7,14 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Experimental build `GLASSLYCFW-IO/24`** sends the glasses' microphone to
-the phone on Strix OS 1.0.8.13 again. Revisions 21 to 23 left the stock
-microphone policy in place there, so the Glassly App heard nothing from the
-glasses. The change passed [offline tests](docs/V24.md) and needs hardware validation.
+**Experimental build `GLASSLYCFW-IO/25`** keeps the compass calibration when
+the phone stops and restarts the compass, and drops it after a magnet has
+disturbed it. The change passed [offline tests](docs/V25.md) and needs hardware
+validation.
+
+[Revision 24](docs/V24.md) sends the glasses' microphone to the phone on Strix
+OS 1.0.8.13 again. Revisions 21 to 23 left the stock microphone policy in place
+there, so the Glassly App heard nothing from the glasses.
 
 [Revision 23](docs/V23.md) addressed a black display on Strix OS 1.0.8.13.
 The phone could identify v22 but never received a reply when it opened a page.
@@ -134,8 +138,8 @@ Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-24.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
-| `rayneo-io-glassly-cfw-24-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
+| `rayneo-io-glassly-cfw-25.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
+| `rayneo-io-glassly-cfw-25-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
 | `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
 | `rayneo-io-stock-1.0.7.22.ota.zip` | the stock step from 1.0.4.12 to 1.0.8.13, made with `tools/ota_pack.py repack-stock` from the RayNeo download (SHA-256 `2f040d67…b78b`); `build_cfw.sh` does not build it |
 | `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |

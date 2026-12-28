@@ -12,7 +12,56 @@ void cfw_sensor_release(customCfwContext *ctx, uint8_t user) { ctx->sensor_users
 
 #include "compass.c"
 
+static void face(double degrees, double magnet_ut) {
+    double r = degrees * M_PI / 180.0;
+    int32_t a[3] = { 1000, 0, 0 }, g[3] = { 0, 0, 0 };
+    int32_t m[3] = {
+        (int32_t)lround((80.0 - 45.0) * 100),
+        (int32_t)lround((-60.0 + 20.0 * cos(r) + magnet_ut) * 100),
+        (int32_t)lround((35.0 + 20.0 * sin(r)) * 100),
+    };
+    for (int i = 0; i < 40; i++) cfw_compass_sample(&g_ctx, a, g, m);
+}
+
+static void turn_around(void) {
+    for (int d = 0; d <= 360; d += 5) face(d, 0);
+}
+
+static int expect(const char *what, int heading, int accuracy) {
+    int off = abs((int)g_ctx.compass_heading - heading);
+    if (off > 1800) off = 3600 - off;
+    int good = g_ctx.compass_accuracy == accuracy && (heading < 0 || off <= 20);
+    printf("%s: heading %.1f accuracy %u %s\n", what, g_ctx.compass_heading / 10.0, g_ctx.compass_accuracy, good ? "ok" : "WRONG");
+    return !good;
+}
+
+static int calibration_test(void) {
+    int bad = 0;
+    memset(&g_ctx, 0, sizeof g_ctx);
+    cfw_compass_control(&g_ctx, 1);
+    face(90, 0);
+    bad += expect("before looking around", -1, 0);
+    turn_around();
+    face(90, 0);
+    bad += expect("east after a full turn", 900, 2);
+
+    cfw_compass_control(&g_ctx, 0);
+    cfw_compass_control(&g_ctx, 1);
+    face(180, 0);
+    bad += expect("south right after a restart", 1800, 2);
+
+    face(180, 200);
+    bad += expect("next to a magnet", -1, 0);
+    face(180, 0);
+    bad += expect("magnet taken away", -1, 0);
+    turn_around();
+    face(270, 0);
+    bad += expect("west after another turn", 2700, 2);
+    return bad;
+}
+
 int main(int argc, char **argv) {
+    if (argc > 1 && !strcmp(argv[1], "calibration")) return calibration_test();
     if (argc > 1 && !strcmp(argv[1], "atan2")) {
         double worst = 0;
         for (int y = -3000; y <= 3000; y += 37)

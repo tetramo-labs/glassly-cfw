@@ -1,13 +1,13 @@
 {
   "base": "nuttx_ap.bin (Strix OS 1.0.4.12)",
-  "revision": "GLASSLYCFW-IO/24",
+  "revision": "GLASSLYCFW-IO/25",
   "ap_load_base": "0x10190000",
   "partition_capacity": "0x9f0000",
   "size_ceiling_bytes": 9600000,
   "build_info_footer": "1d3457be00001930",
   "module_va": "0x10a972c0",
-  "module_bytes": 82272,
-  "ap_sha256": "1cafc878eeda44be431b158cab2756077000ccf4a09d861dba5ee60f0b9bc851",
+  "module_bytes": 82376,
+  "ap_sha256": "7e743441417de75d8c96ba7dd324ec4312487964b981f4242f07abb0c8440bf6",
   "hooks": [
     {
       "site": "0x106d9d1a",

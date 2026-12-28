@@ -139,7 +139,7 @@ def check_link(base):
     assert link.word(context) == HEAP and link.word(HEAP) == 0x47494F43
     assert link.messages == [QUERY, QUERY] and len(link.replies) == 4
     for ident, diag in zip(link.replies[::2], link.replies[1::2]):
-        assert ident[:2] == bytes([0x11, 24]) and b"GLASSLYCFW-IO/24\0" in ident
+        assert ident[:2] == bytes([0x11, 25]) and b"GLASSLYCFW-IO/25\0" in ident
         assert ident[12] == 0xFF
         assert diag[:10] == struct.pack("<BBII", 0x15, 1, entry, HEAP)
     if base is CURRENT:
@@ -178,12 +178,19 @@ def check_sensors(link, context):
     link.u.mem_write(0x20001000, sample + bytes(24))
     link.run(0x106308D0, STOP, 3, 0x20001000)
     assert link.word(sensors + 20) == 0
+    context_bytes = link.heap - context
+    compass_raw = struct.pack("<9h", 9800, 0, 0, 0, 0, 0, 1100, 1300, 3500)
+    assert compass_raw not in link.u.mem_read(context, context_bytes)
+    link.run(start + funcs["cfw_compass_control"], STOP, context, 2)
+    link.run(0x106308D0, STOP, 3, 0x20001000)
+    assert compass_raw in link.u.mem_read(context, context_bytes)
+    link.run(start + funcs["cfw_compass_control"], STOP, context, 0)
     invoke("release", 4)
     assert link.u.mem_read(sensors + 17, 1) == bytes([1])
     invoke("release", 2)
     assert link.u.mem_read(sensors + 17, 3) == bytes([0, 0, 1])
     assert transport.count(0x1062DF38) == transport.count(0x1062DFFC) == 1
-    print(f"Strix OS {link.base.version}: sensor registration, dispatch and release passed")
+    print(f"Strix OS {link.base.version}: sensor registration, dispatch, compass samples and release passed")
 
 
 if __name__ == "__main__":

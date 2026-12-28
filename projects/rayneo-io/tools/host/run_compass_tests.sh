@@ -6,4 +6,5 @@ mkdir -p "$OUT"
 clang -std=c11 -O1 -fsanitize=address,undefined -Wall -Wno-unused-function -Wno-unused-variable \
   -Ipatches -I"${GEN:-patches/generated}" -o "$OUT/compass_test" tools/host/compass_test.c -lm
 "$OUT/compass_test" atan2
+"$OUT/compass_test" calibration
 if [ -n "$1" ]; then "$OUT/compass_test" "${2:-0}" < "$1"; fi

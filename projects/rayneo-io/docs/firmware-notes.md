@@ -80,9 +80,10 @@ IEEE floats (softfp: in r3 and on the stack). The module is built without
 float support, so the bits are decoded by hand into fixed point and the
 heading is integer math: down = -accel, east = down x mag, north = east x
 down, heading = atan2(f.east, f.north) for the device's forward axis f.
-Hard iron: the midpoint of the magnetometer's min/max per axis since the
-stream started (the wearer looks around once); accuracy counts the axes
-whose span is wide enough. The page timer (UI thread) sends COMPASS
+Hard iron: the midpoint of the magnetometer's min/max per axis (the wearer
+looks around once); accuracy counts the axes whose span is wide enough.
+Since v25 the range outlives a stop and start of the stream, and it starts
+over when an axis spans more than 130 uT, twice the strongest earth field. The page timer (UI thread) sends COMPASS
 `[0x1b][heading u16 deci-degrees][accuracy u8]` when the heading moved
 (change only, >= COMPASS_MIN_GAP_MS apart) and, in raw mode, COMPASS_RAW
 `[0x1d][ax ay az][gx gy gz][mx my mz][heading u16][accuracy]` (i16 each:

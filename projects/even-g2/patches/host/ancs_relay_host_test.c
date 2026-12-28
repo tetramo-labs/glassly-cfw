@@ -39,6 +39,25 @@ static void stock_perform(uint16_t *hdl, uint32_t uid, uint32_t action) {
     perform_calls++; perform_hdl = hdl; perform_uid = uid; perform_action = action;
 }
 
+static uint16_t handles[5] = { 0x10, 0x11, 0x12, 0x13, 0x14 };
+static uint8_t notify_switch, file_transfer;
+static uint32_t ota_active, encrypted_tick;
+static const uint8_t *event_value;
+static int stock_value_calls;
+
+#define ATT_MAX 64
+static struct { int write; uint32_t conn, handle; uint8_t value; } att[ATT_MAX];
+static int att_n;
+static void stock_value(const uint8_t *event) { (void)event; stock_value_calls++; }
+static void att_read(uint32_t conn, uint32_t handle) {
+    att[att_n].write = 0; att[att_n].conn = conn; att[att_n].handle = handle; att[att_n].value = 0; att_n++;
+}
+static void att_write(uint32_t conn, uint32_t handle, uint32_t len, const uint8_t *value) {
+    if (len != 2 || value[1] != 0) abort();
+    att[att_n].write = 1; att[att_n].conn = conn; att[att_n].handle = handle; att[att_n].value = value[0]; att_n++;
+}
+static uint32_t ota(void) { return ota_active; }
+
 #define SENT_MAX 64
 static uint8_t sent[SENT_MAX][200];
 static uint32_t sent_len[SENT_MAX];
@@ -75,6 +94,15 @@ static void drain(void) { int guard = 0; while (run_timer() && ++guard < 1000) {
 #define FW_ANCC_ATTR_CB   stock_attr
 #define FW_ANCC_PARSE_APP stock_parse
 #define FW_ANCC_PERFORM   stock_perform
+#define FW_ANCC_VALUE     stock_value
+#define FW_ATTC_READ      att_read
+#define FW_ATTC_WRITE     att_write
+#define FW_OTA_ACTIVE     ota
+#define FW_NOTIFY_SWITCH  notify_switch
+#define FW_FILE_TRANSFER  file_transfer
+#define FW_ENCRYPTED_TICK encrypted_tick
+#define ANCS_HANDLES(addr)     ((addr) == 0x20001000u ? (const uint16_t *)handles : (const uint16_t *)0)
+#define ANCS_EVENT_VALUE(event) ((void)(event), event_value)
 #define ANCS_CB           ((volatile uint8_t *)fake_cb)
 #define ANCS_SEND(buf, len)     host_send((buf), (len))
 #define ANCS_NOW()              now_ms
@@ -135,7 +163,36 @@ static void reset_all(void) {
     sent_reset(); send_fail = 0;
     timer_pending = 0; timer_start_calls = timer_stop_calls = timer_delete_calls = 0;
     stock_push_calls = stock_remove_calls = stock_attr_calls = stock_parse_calls = perform_calls = 0;
-    host_side = 1; now_ms = 1000;
+    host_side = 1; now_ms = 100000;
+    notify_switch = 1; file_transfer = 0; ota_active = 0; encrypted_tick = 1000;
+    att_n = 0; stock_value_calls = 0; event_value = 0;
+}
+
+static void link_up(void) {
+    uint32_t addr = 0x20001000u;
+    fake_cb[ANCC_CB_CONN_ID] = 1;
+    h_memcpy(fake_cb + ANCC_CB_HDL_LIST, &addr, 4);
+}
+
+static void att_event(uint8_t kind, uint8_t conn, uint16_t handle, uint8_t status, const uint8_t *value, uint16_t len) {
+    uint8_t event[12] = { conn, 0, kind, status, 0, 0, 0, 0, (uint8_t)len, (uint8_t)(len >> 8),
+                          (uint8_t)handle, (uint8_t)(handle >> 8) };
+    event_value = value;
+    ancs_hook_value(event);
+}
+
+static const uint8_t *status(void) {
+    uint32_t n;
+    sent_reset();
+    control(ANCS_OP_QUERY, 0, 0);
+    CHECK(sent_n == 1);
+    const uint8_t *p = payload(0, &n);
+    CHECK(n == 24 && p[3] == ANCS_KIND_STATUS);
+    return p;
+}
+
+static void answer(uint8_t kind, uint8_t code, const uint8_t *value, uint16_t len) {
+    att_event(kind, 1, (uint16_t)att[att_n - 1].handle, code, value, len);
 }
 
 static void test_left_lens_and_disabled(void) {
@@ -160,7 +217,7 @@ static void test_enable_status_and_source(void) {
     CHECK(ctx_storage.ancs_epoch == 1);
     CHECK(sent_n == 1);
     uint32_t n; const uint8_t *p = payload(0, &n);
-    CHECK(n == 11 && p[3] == ANCS_KIND_STATUS && p[4] == 1 && p[5] == 1);
+    CHECK(n == 24 && p[3] == ANCS_KIND_STATUS && p[4] == 1 && p[5] == 1);
     sent_reset();
 
     uint8_t notif[8] = { 0, 0x04, 4, 1, 0x78, 0x56, 0x34, 0x12 };
@@ -346,7 +403,6 @@ static void test_send_failure(void) {
 
 static void test_action(void) {
     reset_all();
-    static uint16_t hdl_list[5] = { 0x10, 0x11, 0x12, 0x13, 0x14 };
     uint8_t arg[5] = { 0x78, 0x56, 0x34, 0x12, 1 };
     control(ANCS_OP_ACTION, arg, 5);
     CHECK(perform_calls == 0);
@@ -359,8 +415,7 @@ static void test_action(void) {
     h_memcpy(fake_cb + ANCC_CB_HDL_LIST, &fake_ptr, 4);
     control(ANCS_OP_ACTION, arg, 5);
     CHECK(perform_calls == 1 && perform_uid == 0x12345678 && perform_action == 1);
-    CHECK((uintptr_t)perform_hdl == fake_ptr);
-    (void)hdl_list;
+    CHECK(perform_hdl == handles);
     arg[4] = 2;
     control(ANCS_OP_ACTION, arg, 5);
     CHECK(perform_calls == 1);
@@ -388,7 +443,153 @@ static void test_cleanup(void) {
     CHECK(sent_n == 1);
 }
 
+static void test_blocked_counts(void) {
+    reset_all();
+    link_up();
+    uint8_t added[8] = { 0, 0, 4, 1, 1, 0, 0, 0 };
+    uint8_t old[8] = { 0, 4, 4, 1, 2, 0, 0, 0 };
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, added, 8);
+    CHECK(stock_value_calls == 1);
+    const uint8_t *p = status();
+    CHECK(p[11] == 0 && p[12] == 0 && rd16(p + 15) == 1 && rd16(p + 17) == 0 && rd16(p + 19) == 0);
+
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, old, 8);
+    p = status();
+    CHECK(rd16(p + 15) == 2 && rd16(p + 17) == 0 && rd16(p + 19) == 1);
+
+    notify_switch = 0;
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, added, 8);
+    p = status();
+    CHECK(p[11] == 0x01 && p[12] == 0x01 && rd16(p + 17) == 1);
+    notify_switch = 1; ota_active = 1; file_transfer = 1;
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, added, 8);
+    p = status();
+    CHECK(p[11] == 0x06 && p[12] == 0x06 && rd16(p + 17) == 2);
+    ota_active = 0; file_transfer = 0; encrypted_tick = now_ms - 4999;
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, added, 8);
+    p = status();
+    CHECK(p[11] == 0x08 && p[12] == 0x08 && rd16(p + 15) == 5 && rd16(p + 17) == 3);
+    encrypted_tick = now_ms - 5000;
+    CHECK(status()[11] == 0 && status()[12] == 0x08);
+
+    att_event(ATTC_HANDLE_NTF, 1, 0x13, 0, added, 8);
+    att_event(ATTC_HANDLE_NTF, 2, 0x10, 0, added, 8);
+    CHECK(rd16(status() + 15) == 5);
+    CHECK(stock_value_calls == 7);
+    att_event(ATTC_WRITE_RSP, 1, 0x12, 0, 0, 0);
+    att_event(ATTC_WRITE_CMD_RSP, 1, 0x12, 0, 0, 0);
+    CHECK(stock_value_calls == 7);
+    att_event(ATTC_READ_RSP, 1, 0x40, 0, added, 2);
+    CHECK(stock_value_calls == 8);
+}
+
+static void test_subscription_check(void) {
+    static const uint8_t on[2] = { 1, 0 }, off[2] = { 0, 0 };
+    reset_all();
+    control(ANCS_OP_CHECK, 0, 0);
+    CHECK(att_n == 0 && status()[13] == ANCS_SUB_NO_LINK && status()[11] == 0x10);
+
+    link_up();
+    control(ANCS_OP_CHECK, 0, 0);
+    CHECK(att_n == 1 && !att[0].write && att[0].conn == 1 && att[0].handle == 0x11);
+    CHECK(status()[13] == (0x80 | ANCS_SUB_NO_LINK));
+    control(ANCS_OP_CHECK, 0, 0);
+    CHECK(att_n == 1);
+    att_event(ATTC_READ_RSP, 2, 0x11, 0, off, 2);
+    CHECK(run_timer() && ctx_storage.ancs_sub_step == ANCS_SUB_READ);
+    answer(ATTC_READ_RSP, 0, on, 2);
+    sent_reset();
+    CHECK(run_timer() && !timer_pending && sent_n == 1);
+    uint32_t n;
+    CHECK(payload(0, &n)[13] == ANCS_SUB_ACTIVE);
+
+    control(ANCS_OP_CHECK, 0, 0);
+    answer(ATTC_READ_RSP, 0, off, 2);
+    run_timer();
+    CHECK(status()[13] == ANCS_SUB_INACTIVE && status()[14] == 0);
+
+    control(ANCS_OP_CHECK, 0, 0);
+    for (int i = 0; i < 20; i++) {
+        answer(ATTC_READ_RSP, 0x05, 0, 0);
+        CHECK(run_timer());
+        if (i < 19) { CHECK(timer_ms == ANCS_SUB_RETRY_MS); run_timer(); }
+    }
+    CHECK(!timer_pending && status()[13] == ANCS_SUB_FAILED && status()[14] == 0x05);
+}
+
+static void test_resubscribe(void) {
+    static const uint8_t on[2] = { 1, 0 };
+    reset_all();
+    link_up();
+    control(ANCS_OP_RESUBSCRIBE, 0, 0);
+    CHECK(att_n == 1 && att[0].write && att[0].handle == 0x11 && att[0].value == 0);
+    answer(ATTC_WRITE_RSP, 0, 0, 0);
+    run_timer(); run_timer();
+    CHECK(att_n == 2 && att[1].write && att[1].handle == 0x11 && att[1].value == 1);
+    answer(ATTC_WRITE_RSP, 0x76, 0, 0);
+    run_timer(); run_timer();
+    CHECK(att_n == 3 && att[2].write && att[2].handle == 0x11 && att[2].value == 1);
+    ancs_cleanup_session();
+    timer_pending = 1;
+    answer(ATTC_WRITE_RSP, 0, 0, 0);
+    run_timer(); run_timer();
+    CHECK(att_n == 4 && att[3].write && att[3].handle == 0x14 && att[3].value == 1);
+    answer(ATTC_WRITE_RSP, 0, 0, 0);
+    run_timer(); run_timer();
+    CHECK(att_n == 5 && !att[4].write && att[4].handle == 0x11);
+    answer(ATTC_READ_RSP, 0, on, 2);
+    run_timer();
+    const uint8_t *p = status();
+    CHECK(p[13] == ANCS_SUB_ACTIVE && p[14] == 0x76 && p[21] == 1);
+    CHECK(stock_value_calls == 1);
+
+    control(ANCS_OP_RESUBSCRIBE, 0, 0);
+    answer(ATTC_WRITE_RSP, 0x01, 0, 0);
+    run_timer(); run_timer();
+    CHECK(att[att_n - 1].handle == 0x11 && att[att_n - 1].value == 1);
+    fake_cb[ANCC_CB_CONN_ID] = 2;
+    run_timer();
+    CHECK(!timer_pending && status()[13] == ANCS_SUB_NO_LINK);
+}
+
+static void test_subscription_no_reply(void) {
+    reset_all();
+    link_up();
+    control(ANCS_OP_RESUBSCRIBE, 0, 0);
+    int ticks = 0;
+    while (att_n == 1 && ticks < 1000) { CHECK(run_timer()); ticks++; }
+    CHECK(ticks == 321 && att[1].value == 1 && att[1].handle == 0x11);
+    CHECK(status()[14] == 0xff);
+    now_ms += ANCS_SUB_STALE_MS;
+    control(ANCS_OP_CHECK, 0, 0);
+    CHECK(att_n == 3 && !att[2].write);
+}
+
+static void test_quiet_minutes(void) {
+    uint8_t added[8] = { 0, 0, 4, 1, 1, 0, 0, 0 };
+    reset_all();
+    link_up();
+    control(ANCS_OP_ENABLE, 0, 0);
+    CHECK(rd16(status() + 22) == 0);
+    now_ms += 6u * 60u * 60000u + 59999u;
+    CHECK(rd16(status() + 22) == 360);
+    att_event(ATTC_HANDLE_NTF, 1, 0x10, 0, added, 8);
+    CHECK(rd16(status() + 22) == 0);
+    now_ms += 120000u;
+    CHECK(rd16(status() + 22) == 2);
+    control(ANCS_OP_CHECK, 0, 0);
+    CHECK(rd16(status() + 22) == 2);
+    now_ms += ANCS_SUB_STALE_MS;
+    control(ANCS_OP_RESUBSCRIBE, 0, 0);
+    CHECK(rd16(status() + 22) == 0);
+}
+
 int main(void) {
+    test_quiet_minutes();
+    test_blocked_counts();
+    test_subscription_check();
+    test_resubscribe();
+    test_subscription_no_reply();
     test_left_lens_and_disabled();
     test_enable_status_and_source();
     test_attr_chunking();

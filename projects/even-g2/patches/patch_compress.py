@@ -89,6 +89,8 @@ VOLUME_GATE_BL_SITES = {
 ANCS_SOURCE_BL_SITE = (0x4d7ab8, "fff74bfe")
 ANCS_REMOVE_BL_SITE = (0x4d7ab0, "fff744ff")
 ANCS_ATTR_BL_SITE   = (0x4d8a6c, "fff762fc")
+ANCS_VALUE_BL_SITE  = (0x4d8cd8, "fef788ff")
+ANCS_WRITE_RSP_SITE = (0x4d8cde, "15e0")
 ANCS_APP_BL_SITES = {
     0x4d89e4: "fff7a4fd",
     0x4d8b96: "fff7cbfc",
@@ -373,6 +375,7 @@ def layout(img):
     ancs_source_addr = base + _fn(built, "ancs_hook_source")["offset"]
     ancs_remove_addr = base + _fn(built, "ancs_hook_remove")["offset"]
     ancs_attr_addr   = base + _fn(built, "ancs_hook_attr")["offset"]
+    ancs_value_addr  = base + _fn(built, "ancs_hook_value")["offset"]
     ancs_app_addr    = base + _fn(built, "ancs_hook_app")["offset"]
     ble_mode_addr    = base + _fn(built, "ble_hook_mode")["offset"]
     ble_request_addr = base + _fn(built, "ble_hook_request")["offset"]
@@ -432,6 +435,11 @@ def layout(img):
         (g2f(ANCS_ATTR_BL_SITE[0]), ANCS_ATTR_BL_SITE[1],
          enc_bl(ANCS_ATTR_BL_SITE[0], ancs_attr_addr),
          "bl ancs_hook_attr (relay attribute chunk, then _ancsAnccAttrCback)"),
+        (g2f(ANCS_VALUE_BL_SITE[0]), ANCS_VALUE_BL_SITE[1],
+         enc_bl(ANCS_VALUE_BL_SITE[0], ancs_value_addr),
+         "bl ancs_hook_value (count Notification Source events ahead of the stock gates, then _ancsValueUpdate)"),
+        (g2f(ANCS_WRITE_RSP_SITE[0]), ANCS_WRITE_RSP_SITE[1], "fae7",
+         "b 0x4d8cd6 (send ATT write completions through ancs_hook_value; stock drops them)"),
         *[(g2f(site), old, enc_bl(site, ancs_app_addr),
            "bl ancs_hook_app (relay app attributes, then _anccParseAppAttributes)")
           for site, old in ANCS_APP_BL_SITES.items()],

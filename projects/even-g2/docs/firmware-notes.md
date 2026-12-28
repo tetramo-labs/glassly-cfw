@@ -189,6 +189,8 @@ CONTRACT (sid 0x09 G2SettingPackage; unknown fields to stock decoders).
     op 4 ACTION   [uid LE32][action u8]  perform the notification's positive (0)
                   or negative (1) action through the ANCS control point
     op 5 RENEW    renew a live lease silently
+    op 6 CHECK    read the Notification Source CCCD, then answer STATUS
+    op 7 RESUBSCRIBE  CCCD off, on, Data Source CCCD on, read back, then answer STATUS
   field 125 (glasses -> phone) ['A','N', ver=1, kind, <body>], one record each:
     kind 1 SOURCE [event_id][event_flags][category_id][category_count][uid LE32]
                   as received on the Notification Source (event 0 added,
@@ -202,6 +204,8 @@ CONTRACT (sid 0x09 G2SettingPackage; unknown fields to stock decoders).
     kind 3 APP    [total LE16][offset LE16][id_len u8][app id][chunk]
                   the display name (app attribute 0) for that bundle id
     kind 4 STATUS [enabled][side][drops LE16][seq LE16][send_errs]
+                  [gates][last_block][subscription][att_error][seen LE16][blocked LE16]
+                  [preexisting LE16][resubscribes][quiet_minutes LE16]   (revision 76)
   Stock requests titles and subtitles up to 63 bytes and messages up to 512,
   so those are the relay's ceilings too. Records arrive in profile order:
   SOURCE, the eight ATTR records, then APP; a REMOVED SOURCE has no
@@ -1070,6 +1074,31 @@ ANCS relay (this fork). Stock ANCC profile object on 2.3.0.24 (profile_ancc.c,
 match; each retargeted `bl` still decodes to the matching relocated stock callee
 (anccActionListPush 0x4d7752, _anccNotiRemoveCback 0x4d793c, _ancsAnccAttrCback
 0x4d8334, _anccParseAppAttributes 0x4d8530).
+```
+
+Before `ANCS_VALUE_BL_SITE`:
+
+```text
+Stock ANCS intake on 2.3.0.24. APP event dispatch 0x4d8c6c sends READ_RSP (5),
+HANDLE_NTF (13) and HANDLE_IND (14) through 0x4d8cd6 to _ancsValueUpdate
+0x4d7bec and ignores WRITE_RSP (9) and WRITE_CMD_RSP (10) at 0x4d8cde.
+
+_ancsValueUpdate matches the handle and then returns unless all of these hold:
+  byte 0x200044d4 == 1        notif_enable of the notification settings
+  0x44ae14() == 0             no OTA
+  byte 0x20074b29 != 1        _g_bleEfsFileTrans.isStart (0x20074ab4 + 0x75)
+  tick - 0x20077580 >= 5000   tick stored on every DM_SEC_ENCRYPT_IND
+_anccNtfValueUpdate 0x4d798c then drops ADDED and MODIFIED events with the
+pre-existing flag before anccActionListPush, where the relay hook sits.
+
+isStart is set by 0xC4 command 1 and cleared by the memset after command 2, on
+success and on failure. A disconnect does not clear it. Each 0xC5 message is
+limited to a 0x1020-byte buffer (0x4e4856); several messages append to the file
+and each gets its own 0xC5 [1, status] reply.
+
+ANCS handle list (*0x20077c88, also anccCb+4): NS, NS CCCD, CP, DS, DS CCCD.
+AttcReadReq(conn, handle) 0x4ca67a, AttcWriteReq(conn, handle, len, value)
+0x4ca6bc; completions carry the handle of the request.
 ```
 
 Before `PRIMARY_TLSF_SIZE_SITE`:

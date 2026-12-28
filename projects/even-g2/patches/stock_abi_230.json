@@ -26,13 +26,20 @@
    "0x20077474": 1
   },
   "ancs_relay.c": {
+   "0x0044ae15": 1,
+   "0x004ca67b": 1,
+   "0x004ca6bd": 1,
    "0x004d7661": 1,
    "0x004d7753": 1,
    "0x004d793d": 1,
+   "0x004d7bed": 1,
    "0x004d8335": 1,
    "0x004d8531": 1,
    "0x20000000": 1,
-   "0x20065cf0": 1
+   "0x200044d4": 1,
+   "0x20065cf0": 1,
+   "0x20074b29": 1,
+   "0x20077580": 1
   },
   "ble_link.c": {
    "0x00458be7": 1,
@@ -5037,6 +5044,66 @@
    "address": "0x004788e6",
    "bytes": "194a12eb4012c2f808120020",
    "label": "timer compare 0 register offset and stride"
+  },
+  {
+   "address": "0x004d7bec",
+   "bytes": "7cb50400dff83059608929680988884209d060892968c988884204d060892968898888423cd1cdf788fb012838d173f7fbf8002834d183f70efe002830d16af729fe0600f4f7a4fd361a41f28830864222d265f786fd80070ed5dff8e008019040f2ff100090dff8d838dff82c24dff82c14042066f71cf865f773fdc00703d465f76ffd400706d5dff8181c0a005ff0805065f7b9f903e021002868fff780fe73bd",
+   "label": "ANCS value handler: handle match, then notification switch, OTA, file transfer and 5000 ms link gates"
+  },
+  {
+   "address": "0x004d8c6c",
+   "bytes": "10b50c00002c4bd0a07805282dd009282fd00a282dd00d2827d00e2825d0272828d0282833d0a2283ad1fef743fc002817d0454a11890c20414302eb0100016a5068fef790fcfef72cfc00280cd1654c200080f762f8c822a22120007ff78dff02e0604880f759f81ae02000fef788ff16e015e02088c0b2f5f77bff012805d1574801682088c0b2fef7e8fb08e02088c0b2f5f76eff012801d1fef7e7fbffe710bd",
+   "label": "ANCS event dispatch: READ_RSP and values reach the handler, write completions are ignored"
+  },
+  {
+   "address": "0x004ca67a",
+   "bytes": "38b504000d000b20fff7a3fc0300002b16d00320188013f108000a210170401c0570401c290089b2090a0170401c002000900522290089b22000c0b2fff753ff31bd",
+   "label": "AttcReadReq(connId, handle)"
+  },
+  {
+   "address": "0x004ca6bc",
+   "bytes": "2de9f84306000f001500984615f10b0080b2fff77dfc0400002c1ed0e81c208014f1080012210170401c0770401c390089b2090a017010f10109adb22a00414648466ff771fa0020009023000922390089b23000c0b2fff725ffbde8f183",
+   "label": "AttcWriteReq(connId, handle, len, value), copies the value"
+  },
+  {
+   "address": "0x0044ae14",
+   "bytes": "80b535f0c5fb012803d035f0c4fb012801d1012006e052480078012801d1012000e0002002bd",
+   "label": "OTA in progress"
+  },
+  {
+   "address": "0x004a5326",
+   "bytes": "dff8340a00787047",
+   "label": "notification switch getter"
+  },
+  {
+   "address": "0x004a5d5c",
+   "bytes": "d4440020",
+   "label": "notification settings literal"
+  },
+  {
+   "address": "0x0045b842",
+   "bytes": "704890f87500012801d1012000e000207047",
+   "label": "file transfer flag getter, base+0x75"
+  },
+  {
+   "address": "0x0045ba04",
+   "bytes": "b44a0720",
+   "label": "file transfer state literal"
+  },
+  {
+   "address": "0x004cc77c",
+   "bytes": "dff8d80600687047",
+   "label": "link encrypted tick getter"
+  },
+  {
+   "address": "0x004cce58",
+   "bytes": "80750720",
+   "label": "link encrypted tick literal"
+  },
+  {
+   "address": "0x00791dd8",
+   "bytes": "f6837c000201000057d5790001020000f8837c0002040000f8837c0002070000",
+   "label": "slave discovery configuration: ANCS source CCC is handle 1 and data CCC handle 4 of the ANCS list"
   }
  ],
  "patch_sites": [
@@ -5084,6 +5151,16 @@
    "address": "0x004d8a6c",
    "old": "fff762fc",
    "write_size": 4
+  },
+  {
+   "address": "0x004d8cd8",
+   "old": "fef788ff",
+   "write_size": 4
+  },
+  {
+   "address": "0x004d8cde",
+   "old": "15e0",
+   "write_size": 2
   },
   {
    "address": "0x004d89e4",

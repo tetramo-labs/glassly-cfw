@@ -539,6 +539,46 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Notification diagnostics and re-subscribing (revision 76)
+
+Stock drops every ANCS event before the relay sees it while its notification
+switch is off, an OTA runs, a file transfer is open, or the phone link has been
+encrypted for less than five seconds. The relay counters did not move, so an
+outage looked like a quiet day.
+
+The relay status (field 125, kind 4) grows from 11 to 24 bytes. The first 11
+bytes keep their meaning.
+
+| Byte | Meaning |
+| --- | --- |
+| 11 | What would drop an event now: bit 0 switch off, bit 1 OTA, bit 2 file transfer, bit 3 link younger than 5 s, bit 4 no ANCS link |
+| 12 | The same bits at the last dropped event |
+| 13 | Subscription: 0 unknown, 1 active, 2 inactive, 3 check failed, 4 no link; bit 7 while a request runs |
+| 14 | Last ATT error of the check, `0xff` for no reply |
+| 15–16 | Notification Source events received from iOS |
+| 17–18 | Events stock dropped |
+| 19–20 | Events stock ignored because they were already on the phone when it subscribed |
+| 21 | Re-subscriptions |
+| 22–23 | Minutes since the last event or re-subscription |
+
+Two operations join the relay control on field 126. Both answer with a status
+once they finish, and only the right lens acts on them.
+
+- **6, check** reads the Notification Source CCCD.
+- **7, re-subscribe** writes 0 and then 1 to that CCCD, writes 1 to the Data
+  Source CCCD and reads the first one back. iOS then lists its current
+  notifications again as pre-existing, which stock ignores. A failed "on" write
+  is retried up to 20 times, and a mode 11 cleanup does not interrupt it, so the
+  subscription is not left off.
+
+A file transfer that is cut off between its START and its result check leaves
+the file flag set. Stock then drops all notifications until the next transfer
+or a restart. The phone should always send the final `0x02`.
+
+The relay functions are now compiled for size, which leaves 1,244 bytes under
+the MRAM ceiling. `patches/host/ancs_probe.py` runs stock and patched images
+through the stock event dispatcher and compares them. Not tested on glasses.
+
 ### Restart a stuck microphone (revision 75)
 
 Stock starts the GX8002 even when it ignores the microphone open command. Two
@@ -813,7 +853,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v75
+from this directory. The probe accepts the pinned stock and v65 through v76
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69, microphone startup
 recovery from v70 and the chip restart from v75.

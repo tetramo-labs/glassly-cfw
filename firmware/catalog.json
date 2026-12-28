@@ -61,14 +61,14 @@
       },
       {
         "id": "glassly-cfw",
-        "displayName": "Glassly CFW v20",
+        "displayName": "Glassly CFW v21",
         "version": "1.1.6.4",
-        "revision": 20,
-        "bootedVersion": "GLASSLYCFW/20",
+        "revision": 21,
+        "bootedVersion": "GLASSLYCFW/21",
         "file": {
-          "name": "nimo-glassly-cfw-20-ota2.bin",
-          "size": 2165208,
-          "sha256": "af89e055cffec5b28e8255b268d9e170a1be19ee2efe9c41ce5d61e5a5309137"
+          "name": "nimo-glassly-cfw-21-ota2.bin",
+          "size": 2165893,
+          "sha256": "5cdab1a8034ff7e554227d460fb9612851e28ce6da5c06aaeaf88389c199fd9d"
         }
       }
     ],

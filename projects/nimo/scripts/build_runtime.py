@@ -32,7 +32,7 @@ if not TOOLS.is_dir():
     TOOLS = ROOT.parent / "memomind-one" / TOOLS.relative_to(ROOT)
 RUNTIME = ROOT / "runtime/nimo"
 PORTABLE = ROOT / "runtime/portable"
-SOURCES = [RUNTIME / n for n in ("entry.S", "glassly.c", "display.c", "scene_session.c", "text.c", "ancs.c", "light.c", "freestanding.c")] + \
+SOURCES = [RUNTIME / n for n in ("entry.S", "glassly.c", "display.c", "scene_session.c", "text.c", "ancs.c", "light.c", "power.c", "freestanding.c")] + \
           [PORTABLE / n for n in ("scene.c", "geometry.c", "vector.c", "rle.c", "raster_commands.c",
                                   "rect_copy_commands.c")]
 APP_TYPE = 0x20

@@ -39,6 +39,12 @@ typedef struct {
     const void *entry, *spare[3];
 } nimo_glyph_dsc;
 
+#define NIMO_APP_GROUP 1u
+#define NIMO_APP_ARMS_OPENED 13u
+#define NIMO_APP_ARMS_CLOSED 14u
+#define NIMO_EVENT_POWER_OFF 1001u
+#define NIMO_POWER_STATE_ON 1u
+
 #ifdef NIMO_HOST
 int nimo_send_response(uint32_t cmd, uint32_t key, const void *data, uint32_t len);
 int nimo_is_master(void);
@@ -60,6 +66,11 @@ int nimo_set_brightness(uint32_t level);
 void nimo_repaint_all(void);
 void nimo_cancel_auto_off(uint32_t reason);
 int nimo_display_wake(void);
+int nimo_display_off(void);
+int nimo_app_post(uint32_t group, uint32_t id, const void *data, uint32_t len);
+int nimo_app_event(uint32_t event);
+extern volatile uint32_t nimo_host_power_state;
+#define NIMO_POWER_STATE nimo_host_power_state
 void *nimo_lv_screen_active(void);
 void nimo_lv_obj_invalidate(void *obj);
 void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user);
@@ -145,6 +156,15 @@ typedef void (*nimo_cancel_auto_off_fn)(uint32_t reason);
 
 typedef int (*nimo_display_wake_fn)(void);
 #define nimo_display_wake ((nimo_display_wake_fn)NIMO_ADDR(0x04269de2u, 0x04286138u))
+
+#ifdef NIMO_1164
+typedef int (*nimo_app_post_fn)(uint32_t group, uint32_t id, const void *data, uint32_t len);
+typedef int (*nimo_app_event_fn)(uint32_t event);
+#define nimo_display_off ((nimo_display_wake_fn)0x04204f2au)
+#define nimo_app_post ((nimo_app_post_fn)0x041ffe70u)
+#define nimo_app_event ((nimo_app_event_fn)0x041dace6u)
+#define NIMO_POWER_STATE (*(volatile const uint32_t *)0x0200fb00u)
+#endif
 
 // external(LVGL): lv_timer_create asserts forever when it runs out of memory.
 typedef void *(*nimo_screen_fn)(void);

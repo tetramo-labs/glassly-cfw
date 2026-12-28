@@ -1,12 +1,46 @@
 # NIMO runtime (GLASSLYCFW/3 and later)
 
-Revisions 17 to 20 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
+Revisions 17 to 21 target 1.1.6.4. The revision 17 [memory map, hook changes and tests](release-cfw17.md)
 supersede the addresses below for that base.
 
 Revisions 3 through 16 target the mainline 1.1.5.1 application (`ota-1.1.5.1-20261027111705-8e6f7a`),
 the firmware Nimo-4026 runs. Same approach as the MemoMind CFW: a freestanding
 RV32 blob appended to the application partition, entered from byte-guarded
 patches of stock call sites, binding stock functions by address.
+
+## Revision 21
+
+Stock 1.1.6.4 has no phone command that turns the glasses off, and closing the arms only darkens the
+panel and saves state. Revision 21 adds 0x7E/0x2F. Its payload must be the three bytes `4F 46 46`
+("OFF"), and anything else answers status 1. The reply is `[0]`.
+
+[power.c](../runtime/nimo/power.c) then does this on each arm:
+
+1. The answering arm sends the other one the same three bytes as private UI message 0x7E2F. Both arms
+   run every command already; the relay covers an arm that missed it. A second start does nothing.
+2. It posts the stock message for closed arms, which turns the panel off and saves the time, the logs,
+   the settings and the battery level.
+3. It posts stock user event 1001, whose handler asks the power manager for a power off with reason 1.
+   Both messages go through one first-in, first-out queue, so the save ends first. The power manager
+   disconnects Bluetooth, waits up to three seconds and shuts the chip down.
+4. A 50 ms timer on the UI task turns the panel off again whenever something wakes it, such as the
+   stock screen for a lost connection. The runtime draws nothing meanwhile.
+
+The power manager refuses a power off for some time after a start. The timer therefore asks again
+after 10 s while its state is still on, and never once it has left on, because another request restarts
+the shutdown. After 30 s the timer gives up, posts the stock message for opened arms and lets the
+runtime draw again.
+
+The stock charger shutdown was not used: only charger power ends it.
+[The stock notes](firmware-notes.md#power-off-on-stock-1164) hold the addresses.
+
+Not established, because nothing here has run on glasses: that the chip stays off, what wakes it, and
+what the glasses draw while off. The head sensor and the touch controller are not switched off first.
+A field log suggests that closing the arms cuts the power, in which case opening them starts the
+glasses. The RAM block gains `power_off_timer` 0x250, `power_off_retry_at` 0x254 and
+`power_off_limit` 0x258, total 0x25c. No hook is added, and revisions 18 to 20 still build byte for byte.
+The [offline manifest](../analysis/cfw21-manifest.json) records the build.
+[Hardware checks](../tests/hardware/steps-21.json) remain pending.
 
 ## Revision 20
 
@@ -252,6 +286,7 @@ reply once the work is done; a busy refusal is answered at once.
 | 0x2C | `[1][interval ms u16 LE]` \| `[0]` | light lease (GLASSLYCFW/13): 1 arms or renews 90 s with a reading every `interval` (held to 200..5000 ms), 0 drops it. `[0][leased][1 when the answering arm has the sensor][interval u16][readings u16][failures u16]` |
 | 0x2D | — (notification) | while the light lease is live, every reading: `[0][sample u16][flags][lux u16][ms tick u32][panel level]`. Flags: 1 the lease powered the sensor (the stock had it off), 2 the stock auto-brightness has it on. Sampled on the left arm, sent by the master |
 | 0x2E | `[eye off: 0 none, 1 left, 2 right]` | *UI* eye panel (GLASSLYCFW/15): `[status][eye off][this arm 1 left / 2 right][display on]`. Both arms keep the setting until the next 0x2E or a reboot, across releases. The arm whose eye is off blanks its panel and sends it nothing more while owned; when it comes back on it sends its whole canvas (waking the display for content). Revision 15 and later |
+| 0x2F | `4F 46 46` | *UI* power off (GLASSLYCFW/21): `[0]`, then both arms turn off. Any other payload answers status 1 and does nothing |
 | other | — | status 5 |
 
 Scene modes (the MemoMind 0x7d channel's raw messages, minus diagnostics and

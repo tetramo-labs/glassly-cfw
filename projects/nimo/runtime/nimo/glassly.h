@@ -10,6 +10,7 @@ enum {
     KEY_SCENE = 0x20, KEY_ACQUIRE = 0x21, KEY_RELEASE = 0x22, KEY_BRIGHTNESS = 0x23,
     KEY_SETTLED = 0x24, KEY_CANVAS = 0x25, KEY_INPUT = 0x26, KEY_ANCS_CONTROL = 0x27, KEY_ANCS_RECORD = 0x28, KEY_INPUT_CONTROL = 0x29,
     KEY_IMU_CONTROL = 0x2A, KEY_IMU = 0x2B, KEY_LIGHT_CONTROL = 0x2C, KEY_LIGHT = 0x2D, KEY_EYE_PANEL = 0x2E,
+    KEY_POWER_OFF = 0x2F,
 };
 enum {
     STATUS_OK = 0, STATUS_INVALID = 1, STATUS_NO_MEMORY = 2, STATUS_NOT_OWNED = 3,
@@ -29,6 +30,7 @@ enum {
 #define NIMO_MSG_AUTO_BRIGHTNESS 0xa8u
 #define NIMO_MSG_ANCS_RELAY 0x7e28u
 #define NIMO_MSG_LIGHT_RELAY 0x7e2du
+#define NIMO_MSG_POWER_OFF_RELAY 0x7e2fu
 #define NIMO_LIGHT_LEASE_MS 90000u
 #define NIMO_INPUT_LEASE_MS 90000u
 #define NIMO_IMU_LEASE_MS 90000u
@@ -88,4 +90,10 @@ void glassly_imu_batch(const int16_t *records, uint32_t count);
 uint32_t glassly_imu_control(const uint8_t *payload, uint32_t len, uint8_t *reply);
 uint32_t glassly_light_control(const uint8_t *payload, uint32_t len, uint8_t *reply);
 int glassly_light_forwarded(const uint8_t *data, uint32_t len);
+#if GLASSLY_CFW_REVISION >= 21
+void nimo_ui_power_off(void *seq);
+int glassly_power_off_confirmed(const uint8_t *payload, uint32_t len);
+int glassly_power_off_forwarded(const uint8_t *data, uint32_t len);
+int glassly_powering_off(void);
+#endif
 #endif

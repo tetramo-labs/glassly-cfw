@@ -299,6 +299,13 @@ int glassly_command(uint32_t cmd, uint32_t key, const uint8_t *payload, uint32_t
         if (status == STATUS_OK) goto posted;
         reply[n++] = (uint8_t)status;
         break;
+#if GLASSLY_CFW_REVISION >= 21
+    case KEY_POWER_OFF:
+        status = glassly_power_off_confirmed(payload, len) ? post(nimo_ui_power_off, 0, seq) : STATUS_INVALID;
+        if (status == STATUS_OK) goto posted;
+        reply[n++] = (uint8_t)status;
+        break;
+#endif
     case KEY_BRIGHTNESS:
         if (len != 1 || (payload[0] > 32u && payload[0] != 255u)) {
             reply[n++] = STATUS_INVALID;

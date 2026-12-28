@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include "glassly.h"
 
+#define HOST_POWER_TIMER_MS 50u
+
 typedef struct { uint32_t cmd, key, len; uint8_t data[640]; } host_reply;
 typedef struct { uint32_t row0, nrows, at; } host_flush;
 
@@ -39,6 +41,12 @@ typedef struct {
     uint16_t light_lux;
     int light_read_rc, light_power_rc;
     unsigned light_reads, light_power_on, light_power_off;
+    nimo_timer_fn power_timer_fn;
+    unsigned power_timer_live, display_offs;
+    struct { uint32_t group, id; } app_posts[16];
+    unsigned app_post_count;
+    uint32_t app_events[16];
+    unsigned app_event_count;
     unsigned glyph_lookups;
     jmp_buf *reset_in_flush;
 } host_state;
@@ -49,4 +57,5 @@ void host_reboot(int left);
 unsigned host_run_ui(void);
 void host_timer_tick(void);
 void host_light_tick(void);
+void host_power_tick(void);
 #endif

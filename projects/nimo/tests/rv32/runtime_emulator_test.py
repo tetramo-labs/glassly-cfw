@@ -58,7 +58,7 @@ ROUTER_STACK = (0x03EF0000, 0x03F00000)
 STACK_TOP = ROUTER_STACK[1]
 RETURN = 0x05000000
 FAKE_FLUSH = 0x05001000
-MUTEX, SCREEN, TIMER, LIGHT_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300
+MUTEX, SCREEN, TIMER, LIGHT_TIMER, POWER_TIMER = 0x02090000, 0x02090100, 0x02090200, 0x02090300, 0x02090500
 SETTINGS, HEAD_UP_DISPLAY = 0x02090400, 39
 LIGHT_RELAY = 0x7E2D
 W, H, STRIDE = 540, 280, 270
@@ -130,8 +130,9 @@ class Release1164:
         "critical_enter": 0x042094FE, "critical_exit": 0x04209510, "ancs_intake": 0x042D0B7C,
         "head_callback": 0x0420A128, "still_reset": 0x042A02F8, "imu_copy": 0x0424B214,
         "light_read": 0x0420AA80, "light_power": 0x0420A930, "display_wake": 0x04286138,
-        "settings": 0x041F4A6A,
+        "settings": 0x041F4A6A, "display_off": 0x04204F2A, "app_post": 0x041FFE70, "app_event": 0x041DACE6,
     }
+    POWER_STATE = 0x0200FB00
     LIGHT_POWERED, LIGHT_WANTED, LIGHT_FACTORY = 0x02012C07, 0x02013593, 0x02013AAE
     HW_HEAP_FREE = 194_520 - 67_664
 
@@ -227,7 +228,7 @@ class Machine:
         self.stock_args = []
         self.left, self.light_timer_fn, self.light_period, self.lux, self.light_error = left, None, 0, 0, 0
         self.allocations, self.freed, self.lock_depth, self.now = {}, [], 0, 5000
-        self.wakes = 0
+        self.wakes, self.display_offs, self.power_timer_fn = 0, 0, None
         self.heap_next, self.heap_base_free, self.largest_gap = HEAP + 4, heap_free, largest_gap
         self.timer_fn, self.fake_flush_calls, self.stopped_at = None, [], None
         self.in_light_tick = False
@@ -244,6 +245,9 @@ class Machine:
             (hw.LIGHT_FACTORY, hw.LIGHT_FACTORY + 1, False),
             (hw.FB, hw.FB + FB_BYTES, True), (hw.FB + FB_BYTES, hw.FB + 2 * FB_BYTES, False),
             (SETTINGS + HEAD_UP_DISPLAY, SETTINGS + HEAD_UP_DISPLAY + 1, False)]
+        if self.revision >= 21:
+            self.allowed.append((hw.POWER_STATE, hw.POWER_STATE + 4, False))
+            self.uc.mem_write(hw.POWER_STATE, struct.pack("<I", 1))
         self.tick_ms = 10
         for address in [*hw.STOCK.values(), RETURN, FAKE_FLUSH, *stops]:
             self.uc.hook_add(u.UC_HOOK_CODE, self.stub, begin=address, end=address)
@@ -418,6 +422,11 @@ class Machine:
                   f"light timer off the UI task, duplicate or period {a[1]}")
             self.light_timer_fn, self.light_period = a[0], a[1]
             result = LIGHT_TIMER
+        elif name == "lv_timer_create" and a[0] == self.symbols.get("watch_power_off"):
+            check(self.context == "ui" and self.power_timer_fn is None and a[1] == 50 and a[2] == 0,
+                  f"power-off timer off the UI task, duplicate or period {a[1]}")
+            self.power_timer_fn = a[0]
+            result = POWER_TIMER
         elif name == "lv_timer_create":
             check(a[1] in (10, 100) and self.timer_fn is None, "pump timer period or duplicate")
             self.timer_fn = a[0]
@@ -426,6 +435,9 @@ class Machine:
             check(self.context == "ui" and self.light_timer_fn is not None and not self.in_light_tick,
                   "light timer deleted off the UI task, twice or from its own callback")
             self.light_timer_fn = None
+        elif name == "lv_timer_delete" and a[0] == POWER_TIMER:
+            check(self.context == "ui" and self.power_timer_fn is not None, "power-off timer deleted twice or off the UI task")
+            self.power_timer_fn = None
         elif name == "lv_timer_delete":
             check(a[0] == TIMER, "deleting an unknown timer")
             self.timer_fn = None
@@ -446,6 +458,15 @@ class Machine:
             check(self.context == "ui" and self.lock_depth == 0, "display wake off the UI task or under the display mutex")
             self.uc.mem_write(hw.DISPLAY_ON, b"\x01")
             self.wakes += 1
+        elif name == "display_off":
+            check(self.context == "ui" and self.lock_depth == 0, "display off off the UI task or under the display mutex")
+            self.uc.mem_write(hw.DISPLAY_ON, b"\0")
+            self.display_offs += 1
+        elif name == "app_post":
+            check(a[0] == 1 and a[2] == 0 and a[3] == 0, f"app message {a[:4]}")
+            self.stock_args.append((name, a[0], a[1]))
+        elif name == "app_event":
+            self.stock_args.append((name, a[0], 0))
         elif name in ("head_callback", "imu_copy"):
             self.stock_args.append((name, a[0], a[1]))
         elif name == "settings":
@@ -1132,6 +1153,45 @@ def test_frame_phase(build):
     EVIDENCE["frame_phase"] = {"pump_ms": PUMP_MS, "period_ms": 33, "frames_in_first_second": {str(flush_ms): len(expected) for flush_ms, expected in schedules.items()}}
 
 
+ARMS_OPENED, ARMS_CLOSED, POWER_OFF_EVENT, POWER_OFF_RELAY = 13, 14, 1001, 0x7E2F
+
+
+@test("v21: power off answers, tells the other arm, runs the stock arm-close and power-off steps once, keeps the display off and gives up after 30 s")
+def test_power_off(build):
+    for left in (False, True):
+        m = Machine(build, left)
+        m.master = not left
+        check(m.command(0x2F, b"OFX")[2] == b"\x01" and m.command(0x2F)[2] == b"\x01" and not m.stock_args, "needs OFF")
+        check(m.command(0x21)[2][:2] == b"\0\0", "acquire")
+        check(m.command(0x2F, b"OFF")[2] == b"\0", "power off reply")
+        started = [("app_post", 1, ARMS_CLOSED), ("app_event", POWER_OFF_EVENT, 0)]
+        check(m.stock_args == started, f"stock steps {m.stock_args}")
+        check(m.peer == ([(POWER_OFF_RELAY, b"OFF")] if m.master else []), f"relay {m.peer}")
+        watch = m.power_timer_fn
+        m.call(watch, POWER_TIMER, context="ui", label="watch_power_off")
+        check(m.display_offs == 1 and m.u8(hw.DISPLAY_ON) == 0, "display off")
+        m.uc.mem_write(hw.DISPLAY_ON, b"\x01")
+        m.call(watch, POWER_TIMER, context="ui", label="watch_power_off")
+        check(m.display_offs == 2 and m.u8(hw.DISPLAY_ON) == 0, "a stock wake is undone")
+        m.now += 10_000
+        m.call(watch, POWER_TIMER, context="ui", label="watch_power_off")
+        check(m.stock_args == started + [("app_event", POWER_OFF_EVENT, 0)], "asked again while the stock state is on")
+        m.uc.mem_write(hw.POWER_STATE, struct.pack("<I", 0))
+        m.now += 10_000
+        m.call(watch, POWER_TIMER, context="ui", label="watch_power_off")
+        check(len(m.stock_args) == 3, "not asked again once the stock state left on")
+        m.now += 10_000
+        m.call(watch, POWER_TIMER, context="ui", label="watch_power_off")
+        m.run_ui()
+        check(m.power_timer_fn is None and m.stock_args[-1] == ("app_post", 1, ARMS_OPENED), "gives up after 30 s")
+
+    other = Machine(build, True)
+    other.master = False
+    other.uc.mem_write(SCRATCH + 0x3000, b"OFF")
+    other.call(other.symbols["glassly_input"], POWER_OFF_RELAY, SCRATCH + 0x3000, 3, context="ui")
+    check(other.power_timer_fn is not None and not other.replies and not other.peer, "the relay alone starts it")
+
+
 @test("v14: a black canvas lets the display go off, content wakes it, the lease renews and runs out")
 def test_dark_and_lease(build):
     m = Machine(build, False)
@@ -1463,6 +1523,8 @@ def main():
         tests.insert(0, test_head_up_gate)
     if revision >= 20:
         tests.insert(0, test_frame_phase)
+    if revision >= 21:
+        tests.insert(0, test_power_off)
     for fn in tests:
         fn(args.build)
     report = {"format": "nimo-rv32-runtime-emulator-v2", "passed": RESULTS, "unicorn": u.__version__,

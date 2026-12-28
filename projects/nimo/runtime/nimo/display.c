@@ -142,6 +142,9 @@ static void request_wake(nimo_session *s)
 static int flush_rows(const uint8_t *fb, uint32_t top, uint32_t bottom)
 {
     nimo_ram *ram = NIMO_RAM;
+#if GLASSLY_CFW_REVISION >= 21
+    if (glassly_powering_off()) return 1;
+#endif
 #if GLASSLY_CFW_REVISION >= 18
     nimo_session *s = ram->session;
 #endif
@@ -411,6 +414,9 @@ static void pump(void *timer)
     nimo_ram *ram = NIMO_RAM;
     nimo_session *s = ram->session;
     uint32_t tick = ++ram->pump_ticks;
+#if GLASSLY_CFW_REVISION >= 21
+    if (glassly_powering_off()) return;
+#endif
     if (!ram->owned || s == 0 || s->magic != NIMO_SESSION_MAGIC) return;
     if (!lease_live(ram->display_lease_until, nimo_now_ms())) {
         if (!ram->expiry_posted) {
@@ -673,6 +679,9 @@ int glassly_input(uint32_t id, const uint8_t *param, uint32_t len)
     nimo_ram *ram = NIMO_RAM;
     if (id == NIMO_MSG_ANCS_RELAY) return glassly_ancs_forwarded(param, len);
     if (id == NIMO_MSG_LIGHT_RELAY) return glassly_light_forwarded(param, len);
+#if GLASSLY_CFW_REVISION >= 21
+    if (id == NIMO_MSG_POWER_OFF_RELAY) return glassly_power_off_forwarded(param, len);
+#endif
     if (id == NIMO_MSG_AUTO_BRIGHTNESS && !ram->owned) return 0;
     uint32_t now = nimo_now_ms();
     int input_leased = ram->input_lease_until != 0 && (int32_t)(ram->input_lease_until - now) > 0;

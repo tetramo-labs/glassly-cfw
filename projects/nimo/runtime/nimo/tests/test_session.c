@@ -1451,6 +1451,87 @@ static void test_v20_lit_word(void)
 }
 #endif
 
+#if GLASSLY_CFW_REVISION >= 21
+static const uint8_t off_payload[] = { 'O', 'F', 'F' };
+
+static void expect_power_off_started(unsigned events)
+{
+    assert(host.power_timer_live && host.app_event_count == events && host.app_post_count == 1);
+    assert(host.app_posts[0].group == NIMO_APP_GROUP && host.app_posts[0].id == NIMO_APP_ARMS_CLOSED);
+    for (unsigned i = 0; i < events; i++) assert(host.app_events[i] == NIMO_EVENT_POWER_OFF);
+}
+
+static void test_v21_power_off(int master)
+{
+    host_reset(!master);
+    host.master = 1;
+    static const uint8_t wrong[] = { 'O', 'F', 'N' };
+    assert(command(KEY_POWER_OFF, 0, 0)->data[0] == STATUS_INVALID);
+    assert(command(KEY_POWER_OFF, off_payload, 2)->data[0] == STATUS_INVALID);
+    assert(command(KEY_POWER_OFF, wrong, sizeof wrong)->data[0] == STATUS_INVALID);
+    assert(!host.power_timer_live && host.app_event_count == 0 && host.app_post_count == 0 && host.peer_count == 0);
+
+    acquire();
+    reset_scene();
+    put_rect(1, 10, 5, 20, 5, 9);
+    uint32_t one[] = { 1 };
+    show(one, 1, 0);
+    host.master = master;
+    unsigned replies = host.reply_count;
+    assert(glassly_command(GLASSLY_CMD, KEY_POWER_OFF, off_payload, sizeof off_payload) == 1);
+    host_run_ui();
+    assert(host.reply_count == replies + (master ? 1u : 0u));
+    if (master) assert(last()->key == KEY_POWER_OFF && last()->len == 1 && last()->data[0] == STATUS_OK);
+    assert(host.peer_count == (master ? 1u : 0u));
+    if (master) assert(host.peer[0].key == NIMO_MSG_POWER_OFF_RELAY && host.peer[0].len == sizeof off_payload &&
+                       !memcmp(host.peer[0].data, off_payload, sizeof off_payload));
+    expect_power_off_started(1);
+
+    assert(glassly_input(NIMO_MSG_POWER_OFF_RELAY, off_payload, sizeof off_payload) == 1);
+    expect_power_off_started(1);
+
+    unsigned flushes = host.flush_count, wakes = host.wakes;
+    host_power_tick();
+    assert(host.display_offs == 1 && !nimo_host_display_on);
+    host.now += 100;
+    host_timer_tick();
+    host_power_tick();
+    assert(host.display_offs == 1 && host.flush_count == flushes && host.wakes == wakes);
+    nimo_host_display_on = 1;
+    host_power_tick();
+    assert(host.display_offs == 2 && !nimo_host_display_on);
+
+    host.now += 10000;
+    host_power_tick();
+    expect_power_off_started(2);
+    nimo_host_power_state = 0;
+    host.now += 10000;
+    host_power_tick();
+    expect_power_off_started(2);
+
+    host.now += 10000;
+    host_power_tick();
+    assert(host.power_timer_live);
+    host_run_ui();
+    assert(!host.power_timer_live && host.app_post_count == 2 && host.app_posts[1].id == NIMO_APP_ARMS_OPENED);
+    host.now += 1000;
+    host_timer_tick();
+    host_timer_tick();
+    assert(host.wakes == wakes + 1 && nimo_host_display_on && panel_matches_shadow());
+}
+
+static void test_v21_power_off_relay(void)
+{
+    host_reset(1);
+    host.master = 0;
+    assert(glassly_input(NIMO_MSG_POWER_OFF_RELAY, 0, 0) == 1 && glassly_input(NIMO_MSG_POWER_OFF_RELAY, off_payload, 2) == 1);
+    assert(!host.power_timer_live && host.app_event_count == 0);
+    assert(glassly_input(NIMO_MSG_POWER_OFF_RELAY, off_payload, sizeof off_payload) == 1);
+    expect_power_off_started(1);
+    printf("v21: power off needs its three bytes, reaches the other arm once, keeps the display off, asks again and gives up\n");
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--scenes")) {
@@ -1488,6 +1569,11 @@ int main(int argc, char **argv)
     test_frame_schedule();
 #if GLASSLY_CFW_REVISION >= 20
     test_v20_lit_word();
+#endif
+#if GLASSLY_CFW_REVISION >= 21
+    test_v21_power_off(1);
+    test_v21_power_off(0);
+    test_v21_power_off_relay();
 #endif
     printf("PASS: NIMO session host tests\n");
     return 0;

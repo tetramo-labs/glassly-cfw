@@ -282,3 +282,47 @@ What follows for the runtime, by reading only:
 
 GLASSLYCFW/20 keeps the 10 ms timer and corrects the frame times in the runtime instead;
 [the runtime notes](runtime.md#revision-20) give the reasons.
+
+## Power off on stock 1.1.6.4
+
+Read on 2026-12-28 from the disassembly of the 1.1.6.4 Release image (db4148), after a wearer asked to
+turn the glasses off. Nothing in this section has been seen on glasses.
+
+```text
+Phone commands. None of the 77 entries of the router table (0x043bc198)
+leads to a power off.
+
+App queue. 0x041dd1f2(module, id, data, len) posts to one first-in,
+first-out queue (0x020124a4). Module 3 takes user events through
+0x041dace6(event), module 10 is the power manager, module 13 takes the
+messages 0x041ffe70(1, id, data, len) posts.
+
+Power manager. State word 0x0200fb00: 0 off, 1 on, 3 restarting, 4 a second
+shutdown path. 0x041e2b7e(reason) powers off. User event 1001 calls it with
+reason 1 (0x041db44e); no stock code that sends 1001 was found. It answers
+11 while the byte 0x0200fb12 is clear. Event 1000 (power on) clears that
+byte, and a delayed message sets it after a time from the board
+configuration (offset 1308), whose value was not read. With links up it
+disconnects them and waits 3 s. Then 0x041e28da ends the modules and drains
+the logs, wake source 6 is enabled (0x0434163a), 8 and 9 are disabled
+(0x04341652), and 0x043415a0 shuts the chip down. If that returns, the
+stock restarts with a note to shut down at once.
+Which hardware each wake source stands for is not established.
+
+Arms. 0x042c6d4c reads the hall sensor through the ADC: 500 mV or more
+twice in a row is closed. It assumes open at boot. Closing posts message 14
+(handler 0x04248676): panel off (0x04204f2a), then time, battery, settings,
+key-value store and logs are saved. Opening posts message 13 (handler
+0x0424897c), which resumes the logs and looks for the phone when nothing is
+connected. Neither powers off, and a running chip is needed to read the
+sensor.
+
+Charger. BQ25180 at I2C 0x6a. 0x04209e9a sets bit 5 of register 9, the
+shutdown that only adapter power ends. The stock uses it for an empty
+battery and in the factory command at 0x04209f1e.
+```
+
+A GLASSLYCFW/18 field log from an iPhone shows a loss of power: the link dropped, and 30 s later the
+status read `boot` 1 with every counter at 0, where it had read `boot` 2 before. The breadcrumbs
+survive a reset, so the RAM had lost power. The log does not say what the wearer did. Closing the arms
+would fit, since the stock code saves everything within a time limit when they close.

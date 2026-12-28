@@ -12,7 +12,8 @@ volatile uint16_t nimo_host_panel_brightness;
 volatile uint32_t nimo_host_blank_ticks;
 _Alignas(16) uint8_t nimo_host_fb[2][NIMO_PANEL_STRIDE * NIMO_PANEL_H];
 volatile uint8_t nimo_host_fb_back, nimo_host_fb_front;
-static int mutex_object, screen_object, timer_object, light_timer_object;
+volatile uint32_t nimo_host_power_state;
+static int mutex_object, screen_object, timer_object, light_timer_object, power_timer_object;
 
 typedef struct block { struct block *next, *prev; size_t size; } block;
 typedef union { max_align_t align; block b; } heap_header;
@@ -46,6 +47,7 @@ void host_reboot(int left)
     nimo_host_panel_up = 1;
     nimo_host_left = (uint8_t)left;
     nimo_host_display_on = 1;
+    nimo_host_power_state = NIMO_POWER_STATE_ON;
     nimo_host_lit = 0;
     nimo_host_blank_ticks = 7;
     nimo_host_panel_brightness = 20;
@@ -80,6 +82,12 @@ void host_light_tick(void)
 {
     assert(host.light_timer_live && host.light_timer_fn);
     host.light_timer_fn(&light_timer_object);
+}
+
+void host_power_tick(void)
+{
+    assert(host.power_timer_live && host.power_timer_fn);
+    host.power_timer_fn(&power_timer_object);
 }
 
 void nimo_critical_enter(void)
@@ -239,12 +247,44 @@ int nimo_display_wake(void)
     nimo_host_display_on = 1;
     return 0;
 }
+int nimo_display_off(void)
+{
+    no_critical();
+    assert(host.lock_depth == 0);
+    host.display_offs++;
+    nimo_host_display_on = 0;
+    return 0;
+}
+
+int nimo_app_post(uint32_t group, uint32_t id, const void *data, uint32_t len)
+{
+    no_critical();
+    assert(host.app_post_count < 16 && data == 0 && len == 0);
+    host.app_posts[host.app_post_count].group = group;
+    host.app_posts[host.app_post_count++].id = id;
+    return 0;
+}
+
+int nimo_app_event(uint32_t event)
+{
+    no_critical();
+    assert(host.app_event_count < 16);
+    host.app_events[host.app_event_count++] = event;
+    return 0;
+}
+
 void *nimo_lv_screen_active(void) { return &screen_object; }
 void nimo_lv_obj_invalidate(void *obj) { assert(obj == &screen_object); host.invalidates++; }
 
 void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user)
 {
     assert(fn && !user);
+    if (period_ms == HOST_POWER_TIMER_MS) {
+        assert(!host.power_timer_live);
+        host.power_timer_fn = fn;
+        host.power_timer_live = 1;
+        return &power_timer_object;
+    }
     if (period_ms != NIMO_PUMP_MS && period_ms != NIMO_DARK_PUMP_MS) {
         assert(!host.light_timer_live);
         host.light_timer_fn = fn;
@@ -263,6 +303,11 @@ void *nimo_lv_timer_create(nimo_timer_fn fn, uint32_t period_ms, void *user)
 
 void nimo_lv_timer_delete(void *timer)
 {
+    if (timer == &power_timer_object) {
+        assert(host.power_timer_live);
+        host.power_timer_live = 0;
+        return;
+    }
     if (timer == &light_timer_object) {
         assert(host.light_timer_live);
         host.light_timer_live = 0;

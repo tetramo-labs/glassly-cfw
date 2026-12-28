@@ -125,6 +125,9 @@ typedef struct {
     uint32_t display_lease_until;
     uint16_t darks;
     uint16_t wakes;
+    void *power_off_timer;
+    uint32_t power_off_retry_at;
+    uint32_t power_off_limit;
 } nimo_ram;
 
 _Static_assert(sizeof(nimo_ram) <= NIMO_RAM_BYTES, "RAM block layout exceeds the carve");
@@ -139,7 +142,7 @@ _Static_assert(offsetof(nimo_ram, last) == 0x58 && offsetof(nimo_ram, repins) ==
                offsetof(nimo_ram, ancs_send_errors) == 0xa0 && offsetof(nimo_ram, imu_lease_until) == 0xa4 &&
                offsetof(nimo_ram, imu_ring) == 0xb4 && offsetof(nimo_ram, light_lease_until) == 0x234 &&
                offsetof(nimo_ram, light_posted) == 0x244 && offsetof(nimo_ram, display_lease_until) == 0x248 &&
-               sizeof(nimo_ram) == 0x250, "layout offsets documented above");
+               offsetof(nimo_ram, power_off_timer) == 0x250 && sizeof(nimo_ram) == 0x25c, "layout offsets documented above");
 _Static_assert(NIMO_RAM_BASE + NIMO_RAM_BYTES == NIMO_CRUMB_BASE, "breadcrumbs follow the block");
 #endif
 

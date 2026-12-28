@@ -63,26 +63,34 @@ void cfw_input_poll(customCfwContext *ctx) {
 }
 
 #define WHEEL_MAX_DELTA     (CROWN_PER_DETENT * 50)
-#define WHEEL_MAX_PER_CALL  4
+#define WHEEL_MAX_PER_CALL  8
+
+static int32_t crown_step(const customCfwContext *ctx) {
+    return ctx->crown_step ? ctx->crown_step : CROWN_PER_DETENT;
+}
+
+void cfw_input_crown_step(customCfwContext *ctx, uint8_t arg) {
+    int32_t step = arg * CROWN_ARG_UNITS;
+    if (arg && step < CROWN_STEP_MIN) step = CROWN_STEP_MIN;
+    ctx->crown_step = (uint16_t)step;
+    ctx->crown_accum = 0;
+}
+
 static void cfw_wheel_cb(int32_t delta, void *user) {
     customCfwContext *ctx = cfw_ctx_peek();
     (void)user;
     if (!ctx || !ctx->page_open || !delta) return;
     if (delta > WHEEL_MAX_DELTA || delta < -WHEEL_MAX_DELTA) return;
+    int32_t step = crown_step(ctx);
     ctx->crown_accum += delta;
-    int sent = 0;
-    while (ctx->crown_accum >= CROWN_PER_DETENT && sent < WHEEL_MAX_PER_CALL) {
-        cfw_gesture(ctx, GEST_SWIPE_UP, 0);
-        ctx->crown_accum -= CROWN_PER_DETENT;
-        sent++;
+    for (int sent = 0; sent < WHEEL_MAX_PER_CALL; sent++) {
+        int up = ctx->crown_accum >= step;
+        if (!up && ctx->crown_accum > -step) break;
+        if (!cfw_gesture(ctx, up ? GEST_SWIPE_UP : GEST_SWIPE_DOWN, 0)) break;
+        ctx->crown_accum += up ? -step : step;
     }
-    while (ctx->crown_accum <= -CROWN_PER_DETENT && sent < WHEEL_MAX_PER_CALL) {
-        cfw_gesture(ctx, GEST_SWIPE_DOWN, 0);
-        ctx->crown_accum += CROWN_PER_DETENT;
-        sent++;
-    }
-    if (ctx->crown_accum > CROWN_PER_DETENT * 2) ctx->crown_accum = CROWN_PER_DETENT * 2;
-    if (ctx->crown_accum < -CROWN_PER_DETENT * 2) ctx->crown_accum = -CROWN_PER_DETENT * 2;
+    if (ctx->crown_accum > step * 2) ctx->crown_accum = step * 2;
+    if (ctx->crown_accum < -step * 2) ctx->crown_accum = -step * 2;
 }
 
 void cfw_input_wheel_listen(customCfwContext *ctx, int on) {

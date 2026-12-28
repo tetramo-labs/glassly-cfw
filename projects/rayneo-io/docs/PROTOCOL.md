@@ -10,7 +10,7 @@ iO and for the Even Realities G2 CFW. Panel is 540×180, single display, 1-bit
 ```
 AA55 frame  (phone BLE transport)  -> payload after the business byte
   packets          [opt u8][stream u8][chunk]  (3.1)   opt: 0x01 LENS, 0x80 RESET, 0x40 END, 0x10 CONTROL
-    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 7 HEAD_ANGLE(arg = degrees) 8 IMU(arg: 1 start, 0 stop; revision 16) 9 EYES(arg: bit 0 left lit, bit 1 right lit, 0 = both; revision 19) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on][lit eyes][black eyes] (the last two since revision 19); revision 5 tooling)
+    control        [0x10][stream][ctrl u8][arg u8]  (3.2)   1 QUERY 2 PAGE_OPEN 3 PAGE_CLOSE 4 KEEPALIVE 6 COMPASS(arg: bits 0-1 = 0 stop / 1 headings / 2 headings + raw records, high nibble = axis mapping, 0 = the device's own (RayNeo iO: forward +y = 0x20): bits 4-5 forward axis 1 x 2 y 3 z, bit 6 negate, bit 7 mirror; revision 6, compass.c) 7 HEAD_ANGLE(arg = degrees) 8 IMU(arg: 1 start, 0 stop; revision 16) 9 EYES(arg: bit 0 left lit, bit 1 right lit, 0 = both; revision 19) 10 CROWN(arg = crown units per step / 10, 0 = 600 units; revision 26) 5 DISPLAY_PROBE(arg = mode; mode 8 = screen_power_force_off, the report ends in [fb power][page open][own][dirty][pan pending][takeover][screen cb][screen on][lit eyes][black eyes] (the last two since revision 19); revision 5 tooling)
     record stream  [flags][len u16 LE][crc u16 LE][body]   (3.3 L1)
       flags: bits 0-1 lens targets (0x01 left, 0x02 right, 0x03 both; revision 5 keeps a scene per lens, before only 0x01), 0x04 COMPRESSED (zlib SYNC_FLUSH, body ends 00 00 FF FF), 0x08 RESET_CONTEXT
       crc = CRC-16/CCITT-FALSE(poly 0x1021, init 0xFFFF) of the DECODED message
@@ -219,6 +219,13 @@ DISP  [19][mode u8][rc i8][disp u32][drv u32][fd i32][fmt u8][xres u16][yres u16
   DIAG `sensors` is that set (1 compass, 2 head, 4 IMU), `sensorRc` the last
   start result, `headPitch` the current pitch and `cfwHeadEvents` the
   detector's transitions.
+* CROWN control `[10][stream][0a][arg]` (revision 26, no IDENT bit: the phone
+  gates on the revision): the crown sends one swipe per `arg * 10` raw units,
+  and one click of the crown is about 600. 0 restores 600, and 1 to 9 count as
+  10, so a step is never under 100 units. The part of a step already turned is
+  dropped. The value survives page close and open and returns to 600 when the
+  phone link goes down. The argument is required; a truncated control is
+  ignored. Nothing is replied.
 * EYES control `[10][stream][09][mask]` (revision 19, no IDENT bit: the
   phone gates on the revision): bit 0 lights the left eye, bit 1 the right,
   0 or 3 both. The display hook composes an unlit eye as an all-black

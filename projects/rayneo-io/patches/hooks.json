@@ -1,159 +1,159 @@
 {
   "base": "nuttx_ap.bin (Strix OS 1.0.8.13)",
-  "revision": "GLASSLYCFW-IO/25",
+  "revision": "GLASSLYCFW-IO/26",
   "ap_load_base": "0x10190000",
   "partition_capacity": "0x9f0000",
   "size_ceiling_bytes": 9600000,
   "build_info_footer": "1d3457be00001930",
   "module_va": "0x10a82780",
-  "module_bytes": 82220,
-  "ap_sha256": "f3efa40519b78155f392bda193c4eb9b1cac9ee6166620f7568c69070dde4d2f",
+  "module_bytes": 82296,
+  "ap_sha256": "8d22bf95125a1fc383f3b6a9c68c29fdd954c5bc113955384c4664532df84e2c",
   "hooks": [
     {
       "site": "0x1068eaa0",
       "len": 4,
       "old": "e6f7aef8",
-      "new": "faf3c8fc",
+      "new": "faf3f2fc",
       "purpose": "rnlink_if_on_data_recv: bl log level -> cfw_rn_dispatch (business 0xF0, no registry entry)"
     },
     {
       "site": "0x10807af4",
       "len": 4,
       "old": "fff7c8fb",
-      "new": "81f2acfc",
+      "new": "81f2d6fc",
       "purpose": "NotificationMessageHandler::handleMessage: bl handleAncsNotificationReceived -> cfw_ancs_hook (ANCS relay)"
     },
     {
       "site": "0x10592d6e",
       "len": 4,
       "old": "fff793fb",
-      "new": "f5f09bf0",
+      "new": "f5f0a1f0",
       "purpose": "LauncherThreadMsgHandler::handleMessage -> cfw_head_hook (relay before stock rebond gate)"
     },
     {
       "site": "0x106aaf48",
       "len": 4,
       "old": "02f077fb",
-      "new": "dff319f8",
+      "new": "dff343f8",
       "purpose": "ViewManager::onEnterState: bl AppListView::show -> cfw_applist_show (no launcher home while linked)"
     },
     {
       "site": "0x106aae82",
       "len": 4,
       "old": "07f069f9",
-      "new": "dff395f8",
+      "new": "dff3bff8",
       "purpose": "ViewManager::onEnterState: bl BoardView::show -> cfw_board_show (no launcher board while linked)"
     },
     {
       "site": "0x1069ed62",
       "len": 4,
       "old": "5cf0d1fc",
-      "new": "eaf3f5ff",
+      "new": "ebf31ff8",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"
     },
     {
       "site": "0x1069edb6",
       "len": 4,
       "old": "5cf091ff",
-      "new": "ebf3e1f8",
+      "new": "ebf30bf9",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"
     },
     {
       "site": "0x106bb5ee",
       "len": 4,
       "old": "40f08bf8",
-      "new": "cef3affb",
+      "new": "cef3d9fb",
       "purpose": "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb64a",
       "len": 4,
       "old": "40f047fb",
-      "new": "cef397fc",
+      "new": "cef3c1fc",
       "purpose": "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb6ec",
       "len": 4,
       "old": "40f00cf8",
-      "new": "cef330fb",
+      "new": "cef35afb",
       "purpose": "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb744",
       "len": 4,
       "old": "40f0cafa",
-      "new": "cef31afc",
+      "new": "cef344fc",
       "purpose": "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb758",
       "len": 4,
       "old": "3ff0d6ff",
-      "new": "cef3fafa",
+      "new": "cef324fb",
       "purpose": "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb7b0",
       "len": 4,
       "old": "40f094fa",
-      "new": "cef3e4fb",
+      "new": "cef30efc",
       "purpose": "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb872",
       "len": 4,
       "old": "3ff049ff",
-      "new": "cef36dfa",
+      "new": "cef397fa",
       "purpose": "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb8cc",
       "len": 4,
       "old": "40f006fa",
-      "new": "cef356fb",
+      "new": "cef380fb",
       "purpose": "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106b784c",
       "len": 4,
       "old": "29f6cafa",
-      "new": "d2f38dfb",
+      "new": "d2f3b7fb",
       "purpose": "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"
     },
     {
       "site": "0x106b7804",
       "len": 4,
       "old": "29f6eefa",
-      "new": "d2f3b1fb",
+      "new": "d2f3dbfb",
       "purpose": "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"
     },
     {
       "site": "0x106b78d4",
       "len": 4,
       "old": "fff7daff",
-      "new": "d2f3c8fa",
+      "new": "d2f3f2fa",
       "purpose": "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"
     },
     {
       "site": "0x106b78e0",
       "len": 4,
       "old": "43f012ff",
-      "new": "d2f3c4fa",
+      "new": "d2f3eefa",
       "purpose": "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"
     },
     {
       "site": "0x10620f76",
       "len": 4,
       "old": "fdf74fff",
-      "new": "68f007f3",
+      "new": "68f031f3",
       "purpose": "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)"
     },
     {
       "site": "0x1062102c",
       "len": 4,
       "old": "fdf7f4fe",
-      "new": "68f0acf2",
+      "new": "68f0d6f2",
       "purpose": "rayneo_pandisp_exec: bl rayneo_lcdc_layer_update -> cfw_lcdc_hook (display present and panel power)"
     },
     {

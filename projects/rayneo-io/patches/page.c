@@ -131,6 +131,7 @@ static void cfw_page_link_check(customCfwContext *ctx) {
     ctx->queried = 0;
     if (ctx->page_open) cfw_page_close(ctx, PAGE_LINK);
     ctx->eyes = EYES_BOTH;
+    ctx->crown_step = 0;
     ctx->wake_takeover = 0;
     ctx->page_by_takeover = 0;
     cfw_compass_stop(ctx);

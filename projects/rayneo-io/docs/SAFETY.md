@@ -1,5 +1,8 @@
 # SAFETY — read before flashing
 
+**Revision 26 is experimental.** Its [crown setting](V26.md) was tested offline
+only. The Glassly App offers it without a result from glasses.
+
 **Revision 25 is experimental.** Its [compass calibration change](V25.md) was
 tested offline only. The Glassly App offers it without a result from glasses.
 
@@ -51,7 +54,7 @@ Verified on this machine:
 * The OTA archive repacks deterministically. The offline protocol suites and
   simulated ARM link, sensor and display power checks pass.
 
-Hardware checks still needed for v24 and v25 include the microphone, the compass and, as for v23, installation, boot, reconnect,
+Hardware checks still needed for v24 to v26 include the microphone, the compass, the crown and, as for v23, installation, boot, reconnect,
 IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 
 * There is **no verified recovery path**. If the glasses do not boot after
@@ -66,7 +69,7 @@ IDENT, DIAG, display, input, sensor behavior and notification forwarding.
 * Keep the stock OTA matching the installed baseline. The build produces
   a stock repack for each updater. Recovery depends on a bootable device that still
   accepts OTA updates. A legacy v22 pair restored to 1.0.4.12. Restoring
-  stock 1.0.8.13 from standard v22 to v25 remains unverified on hardware.
+  stock 1.0.8.13 from standard v22 to v26 remains unverified on hardware.
 
 ## Scope
 

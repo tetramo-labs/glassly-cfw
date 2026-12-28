@@ -213,9 +213,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CFW_GRAY_ON  8u
 
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 25u
-#define REV_TEXT  "25"
-#define REV_STRING "GLASSLYCFW-IO/25"
+#define REV_MAJOR 26u
+#define REV_TEXT  "26"
+#define REV_STRING "GLASSLYCFW-IO/26"
 #define MAX_CHUNK 240u
 #define STORE_KIB_MAX 256u
 #define STORE_KIB_MIN 64u
@@ -244,6 +244,7 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CTRL_HEAD_ANGLE 7u
 #define CTRL_IMU        8u
 #define CTRL_EYES       9u
+#define CTRL_CROWN      10u
 #define EYES_LEFT       0x01u
 #define EYES_RIGHT      0x02u
 #define EYES_BOTH       0x03u
@@ -415,6 +416,8 @@ typedef struct {
 #define UI_MODULE_SECOND 3u
 #define UPLINK_MAX 192u
 #define CROWN_PER_DETENT 600
+#define CROWN_ARG_UNITS 10
+#define CROWN_STEP_MIN 100
 #define BTN_EV_FIRST_PRESS  1
 #define BTN_EV_PRESS        2
 #define BTN_EV_CLICK        3
@@ -601,6 +604,7 @@ typedef struct {
     volatile uint8_t keyq[KEYQ_SIZE];
     volatile uint8_t keyq_w, keyq_r;
     int32_t crown_accum;
+    uint16_t crown_step;
 
     uint8_t compass_mode;
     uint8_t compass_axes;
@@ -667,6 +671,7 @@ void cfw_page_tick(customCfwContext *ctx);
 void cfw_screen_state_cb(int old_state, int new_state, int reason);
 
 void cfw_input_wheel_listen(customCfwContext *ctx, int on);
+void cfw_input_crown_step(customCfwContext *ctx, uint8_t arg);
 void cfw_input_btn_listen(customCfwContext *ctx);
 void cfw_input_poll(customCfwContext *ctx);
 void cfw_head_angle(customCfwContext *ctx, uint8_t angle);

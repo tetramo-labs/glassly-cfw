@@ -7,10 +7,12 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Experimental build `GLASSLYCFW-IO/25`** keeps the compass calibration when
-the phone stops and restarts the compass, and drops it after a magnet has
-disturbed it. The change passed [offline tests](docs/V25.md) and needs hardware
-validation.
+**Experimental build `GLASSLYCFW-IO/26`** lets the phone set how far the crown
+turns per step. The change passed [offline tests](docs/V26.md) and needs
+hardware validation.
+
+[Revision 25](docs/V25.md) keeps the compass calibration when the phone stops
+and restarts the compass, and drops it after a magnet has disturbed it.
 
 [Revision 24](docs/V24.md) sends the glasses' microphone to the phone on Strix
 OS 1.0.8.13 again. Revisions 21 to 23 left the stock microphone policy in place
@@ -114,7 +116,7 @@ See [v11 validation and performance findings](docs/V11.md).
 * A phone-initiated page with a 120 s lease and a 100 ms service timer, gated on
   `paired() && isBussinessIdle()`.
 * Gesture forwarding: click → single_tap, two clicks < 300 ms → double_tap, long
-  press → tap_then_hold, crown detents → swipe_up/down.
+  press → tap_then_hold, crown detents → swipe_up/down (the turn per step is set with CROWN).
 * IDENT identity probe so the phone can classify the firmware and learn the
   canvas size, chunk size, store size and whether compressed records are
   accepted.
@@ -138,8 +140,8 @@ Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-25.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
-| `rayneo-io-glassly-cfw-25-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
+| `rayneo-io-glassly-cfw-26.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
+| `rayneo-io-glassly-cfw-26-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
 | `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
 | `rayneo-io-stock-1.0.7.22.ota.zip` | the stock step from 1.0.4.12 to 1.0.8.13, made with `tools/ota_pack.py repack-stock` from the RayNeo download (SHA-256 `2f040d67…b78b`); `build_cfw.sh` does not build it |
 | `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |
@@ -189,6 +191,7 @@ bash tools/host/run_cache_tests.sh           # uploads, transactions, animation,
 bash tools/host/run_memory_tests.sh          # aligned memory ops + LCDC pixel packing
 bash tools/host/run_session_tests.sh         # link loss, wake takeover, PAGE_OPEN renewal, uplink ring
 bash tools/host/run_eye_tests.sh             # EYES: one eye black, the other composed, side swaps
+bash tools/host/run_crown_tests.sh           # CROWN: units per step, limits, room in the uplink ring
 ./venv/bin/python patches/apply_patches.py --verify   # patch replay round-trip
 python3 tools/check_arm_link.py               # stock receive code -> module (Unicorn)
 python3 tools/check_arm_uplink.py             # queued replies through the 1.0.8.13 sender (Unicorn)

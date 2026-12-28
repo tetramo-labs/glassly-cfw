@@ -75,6 +75,8 @@ void cfw_zero(void *p, uint32_t n) { memset(p, 0, n); }
 uint8_t cfw_font_line_height(void) { return 25; }
 int cfw_link_up(void) { return link_up; }
 void cfw_input_wheel_listen(customCfwContext *c, int on) { (void)c; (void)on; }
+static int crown_arg = -1;
+void cfw_input_crown_step(customCfwContext *c, uint8_t arg) { (void)c; crown_arg = arg; }
 void cfw_input_btn_listen(customCfwContext *c) { (void)c; }
 void cfw_disp_pass(int on) { (void)on; }
 void cfw_page_present(customCfwContext *c) { c->disp_dirty = 1; }
@@ -244,15 +246,23 @@ int main(void) {
     cfw_packet(&ctx, PKT_CONTROL, 0, eyes_ctrl, 2);
     assert(eyes_calls == 1 && eyes_masks[0] == EYES_RIGHT);
 
-    puts("link loss lights both eyes again");
+    puts("CROWN needs the argument");
+    uint8_t crown_ctrl[2] = {CTRL_CROWN, 30};
+    cfw_packet(&ctx, PKT_CONTROL, 0, crown_ctrl, 1);
+    assert(crown_arg == -1);
+    cfw_packet(&ctx, PKT_CONTROL, 0, crown_ctrl, 2);
+    assert(crown_arg == 30);
+
+    puts("link loss lights both eyes again and forgets the crown step");
     ctx.eyes = EYES_RIGHT;
+    ctx.crown_step = 300;
     link_up = 1;
     query_and_open();
     link_up = 0;
     cfw_page_tick(&ctx);
-    assert(!ctx.page_open && ctx.eyes == EYES_BOTH);
+    assert(!ctx.page_open && ctx.eyes == EYES_BOTH && ctx.crown_step == 0);
     link_up = 1;
-    puts("session: link loss, dozing link, takeover gating, PAGE_OPEN renewal, tick flush, full ring and EYES passed");
+    puts("session: link loss, dozing link, takeover gating, PAGE_OPEN renewal, tick flush, full ring, EYES and CROWN passed");
     for (unsigned e = 0; e < 2; e++) { free(ctx.lens[e].canvas); free(ctx.lens[e].base); }
     return 0;
 }

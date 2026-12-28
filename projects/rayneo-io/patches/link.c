@@ -231,13 +231,16 @@ void cfw_control(customCfwContext *ctx, uint8_t ctrl, uint8_t arg) {
     case CTRL_EYES:
         cfw_disp_eyes(ctx, arg);
         break;
+    case CTRL_CROWN:
+        cfw_input_crown_step(ctx, arg);
+        break;
     default: break;
     }
 }
 
 static void cfw_packet(customCfwContext *ctx, uint8_t opt, uint8_t stream, const uint8_t *chunk, uint32_t len) {
     if (opt & PKT_CONTROL) {
-        if (len >= 1 && ((chunk[0] != CTRL_HEAD_ANGLE && chunk[0] != CTRL_EYES) || len >= 2))
+        if (len >= 2 || (len == 1 && chunk[0] != CTRL_HEAD_ANGLE && chunk[0] != CTRL_EYES && chunk[0] != CTRL_CROWN))
             cfw_control(ctx, chunk[0], len >= 2 ? chunk[1] : 0u);
         return;
     }

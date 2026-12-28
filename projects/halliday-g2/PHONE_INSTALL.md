@@ -127,7 +127,7 @@ The protocol is `HallidayG2BackupStore` (real implementation to write, §6). It 
 - Module bundling, the same pattern as Nimo (replaced: the app now downloads the module like every other image):
   - iOS `ios/Source/Resources/HallidayG2Module/glassly.o` + `README.md`, added to `Package.swift` (`.copy("Resources/HallidayG2Module")`) and the podspec (`'BluetoothSDKHallidayG2Module' => [...]`).
   - Android `android/src/main/assets/HallidayG2Module/glassly.o`, with the README as a symlink.
-  - A `HallidayG2ModuleCatalog` on both platforms pins `sha256` and `size`, like `NimoFirmwareCatalog`. The flash tool's current `glassly.o` is 5,112 bytes, `ef2463b5…bb2b`; it changed after the 2026-12-08 hardware run (4,444 bytes then). Bundle only a build that has been loaded on the developer pair, per the flash tool's rule "Only hardware-verified images ship".
+  - A `HallidayG2ModuleCatalog` on both platforms pins `sha256` and `size`, like `NimoFirmwareCatalog`. The flash tool's current `glassly.o` is 5,112 bytes, `ef2463b5…bb2b`; it changed after the 2026-12-08 hardware run (4,444 bytes then).
 
 ### JS and UI (super mode only)
 

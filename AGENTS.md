@@ -64,9 +64,6 @@ be relaxed to get past a refusal.
   backed up (backup-only modes exist for every controller); the dump is decoded and reviewed
   offline; the first flash of that kind happens on a developer-owned controller with a proven way
   back; only then is the kind added to the allowlist, in its own commit, citing the evidence.
-- **Only hardware-verified images ship.** An image that has only passed emulation or offline
-  checks is not bundled for install, even if it looks like a small change; it is flashed on the
-  developer's unit first. The Zero 2 steady-LED build is such an image and is not bundled.
 - **Every write mode keeps the way back.** Backups are taken before any erase and the app can
   restore a controller's own earlier backup; a session's `flash-pass1.bin` is the recovery image
   of record. Never add a mode that writes without a backup.

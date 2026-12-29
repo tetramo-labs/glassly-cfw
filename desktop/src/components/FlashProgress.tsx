@@ -37,7 +37,13 @@ export function FlashProgress({session}: {session: Session}) {
 }
 
 function StepIcon({running, stopped}: {running: boolean; stopped: boolean}) {
-  if (running) return <IconLoader2 size={18} className="mt-px shrink-0 animate-spin" />
+  if (running) {
+    return (
+      <span className="mt-px shrink-0 overflow-hidden">
+        <IconLoader2 size={18} className="animate-spin" />
+      </span>
+    )
+  }
   const Icon = stopped ? IconX : IconCheck
   return <Icon size={18} className="mt-px shrink-0 text-muted-foreground" />
 }

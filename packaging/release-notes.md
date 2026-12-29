@@ -1,5 +1,9 @@
 Installs the Glassly firmware on the 8BitDo Zero 2, 8BitDo Micro, IINE Gamebrick Mini, IINE Ananke Gen 2, MemoMind One and Halliday G2, or puts the official firmware back where that has been verified. The firmware is built in; nothing is downloaded while flashing.
 
+New in 0.3.2:
+
+- **Steady step list.** A scroll bar no longer flashes next to the steps while a device is being flashed.
+
 New in 0.3.1:
 
 - **Device order.** The list now shows glasses first, then rings, then controllers.

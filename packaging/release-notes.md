@@ -1,5 +1,9 @@
 Installs the Glassly firmware on the 8BitDo Zero 2, 8BitDo Micro, IINE Gamebrick Mini, IINE Ananke Gen 2, MemoMind One and Halliday G2, or puts the official firmware back where that has been verified. The firmware is built in; nothing is downloaded while flashing.
 
+New in 0.3.3:
+
+- **Steady light on the 8BitDo Zero 2.** The light stops blinking once the controller is connected to the Glassly App. If your Zero 2 already runs Glassly firmware, flash it again to get this, even though the tool shows the same version.
+
 New in 0.3.2:
 
 - **Steady step list.** A scroll bar no longer flashes next to the steps while a device is being flashed.
@@ -26,4 +30,4 @@ New in 0.3.0:
 
 The other files are for the built-in updater. The Windows installer is not code-signed yet: choose **More info > Run anyway** if SmartScreen stops it. For Halliday G2, allow Local Network access when macOS asks; the tool joins the glasses' own Wi-Fi for a few minutes and then rejoins your usual network.
 
-Experimental firmware: a failed flash can leave a device unusable. The new app has not flashed a real device yet; it uses the same flashing code as 0.2.9. Windows and Linux have not been tried against a real controller yet. MemoMind One revision 32 has only been tested in simulation, and we have no report of it running on glasses yet. Revision 31 has been installed on one pair from the Glassly App. MemoMind One glasses are accepted on any official or Glassly firmware version. Halliday G2 module revision 3 runs on the developer's glasses. See the [README](https://github.com/tetramo-labs/glassly-cfw#quick-start) for the steps for each device.
+Experimental firmware: a failed flash can leave a device unusable. The new app has not flashed a real device yet; it uses the same flashing code as 0.2.9. Windows and Linux have not been tried against a real controller yet. The new 8BitDo Zero 2 build has only been tested in simulation. MemoMind One revision 32 has only been tested in simulation, and we have no report of it running on glasses yet. Revision 31 has been installed on one pair from the Glassly App. MemoMind One glasses are accepted on any official or Glassly firmware version. Halliday G2 module revision 3 runs on the developer's glasses. See the [README](https://github.com/tetramo-labs/glassly-cfw#quick-start) for the steps for each device.

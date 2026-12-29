@@ -123,4 +123,4 @@ The workflow needs these repository secrets: `APPLE_DEVELOPER_ID_P12_B64`, `APPL
 | `packaging/` | PyInstaller spec of the worker, icon and release notes |
 | `tests/` | Unit tests, run on macOS, Windows and Linux in CI |
 
-Read [AGENTS.md](AGENTS.md) before changing what the tool writes. Images ship only after they have been flashed and seen working on real hardware, and every write mode keeps a way back.
+Read [AGENTS.md](AGENTS.md) before changing what the tool writes. Every write mode keeps a way back.

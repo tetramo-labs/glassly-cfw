@@ -34,7 +34,8 @@ DEVICES = {d.key: d for d in [
         module='glassly_flasher.devices.eightbitdo.zero2',
         elevate=frozenset({'linux'}),
         tested='Verified on one controller from macOS with the research flasher this app is ported from. '
-               'Windows and Linux have not been tried on a controller yet.',
+               'Windows and Linux have not been tried on a controller yet. The current build, which stops the light '
+               'blinking once the controller is connected, has only been checked in simulation.',
     ),
     Device(
         key='micro',

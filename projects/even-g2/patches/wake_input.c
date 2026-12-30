@@ -2,6 +2,7 @@
 
 #ifndef WAKE_INPUT_HOST_TEST
 #define WAKE_AUDIO_DISPATCH ((void (*)(const uint32_t *))0x00559511U)
+#define WAKE_SIDE ((uint32_t (*)(void))0x00465d4dU)
 #define WAKE_DMIC_OPEN ((int (*)(void))0x0059c159U)
 #define WAKE_DMIC_CLOSE ((int (*)(void))0x0059c235U)
 #define WAKE_EVEN_AI ((void (*)(uint32_t, uint32_t))0x004a6363U)
@@ -9,6 +10,7 @@
 #define WAKE_CODEC_RESTART ((void (*)(uint32_t))0x0059919fU)
 #endif
 
+#define WAKE_RECORDING_SIDE 2u
 #define WAKE_RECHECK 0xf7u
 #define WAKE_CHECK_MS 5000u
 #define MIC_OPEN_RETRIED 4u
@@ -28,6 +30,11 @@ WAKE_COLD void wake_voice_event(uint32_t op, uint32_t source) {
     if (!wake_input_requested(peekCustomCfwContext())) WAKE_EVEN_AI(op, source);
 }
 
+static int wake_restore_mic(void) {
+    if (WAKE_SIDE() != WAKE_RECORDING_SIDE) return 1;
+    return WAKE_DMIC_OPEN() == 0;
+}
+
 WAKE_COLD static void wake_input_sync(customCfwContext *ctx) {
     if (!*CODEC_POWER_ON) {
         ctx->wake_input_closed = 0;
@@ -35,7 +42,7 @@ WAKE_COLD static void wake_input_sync(customCfwContext *ctx) {
     }
     if (*CODEC_I2S_INIT || *CODEC_ON_FLAG) return;
     if (!wake_input_requested(ctx)) {
-        if (ctx->wake_input_closed && WAKE_DMIC_OPEN() == 0) ctx->wake_input_closed = 0;
+        if (ctx->wake_input_closed && wake_restore_mic()) ctx->wake_input_closed = 0;
         return;
     }
     if (ctx->wake_input_closed || ctx->mic_hw_armed || ctx->mic_settle_stage) return;

@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "c3f034ea8652032c332bd50929f779eb175e777456f9e29dfa2b1f9f5b30c06d": "CFW 77",
     "329a0c74efd8db3f45508edd17a820e9265380e57341b7e279615a42c72dbb9c": "CFW 76",
     "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00": "CFW 75",
     "8a2a1cefbef86a07608eb903d73f6ff4643f50b48197a15c4e77dbecd6335de6": "CFW 74",
@@ -51,7 +52,7 @@ CODE = (
 )
 
 
-def replay(main, switch, side, experiment, recovery=False, shift=0, restart=False):
+def replay(main, switch, side, experiment, recovery=False, shift=0, restart=False, left_only=False):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     cpu.mem_map(0x430000, 0x3D0000)
     cpu.mem_write(0x438000, main)
@@ -137,6 +138,8 @@ def replay(main, switch, side, experiment, recovery=False, shift=0, restart=Fals
     events = invoke(0x559A2E)
     assert events.count(GET_EVENT) == 1 and events.count(DISPATCH) == 1 - switch
     if experiment:
+        restored = [] if left_only and side == 1 else [1]
+
         def setting(value):
             payload = bytes.fromhex("08011000aa060646430108") + bytes([value, 0])
             cpu.mem_write(0x20002100, payload)
@@ -162,14 +165,14 @@ def replay(main, switch, side, experiment, recovery=False, shift=0, restart=Fals
         assert dmic == [0, 1, 0]
         setting(0)
         dispatch(queued.pop())
-        assert dmic == [0, 1, 0, 1]
+        assert dmic == [0, 1, 0] + restored
         stubs[0x442880] += 1000
         setting(1)
         dispatch(queued.pop())
         cpu.mem_write(0x20077E4C, struct.pack("<I", 91000))
         invoke(*timers[0])
         dispatch(queued.pop())
-        assert dmic == [0, 1, 0, 1, 0, 1]
+        assert dmic == [0, 1, 0] + restored + [0] + restored
         assert invoke(0x559A2E).count(DISPATCH) == 1 - switch
         if recovery:
             ctx = struct.unpack("<I", cpu.mem_read(0x2029F59C, 4))[0]
@@ -308,7 +311,7 @@ def probe(path):
     for switch in (0, 1):
         for side in (1, 2):
             replay(main, switch, side, experiment=revision >= 67, recovery=revision >= 70, shift=shift,
-                   restart=revision >= 75)
+                   restart=revision >= 75, left_only=revision >= 77)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ static customCfwContext *peekCustomCfwContext(void) { return &ctx; }
 static uint32_t now, posts, stock, events, opens, closes;
 static uint8_t power, i2s, codec_on, slots[8];
 static int timer_error, command_error, restart_fixes;
-static uint32_t restarts;
+static uint32_t restarts, side = 2;
 
 #undef FW_MS_TICK
 #define FW_MS_TICK now
@@ -17,6 +17,7 @@ static uint32_t restarts;
 #define CODEC_I2S_INIT (&i2s)
 #define CODEC_ON_FLAG (&codec_on)
 #define AUDIO_APP_SLOTS slots
+#define WAKE_SIDE() side
 #define WAKE_DMIC_OPEN() (opens++, command_error)
 #define WAKE_DMIC_CLOSE() (closes++, command_error)
 #define WAKE_I2S_START() (i2s = 1)
@@ -135,5 +136,23 @@ int main(void) {
     assert(opens == 11 && !ctx.wake_input_closed);
     dispatch(1);
     assert(opens == 12 && restarts == 2 && i2s && ctx.mic_open_flags == 0);
+    dispatch(0);
+    side = 1;
+    wake_input_control(&ctx, 1);
+    drain();
+    assert(ctx.wake_input_closed);
+    uint32_t right_closes = closes;
+    now += 90000;
+    wake_input_tick(&ctx);
+    drain();
+    assert(opens == 12 && !ctx.wake_input_closed);
+    wake_input_tick(&ctx);
+    assert(!posts);
+    wake_input_control(&ctx, 1);
+    drain();
+    assert(closes == right_closes + 1 && ctx.wake_input_closed);
+    wake_input_control(&ctx, 0);
+    drain();
+    assert(opens == 12 && !ctx.wake_input_closed);
     puts("PASS: idle input lease, audio priority, retries, expiry and wake events");
 }

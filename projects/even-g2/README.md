@@ -539,6 +539,21 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Keep the right microphone closed (revision 77)
+
+Only the left lens records for the phone, and stock never opens the digital
+microphone on the right one. Idle microphone sleep closes it on both lenses.
+From revision 67 to 76 it also reopened it on both when the lease ran out or
+the setting was switched off. The recording left lens ignored that, the right
+lens did not, and the recording turned into loud noise until the next renewal.
+
+On the wearer's G2 with revision 76, captions stopped each of the three times
+“Hey Even” was on and came back within 3 seconds each time it was switched off,
+within one recording. The recorder showed the noise.
+
+The right lens now only forgets that it closed the microphone. The left lens
+still reopens its own. `patches/host/wakeword_probe.py` checks both lenses.
+
 ### Notification diagnostics and re-subscribing (revision 76)
 
 Stock drops every ANCS event before the relay sees it while its notification
@@ -793,7 +808,8 @@ The firmware queues a private control on the stock audio thread. When the
 codec is powered and no I²S stream, audio manager client or CFW recording
 needs it, the thread calls the GX8002 digital microphone close function.
 This removes the idle detector’s audio input. The normal recording startup
-reopens it. On release, the experiment restores only the input it closed.
+reopens it. On release, the left lens restores the input it closed. Since
+revision 77 the right lens leaves its own closed.
 While the lease is active the host also suppresses type 12 wake events.
 The codec firmware and its keyword models are unchanged. The detector may
 still process audio during a recording.
@@ -853,10 +869,11 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v76
+from this directory. The probe accepts the pinned stock and v65 through v77
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69, microphone startup
-recovery from v70 and the chip restart from v75.
+recovery from v70, the chip restart from v75 and the closed right microphone
+from v77.
 
 ```sh
 uv run --no-project --with unicorn python patches/host/wakeword_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin

@@ -40,6 +40,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [Even G2](../projects/even-g2/README.md)
 
+- [v77 · Stop the loud microphone noise](even-g2/77.md)
 - [v76 · Recover missing iPhone notifications](even-g2/76.md)
 - [v75 · Restart a stuck microphone](even-g2/75.md)
 - [v74 · Wake the right display after sleep](even-g2/74.md)

@@ -41,6 +41,9 @@
 #define LCDC_FRAME_PENDING FWA_LCDC_FRAME_PENDING
 #define LCDC_KIND      CFW_BASE_LCDC_KIND
 #define LCDC_COMPOSED  CFW_BASE_LCDC_COMPOSED
+#define LCDC_EYE_SHIFTS (CFW_BASE_LCDC_COL_OFFSETS + 2u)
+#define DISP_MODE_DEPTH 2
+#define PX_PER_G4_BYTE 2
 #define DISP_POWER_REFUSED (-16)
 #define DISP_WAKE_MS 1000u
 #define DISP_POWER_MS 250u
@@ -228,6 +231,14 @@ void cfw_page_present(customCfwContext *ctx) {
     (void)fw_ioctl(fd, FBIO_COMMIT, 0);
 }
 
+static int8_t disp_eye_shift(int disp_mode, int parallax) {
+    if (disp_mode < DISP_MODE_DEPTH) return 0;
+    int bytes = parallax / PX_PER_G4_BYTE;
+    if (bytes > (int)G4_MARGIN) return (int8_t)G4_MARGIN;
+    if (bytes < -(int)G4_MARGIN) return (int8_t)-(int)G4_MARGIN;
+    return (int8_t)bytes;
+}
+
 // external(RayNeo firmware): a requested power change that never happens stalls the UI for 10 s.
 void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth) {
     customCfwContext *ctx = cfw_ctx_peek();
@@ -256,6 +267,9 @@ void cfw_lcdc_hook(void *src, void *area, uint32_t c, uint32_t flag, void *depth
             lcdc[0] = (uint8_t)yoffset;
         }
         fw_lcdc_update_depth_col_offset(0);
+        int disp_mode = fw_fb_disp_mode();
+        lcdc[LCDC_EYE_SHIFTS] = (uint8_t)disp_eye_shift(disp_mode, fw_fb_left_parallax());
+        lcdc[LCDC_EYE_SHIFTS + 1] = (uint8_t)disp_eye_shift(disp_mode, fw_fb_right_parallax());
         lcdc[LCDC_KIND] = 3;
         lcdc[LCDC_COMPOSED] = 1;
         fw_lcdc_update_self();

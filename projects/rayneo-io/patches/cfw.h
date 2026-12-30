@@ -213,9 +213,9 @@ static inline int fw_inflate_end(cfw_zstream *z) { return FW(int (*)(void *), FW
 #define CFW_GRAY_ON  8u
 
 #define BIZ_GLASSLY 0xF0u
-#define REV_MAJOR 26u
-#define REV_TEXT  "26"
-#define REV_STRING "GLASSLYCFW-IO/26"
+#define REV_MAJOR 27u
+#define REV_TEXT  "27"
+#define REV_STRING "GLASSLYCFW-IO/27"
 #define MAX_CHUNK 240u
 #define STORE_KIB_MAX 256u
 #define STORE_KIB_MIN 64u

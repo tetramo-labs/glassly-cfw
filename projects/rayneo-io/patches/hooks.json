@@ -1,13 +1,13 @@
 {
   "base": "nuttx_ap.bin (Strix OS 1.0.8.13)",
-  "revision": "GLASSLYCFW-IO/26",
+  "revision": "GLASSLYCFW-IO/27",
   "ap_load_base": "0x10190000",
   "partition_capacity": "0x9f0000",
   "size_ceiling_bytes": 9600000,
   "build_info_footer": "1d3457be00001930",
   "module_va": "0x10a82780",
-  "module_bytes": 82296,
-  "ap_sha256": "8d22bf95125a1fc383f3b6a9c68c29fdd954c5bc113955384c4664532df84e2c",
+  "module_bytes": 82396,
+  "ap_sha256": "bc99f1ae619d6c4a3357c4518a1a224a16bd253f3cc5d820fd4995802602e30f",
   "hooks": [
     {
       "site": "0x1068eaa0",
@@ -34,112 +34,112 @@
       "site": "0x106aaf48",
       "len": 4,
       "old": "02f077fb",
-      "new": "dff343f8",
+      "new": "dff375f8",
       "purpose": "ViewManager::onEnterState: bl AppListView::show -> cfw_applist_show (no launcher home while linked)"
     },
     {
       "site": "0x106aae82",
       "len": 4,
       "old": "07f069f9",
-      "new": "dff3bff8",
+      "new": "dff3f1f8",
       "purpose": "ViewManager::onEnterState: bl BoardView::show -> cfw_board_show (no launcher board while linked)"
     },
     {
       "site": "0x1069ed62",
       "len": 4,
       "old": "5cf0d1fc",
-      "new": "ebf31ff8",
+      "new": "ebf351f8",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::GetText -> cfw_disconnect_hint (connect screen text)"
     },
     {
       "site": "0x1069edb6",
       "len": 4,
       "old": "5cf091ff",
-      "new": "ebf30bf9",
+      "new": "ebf33df9",
       "purpose": "DisconnectView::ensureHintLabel: bl I18nManager::RegisterLabel -> cfw_hint_unregistered (keep our text)"
     },
     {
       "site": "0x106bb5ee",
       "len": 4,
       "old": "40f08bf8",
-      "new": "cef3d9fb",
+      "new": "cef30bfc",
       "purpose": "SetupView::init hint1: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb64a",
       "len": 4,
       "old": "40f047fb",
-      "new": "cef3c1fc",
+      "new": "cef3f3fc",
       "purpose": "SetupView::init hint1: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb6ec",
       "len": 4,
       "old": "40f00cf8",
-      "new": "cef35afb",
+      "new": "cef38cfb",
       "purpose": "SetupView::init hint2: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb744",
       "len": 4,
       "old": "40f0cafa",
-      "new": "cef344fc",
+      "new": "cef376fc",
       "purpose": "SetupView::init hint2: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb758",
       "len": 4,
       "old": "3ff0d6ff",
-      "new": "cef324fb",
+      "new": "cef356fb",
       "purpose": "SetupView::init hint3: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb7b0",
       "len": 4,
       "old": "40f094fa",
-      "new": "cef30efc",
+      "new": "cef340fc",
       "purpose": "SetupView::init hint3: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106bb872",
       "len": 4,
       "old": "3ff049ff",
-      "new": "cef397fa",
+      "new": "cef3c9fa",
       "purpose": "SetupView::init disconnect: bl I18nManager::GetText -> cfw_disconnect_hint"
     },
     {
       "site": "0x106bb8cc",
       "len": 4,
       "old": "40f006fa",
-      "new": "cef380fb",
+      "new": "cef3b2fb",
       "purpose": "SetupView::init disconnect: bl I18nManager::RegisterLabel -> cfw_hint_unregistered"
     },
     {
       "site": "0x106b784c",
       "len": 4,
       "old": "29f6cafa",
-      "new": "d2f3b7fb",
+      "new": "d2f3e9fb",
       "purpose": "BondView::updateDeviceNameLabel: bl lv_label_set_text -> cfw_bond_name_label (title)"
     },
     {
       "site": "0x106b7804",
       "len": 4,
       "old": "29f6eefa",
-      "new": "d2f3dbfb",
+      "new": "d2f30dfc",
       "purpose": "BondView::updateStep1GlassName: bl lv_label_set_text -> cfw_bond_name_label (title)"
     },
     {
       "site": "0x106b78d4",
       "len": 4,
       "old": "fff7daff",
-      "new": "d2f3f2fa",
+      "new": "d2f324fb",
       "purpose": "BondView::getLocalizedText: bl getActiveTextLanguage -> cfw_bond_language (no language carousel)"
     },
     {
       "site": "0x106b78e0",
       "len": 4,
       "old": "43f012ff",
-      "new": "d2f3eefa",
+      "new": "d2f320fb",
       "purpose": "BondView::getLocalizedText: bl I18nManager::GetText -> cfw_bond_text (English, Glassly wording)"
     },
     {

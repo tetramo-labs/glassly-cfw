@@ -91,6 +91,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [RayNeo iO](../projects/rayneo-io/README.md)
 
+- [v27 · The whole range of display depth](rayneo-io/27.md)
 - [v26 · Crown sensitivity](rayneo-io/26.md)
 - [v25 · Compass keeps its calibration](rayneo-io/25.md)
 - [v24 · Glasses microphone on Strix OS 1.0.8.13](rayneo-io/24.md)

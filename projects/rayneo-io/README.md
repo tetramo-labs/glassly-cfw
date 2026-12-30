@@ -7,9 +7,11 @@ application image `nuttx_ap.bin` to add one thing: a Glassly link on BLE busines
 forwards touch/crown gestures back. It is the firmware counterpart of the
 phone-side RayNeo iO support in the Glassly repo.
 
-**Experimental build `GLASSLYCFW-IO/26`** lets the phone set how far the crown
-turns per step. The change passed [offline tests](docs/V26.md) and needs
-hardware validation.
+**Experimental build `GLASSLYCFW-IO/27`** applies the whole stock depth range
+while a Glassly page is open. The change passed [offline tests](docs/V27.md) and
+needs hardware validation.
+
+[Revision 26](docs/V26.md) lets the phone set how far the crown turns per step.
 
 [Revision 25](docs/V25.md) keeps the compass calibration when the phone stops
 and restarts the compass, and drops it after a magnet has disturbed it.
@@ -140,8 +142,8 @@ Outputs in `build/`:
 
 | File | What |
 |---|---|
-| `rayneo-io-glassly-cfw-26.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
-| `rayneo-io-glassly-cfw-26-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
+| `rayneo-io-glassly-cfw-27.ota.zip` | experimental CFW for the Strix OS 1.0.8.13 updater |
+| `rayneo-io-glassly-cfw-27-legacy.ota.zip` | local build for the 1.0.4.12 updater, unavailable in the app |
 | `rayneo-io-stock-1.0.8.13.ota.zip`, `rayneo-io-stock-1.0.4.12.ota.zip` | the stock OTA for each updater, repacked by the same tool |
 | `rayneo-io-stock-1.0.7.22.ota.zip` | the stock step from 1.0.4.12 to 1.0.8.13, made with `tools/ota_pack.py repack-stock` from the RayNeo download (SHA-256 `2f040d67…b78b`); `build_cfw.sh` does not build it |
 | `pins.json` | sizes + SHA-256 of the packages, the AP SHA-256/MD5s, the revision |
@@ -197,6 +199,7 @@ python3 tools/check_arm_link.py               # stock receive code -> module (Un
 python3 tools/check_arm_uplink.py             # queued replies through the 1.0.8.13 sender (Unicorn)
 python3 tools/check_arm_restore.py            # same-version stock offer and manifest (Unicorn)
 python3 tools/check_arm_display.py            # stock screen power code with a page open (Unicorn)
+python3 tools/check_arm_depth.py              # the phone's height and depth JSON -> both eyes (Unicorn)
 python3 tools/check_arm_mic.py                # stock remote microphone open with and without the gate patch (Unicorn)
 cd tools/suite && swift run rayneo-io-suite   # on the glasses: link, cfw, page, scene (after every flash)
 ```

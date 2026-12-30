@@ -86,7 +86,13 @@ int main(void) {
     ctx.eyes = 0;
     assert(disp_lit_eyes(&ctx) == EYES_BOTH);
 
-    puts("eyes: per-eye blanking, no rewrite of a black eye, side swap, canvas fallback and mask bounds passed");
+    puts("depth shifts an eye by whole bytes inside its margin, and only while the display is in a depth mode");
+    assert(disp_eye_shift(2, 8) == 4 && disp_eye_shift(3, -8) == -4);
+    assert(disp_eye_shift(3, 1) == 0 && disp_eye_shift(3, -1) == 0);
+    assert(disp_eye_shift(3, 127) == 16 && disp_eye_shift(3, -128) == -16);
+    assert(disp_eye_shift(0, 8) == 0 && disp_eye_shift(1, -8) == 0);
+
+    puts("eyes: per-eye blanking, no rewrite of a black eye, side swap, canvas fallback, mask bounds and depth shift passed");
     for (unsigned e = 0; e < 2; e++) { free(eye[e]); free(canvas[e]); }
     return 0;
 }

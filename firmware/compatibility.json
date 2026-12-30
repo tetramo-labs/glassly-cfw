@@ -134,18 +134,18 @@
         "file": "g2-glassly-cfw-76-2.3.0.24.evenota.bin",
         "sha256": "329a0c74efd8db3f45508edd17a820e9265380e57341b7e279615a42c72dbb9c",
         "from": "2.5.1.12",
-        "installed": 6,
+        "installed": 8,
         "failed": 0,
-        "good": 4,
-        "bad": 2
+        "good": 5,
+        "bad": 3
       },
       {
         "file": "g2-glassly-cfw-76-2.3.0.24.evenota.bin",
         "sha256": "329a0c74efd8db3f45508edd17a820e9265380e57341b7e279615a42c72dbb9c",
         "from": "glassly-cfw",
-        "installed": 3,
+        "installed": 5,
         "failed": 0,
-        "good": 0,
+        "good": 1,
         "bad": 1
       },
       {
@@ -327,7 +327,7 @@
         "file": "rayneo-io-glassly-cfw-26.ota.zip",
         "sha256": "aba748131774fc3742321794aa80e01194d80bd152c60e2643faacf1e9ec2fa3",
         "from": "1.0.8.13",
-        "installed": 1,
+        "installed": 2,
         "failed": 0,
         "good": 1,
         "bad": 0

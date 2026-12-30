@@ -33,9 +33,9 @@
         "file": "g1-glassly-cfw-61.app_update.bin",
         "sha256": "90312ce2eacaeb006a3324a9fc5f3e97d65a3c1895c36f2071faef8dcc7e7c65",
         "from": "1.6.6",
-        "installed": 7,
+        "installed": 8,
         "failed": 0,
-        "good": 5,
+        "good": 6,
         "bad": 1
       },
       {
@@ -262,9 +262,9 @@
         "file": "nimo-glassly-cfw-21-ota2.bin",
         "sha256": "5cdab1a8034ff7e554227d460fb9612851e28ce6da5c06aaeaf88389c199fd9d",
         "from": "glassly-cfw",
-        "installed": 1,
+        "installed": 2,
         "failed": 0,
-        "good": 1,
+        "good": 2,
         "bad": 0
       },
       {

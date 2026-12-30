@@ -53,7 +53,7 @@ require `--stock`. Historical 1.5.60 profiles remain available with explicit
 For developers regenerating the injected code and signature:
 
 ```sh
-.venv/bin/python tools/gen_profile.py --carve dashboard --protocol 61 \
+.venv/bin/python tools/gen_profile.py --carve dashboard --protocol 62 \
   --stub display --stub link --stub input --stub ancs \
   --upgrade-from profiles/g1-1.6.3-cfw.json --upgrade-from profiles/g1-1.5.6-cfw.json
 ```
@@ -67,7 +67,7 @@ gate patches and the `cfw_ancs_recv` hook without any error (G1CFW/52 and
 This requires clang and the pinned development private key. Regeneration uses
 RSA-PSS randomness; the committed profile provides deterministic replay.
 
-## G1CFW/61 for the Glassly App
+## G1CFW/62 for the Glassly App
 
 The mobile catalog distributes the application image alone. To regenerate
 its profile from the SDK fixture, add
@@ -88,21 +88,21 @@ from cfw.image import apply_profile
 
 stock = Path(os.environ['G1_STOCK_163_APP']).read_bytes()
 image = apply_profile(stock, json.loads(DEFAULT_PROFILE.read_text()), PUBLIC_KEY.read_bytes())
-Path('g1-glassly-cfw-61.app_update.bin').write_bytes(image)
+Path('g1-glassly-cfw-62.app_update.bin').write_bytes(image)
 PY
 .venv/bin/python -m unittest discover -s tests
 ```
 
 The signed image is 970,085 bytes with SHA-256
-`90312ce2eacaeb006a3324a9fc5f3e97d65a3c1895c36f2071faef8dcc7e7c65`.
-The injected code and relocated helper use 24,508 of 24,856 bytes.
+`bc4f608005e59abb40b1dfbe767013d66a5d77fee292ff6e821f50f5bc1c39b0`.
+The injected code and relocated helper use 24,688 of 24,856 bytes.
 The application-only run passed 88 tests. Three archive tests need vendor
 ZIPs. Both installation and stock restore plans passed offline. Boot,
 wake, battery use and restore on glasses remain unverified.
 
 ## ABI and control flow
 
-`cfw/targets/g1-1.6.3.json` records the input hashes, 61 instruction/literal
+`cfw/targets/g1-1.6.3.json` records the input hashes, 63 instruction/literal
 guards, carve boundaries, call sites, hooks and RAM regions. The generator
 checks these against the stock bytes before compiling. `cfw/src/fw_abi.h`
 contains the corresponding callable addresses and structure offsets. Addresses

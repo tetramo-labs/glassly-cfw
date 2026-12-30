@@ -446,6 +446,13 @@ the BLE dispatcher sends them to the connected central as stock
 `[F1][seq][200-byte chunk]` notifications. Stop sets the mode byte that
 makes the session loop exit after its next block. Nothing stops the stream
 on disconnect; the host must send `op` 0 (or the glasses must reboot).
+From G1CFW/62 a capture the phone started keeps running until the phone stops
+it or the link drops. The stock stop routine, which the dashboard runs when the
+wearer looks up and again when they look down, does nothing while the phone
+records. It still works in work modes 1, 5, 6 and 8 (asleep, or in the case).
+The work-mode pass, about once a second, starts a capture that ended for any
+other reason again, also after the glasses leave the case. The stock command
+`0E 01` counts as a start and any other `0E` as a stop. Not tested on glasses.
 Reply body `[recording][starts:u16][stops:u16][mode][armed]` (`mode` 0
 stream, 1 stopped, 2 capture without sending; `armed` non-zero while the
 main thread owns a session). `g1flash.py mic record --seconds N --out

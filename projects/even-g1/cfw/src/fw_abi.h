@@ -194,7 +194,13 @@ typedef int (*fw_enqueue_fn)(const void *data, uint32_t len);
 #endif
 
 #define FW_STATE_MIC_ARM    0x106d
+#define FW_MIC_ARMED        0x04
+#define FW_CMD_MIC          0x0e
 #define FW_STATE_MAIN_SEM   0x68
+typedef uint8_t (*fw_flag_fn)(void);
+#ifndef FW_TEST_MODE
+#define FW_TEST_MODE ((fw_flag_fn)0x00033d5d)
+#endif
 #ifndef FW_MIC_MODE
 #define FW_MIC_MODE ((volatile uint8_t *)0x20003052u)
 #define FW_MIC_TO_FLASH ((volatile uint32_t *)0x20008558u)
@@ -259,3 +265,4 @@ typedef void (*fw_discover_gattp_fn)(void *conn, uint32_t uuid_type, uint32_t un
 #define FW_STATE_NOTIFY_ENABLED 0x1088u
 #define FW_STATE_FORCE_BIND     0x1089u
 #define FW_STATE_SIDE 0x0
+#define FW_SIDE_RIGHT 1

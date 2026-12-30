@@ -3,7 +3,7 @@
 
 #define CFW_SID 0xF0u
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 61u
+#define CFW_PROTOCOL 62u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -3081,7 +3081,7 @@ CFW_COLD static void cfw_imu_control(const uint8_t *p, uint32_t n)
 
 typedef struct {
     uint32_t magic;
-    uint8_t  recording;
+    volatile uint8_t recording;
     uint8_t  pad0;
     uint16_t starts;
     uint16_t stops;
@@ -3124,9 +3124,55 @@ CFW_COLD static cfw_mic *cfw_mic_state(void)
 
 CFW_COLD static void cfw_mic_stop(cfw_mic *m)
 {
+    m->recording = 0;
     *FW_MIC_MODE = 1;
     m->stops++;
-    m->recording = 0;
+}
+
+CFW_COLD static void cfw_mic_arm(void)
+{
+    uint8_t *state = FW_GET_STATE();
+    *FW_MIC_TO_FLASH = 0;
+    *FW_MIC_MODE = 0;
+    if (!(state[FW_STATE_MIC_ARM] & FW_MIC_ARMED)) {
+        state[FW_STATE_MIC_ARM] |= FW_MIC_ARMED;
+        FW_K_SEM_GIVE(state + FW_STATE_MAIN_SEM);
+    }
+}
+
+CFW_COLD static int cfw_mic_held(const cfw_mic *m)
+{
+    uint8_t mode = FW_GET_STATE()[FW_STATE_WORK_MODE];
+    int docked_or_asleep = mode == 1 || mode > 4;
+    return m->recording && !docked_or_asleep;
+}
+
+CFW_COLD static void cfw_mic_keep(cfw_mic *m)
+{
+    int streaming = *FW_MIC_MODE == 0 && (FW_GET_STATE()[FW_STATE_MIC_ARM] & FW_MIC_ARMED);
+    if (streaming || !cfw_mic_held(m)) {
+        return;
+    }
+    cfw_mic_arm();
+    int stopped_meanwhile = !m->recording;
+    if (stopped_meanwhile) {
+        *FW_MIC_MODE = 1;
+    }
+}
+
+CFW_COLD int cfw_stock_mic_stop(void)
+{
+    if (!cfw_mic_held(cfw_mic_state()) && (FW_GET_STATE()[FW_STATE_SIDE] == FW_SIDE_RIGHT || FW_TEST_MODE() == 1)) {
+        *FW_MIC_MODE = 1;
+    }
+    return 0;
+}
+
+CFW_COLD static void cfw_note_stock_mic_command(const uint8_t *data, uint32_t len)
+{
+    if (len >= 2 && data[0] == FW_CMD_MIC) {
+        cfw_mic_state()->recording = data[1] == 1;
+    }
 }
 
 CFW_COLD static void cfw_link_tick(cfw_input *in)
@@ -3138,6 +3184,8 @@ CFW_COLD static void cfw_link_tick(cfw_input *in)
         cfw_imu *imu = cfw_imu_state();
         imu->active = 0;
         imu->remaining = 0;
+    } else {
+        cfw_mic_keep(m);
     }
     if (link && !cfw_blank(in)) {
         in->idle_ticks = 0;
@@ -3166,12 +3214,7 @@ CFW_COLD static void cfw_mic_control(const uint8_t *p, uint32_t n)
         return;
     }
     if (p[0] == 1) {
-        *FW_MIC_TO_FLASH = 0;
-        *FW_MIC_MODE = 0;
-        if (!(state[FW_STATE_MIC_ARM] & 4)) {
-            state[FW_STATE_MIC_ARM] |= 4;
-            FW_K_SEM_GIVE(state + FW_STATE_MAIN_SEM);
-        }
+        cfw_mic_arm();
         m->starts++;
         m->recording = 1;
     } else if (p[0] == 0) {
@@ -3179,7 +3222,7 @@ CFW_COLD static void cfw_mic_control(const uint8_t *p, uint32_t n)
     }
     uint8_t body[7] = { m->recording, (uint8_t)m->starts, (uint8_t)(m->starts >> 8),
                         (uint8_t)m->stops, (uint8_t)(m->stops >> 8), *FW_MIC_MODE,
-                        (uint8_t)(state[FW_STATE_MIC_ARM] & 4) };
+                        (uint8_t)(state[FW_STATE_MIC_ARM] & FW_MIC_ARMED) };
     cfw_reply(CFW_MIC_CONTROL, CFW_OK, body, sizeof body);
 }
 
@@ -3808,6 +3851,7 @@ CFW_COLD int cfw_rx(const uint8_t *data, uint32_t len)
         return 0;
     }
     if (len < 1 || data[0] != CFW_SID) {
+        cfw_note_stock_mic_command(data, len);
         return FW_SPEC_BLE_COMMAND_HOOK(data, len);
     }
     if (len < 2) {

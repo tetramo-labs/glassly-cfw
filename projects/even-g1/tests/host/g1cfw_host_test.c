@@ -90,6 +90,9 @@ static int32_t host_imu[3];
 static uint8_t host_mic_mode = 1; static uint32_t host_mic_to_flash = 1;
 #define FW_MIC_MODE (&host_mic_mode)
 #define FW_MIC_TO_FLASH (&host_mic_to_flash)
+static uint8_t host_test_mode;
+static uint8_t host_get_test_mode(void) { return host_test_mode; }
+#define FW_TEST_MODE host_get_test_mode
 static uint8_t host_arena[48 * 1024 + 64];
 #define FW_ADDR_OF(ptr) ((uint32_t)((uint8_t *)(ptr) - host_arena))
 #define FW_PTR_OF(addr) (host_arena + (addr))
@@ -457,6 +460,96 @@ static int replay(const char *path, const char *dir)
     return (errors || failures) ? 1 : 0;
 }
 
+static void mic_main_thread_ends_session(void)
+{
+    state[FW_STATE_MIC_ARM] &= (uint8_t)~4;
+}
+
+static void mic_survives_stock_stops(const uint8_t *mic_on, const uint8_t *mic_off)
+{
+    uint8_t saved_mode = state[1], saved_side = state[0];
+    void *saved_link = host_ancs_conn;
+    int saved_hooks = hook_calls;
+    uint8_t stock_on[] = { 0x0E, 0x01 }, stock_off[] = { 0x0E, 0x00 };
+    host_ancs_conn = &host_ancs_conn_object;
+    state[0] = 1;
+
+    for (uint8_t mode = 2; mode <= 4; mode++) {
+        state[1] = mode;
+        CHECK(send_packet(mic_on, 3) == 0 && host_mic_mode == 0);
+        CHECK(cfw_stock_mic_stop() == 0 && host_mic_mode == 0);
+        host_sem_gives = 0;
+        cfw_work_mode_tick();
+        CHECK(host_sem_gives == 0 && host_mic_mode == 0);
+
+        mic_main_thread_ends_session();
+        cfw_work_mode_tick();
+        CHECK(host_sem_gives == 1 && host_last_sem == state + 0x68 && (state[FW_STATE_MIC_ARM] & 4) && host_mic_mode == 0);
+
+        CHECK(send_packet(mic_off, 3) == 0 && host_mic_mode == 1);
+        mic_main_thread_ends_session();
+        cfw_work_mode_tick();
+        CHECK(host_sem_gives == 1 && host_mic_mode == 1 && !(state[FW_STATE_MIC_ARM] & 4));
+    }
+
+    uint8_t docked_or_asleep[] = { 1, 5, 6, 8 };
+    for (unsigned i = 0; i < sizeof docked_or_asleep; i++) {
+        state[1] = 2;
+        CHECK(send_packet(mic_on, 3) == 0 && host_mic_mode == 0);
+        state[1] = docked_or_asleep[i];
+        cfw_stock_mic_stop();
+        CHECK(host_mic_mode == 1);
+        mic_main_thread_ends_session();
+        host_sem_gives = 0;
+        cfw_work_mode_tick();
+        CHECK(host_sem_gives == 0 && host_mic_mode == 1);
+        state[1] = 2;
+        cfw_work_mode_tick();
+        CHECK(host_sem_gives == 1 && host_mic_mode == 0);
+    }
+    CHECK(send_packet(mic_off, 3) == 0);
+    mic_main_thread_ends_session();
+
+    host_mic_mode = 0;
+    cfw_stock_mic_stop();
+    CHECK(host_mic_mode == 1);
+    host_mic_mode = 0;
+    state[0] = 2;
+    cfw_stock_mic_stop();
+    CHECK(host_mic_mode == 0);
+    host_test_mode = 1;
+    cfw_stock_mic_stop();
+    CHECK(host_mic_mode == 1);
+    host_test_mode = 0;
+    state[0] = 1;
+
+    host_sem_gives = 0;
+    send_packet(stock_on, sizeof stock_on);
+    CHECK(hook_calls == saved_hooks + 1);
+    cfw_work_mode_tick();
+    CHECK(host_sem_gives == 1 && host_mic_mode == 0);
+    cfw_stock_mic_stop();
+    CHECK(host_mic_mode == 0);
+    send_packet(stock_off, sizeof stock_off);
+    CHECK(hook_calls == saved_hooks + 2);
+    cfw_stock_mic_stop();
+    CHECK(host_mic_mode == 1);
+    mic_main_thread_ends_session();
+    cfw_work_mode_tick();
+    CHECK(host_sem_gives == 1);
+
+    CHECK(send_packet(mic_on, 3) == 0);
+    host_ancs_conn = 0;
+    mic_main_thread_ends_session();
+    host_sem_gives = 0;
+    cfw_work_mode_tick();
+    CHECK(host_mic_mode == 1 && !cfw_mic_state()->recording && host_sem_gives == 0);
+
+    state[0] = saved_side;
+    state[1] = saved_mode;
+    host_ancs_conn = saved_link;
+}
+
 int main(int argc, char **argv)
 {
     host_frame = frame = frame_store + GUARD + 5;
@@ -497,7 +590,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/61", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/62", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     const uint8_t only_sid[] = { 0xF0 };
     CHECK(send_packet(only_sid, 1) == 0 && last_reply[2] == CFW_BAD_LENGTH);
@@ -1779,6 +1872,7 @@ int main(int argc, char **argv)
     CHECK(send_packet(mic_on, sizeof mic_on) == 0 && host_sem_gives == 2 && host_mic_mode == 0);
     uint8_t mic_bad[] = { 0xF0, 0x40, 0x03 };
     CHECK(send_packet(mic_bad, sizeof mic_bad) == 0 && last_reply[2] == CFW_BAD_RECORD);
+    mic_survives_stock_stops(mic_on, mic_off);
     CHECK((uint8_t *)cfw_mic_state() + sizeof(cfw_mic) <= FW_CFW_RAM2 + FW_CFW_RAM2_SIZE);
 
     CHECK((uint8_t *)cfw_ancs_state() + sizeof(cfw_ancs) <= FW_CFW_RAM2 + FW_CFW_RAM2_SIZE);

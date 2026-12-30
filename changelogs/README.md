@@ -32,6 +32,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [Even G1](../projects/even-g1/README.md)
 
+- [v62 · Keep the microphone on when you move your head](even-g1/62.md)
 - [v61 · Smoother animations and a faster wake](even-g1/61.md)
 - [v60 · Turn wear detection off](even-g1/60.md)
 - [v59 · Blank displays stay asleep](even-g1/59.md) ([`ee825d67`](https://github.com/tetramo-labs/glassly-cfw/commit/ee825d67f088d9d412d482dad4c3a163817a4e78), [`79992222`](https://github.com/tetramo-labs/glassly-cfw/commit/7999222206e5e3ac09ec228ca1e60f6375bcab26))

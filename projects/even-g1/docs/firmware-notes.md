@@ -202,3 +202,28 @@ at 0x4c238) is created at 0x4c7ac with a 0x1400-byte (5,120) stack at
 0x200293e0 and priority -14. A G1CFW/61 tween frame is 32 bytes deeper on
 it than a /60 one (the band loop's frame under the tick).
 ```
+
+## Stock microphone stop (1.6.3, read 2026-12-30 for G1CFW/62)
+
+```text
+0x30458 ends a capture: on the right temple (state byte 0 = 1), or with the
+test-mode byte 0x2001abc2 (getter 0x33d5c) at 1, it writes 1 to the mode
+byte 0x20003052, and the session loop in 0x30520 leaves after its next
+100 ms block. main then clears bit 2 of state + 0x106d. Nothing starts the
+session again.
+```
+
+```text
+It has callers all over the screen code, not only the phone's 0E 00. Two of
+them run on head movement: the new-message task (0x2e048 onwards, case 6,
+the dashboard) when the wearer looks up, and 0x80224, which the IMU thread
+calls on "bow head" while screen 6 is up. 0x7ff66, the routine that closes
+every open screen, calls it too and runs when the glasses are taken off or
+go into the case. A phone recording through MIC_CONTROL lost its audio on
+each of these in every revision up to G1CFW/61.
+```
+
+```text
+The stock open command 0E 01 answers CA instead of C9 and starts nothing
+while a stock screen other than 9 to 0xc, 0x10, 0x13 or 0x14 is up.
+```

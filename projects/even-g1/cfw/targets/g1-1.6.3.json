@@ -120,6 +120,11 @@
         186616,
         "cfw_suspend_entry",
         "system suspend detour"
+      ],
+      [
+        197720,
+        "cfw_stock_mic_stop",
+        "stock microphone stop: ignored while the phone records and the glasses are not docked"
       ]
     ],
     "ancs": [
@@ -328,6 +333,16 @@
       "name": "IMU attitude",
       "address": 209240,
       "expected": "84840020"
+    },
+    {
+      "name": "hooks: cfw_stock_mic_stop",
+      "address": 197720,
+      "expected": "10b5094c2378012b"
+    },
+    {
+      "name": "FW_TEST_MODE",
+      "address": 212316,
+      "expected": "014b1878704700bf"
     },
     {
       "name": "microphone mode",

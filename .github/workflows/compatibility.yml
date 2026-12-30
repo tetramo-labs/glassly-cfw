@@ -14,15 +14,16 @@ permissions:
 
 jobs:
   update:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, glassly-cfw]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
+      - name: Set up Python
+        run: |
+          uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - env:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/update_compatibility.py

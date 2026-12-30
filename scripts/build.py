@@ -53,7 +53,7 @@ def build_config():
     if os.environ.get('TAURI_SIGNING_PRIVATE_KEY'):
         bundle['createUpdaterArtifacts'] = True
     if sys.platform == 'darwin' and not os.environ.get('APPLE_SIGNING_IDENTITY'):
-        bundle['macOS'] = {'signingIdentity': '-'}
+        bundle['macOS'] = {'signingIdentity': '-', 'hardenedRuntime': False}
     return json.dumps({'bundle': bundle})
 
 

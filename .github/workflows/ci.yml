@@ -11,12 +11,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, windows-2022, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('["self-hosted", "macOS", "ARM64", "glassly-cfw"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
+      - name: Set up Python on our Macs
+        if: runner.environment == 'self-hosted'
+        run: |
+          uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - run: python -m pip install -r requirements-build.txt
       - run: python -m pyflakes glassly_flasher tests scripts
       - run: python -m unittest discover -s tests -v
@@ -25,12 +31,18 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-22.04, windows-2022, macos-15]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('["self-hosted", "macOS", "ARM64", "glassly-cfw"]') || matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
+      - name: Set up Python on our Macs
+        if: runner.environment == 'self-hosted'
+        run: |
+          uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -38,6 +50,7 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
         with:
           workspaces: desktop
       - if: runner.os == 'Linux'
@@ -62,7 +75,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   comments:
-    runs-on: ubuntu-22.04
+    runs-on: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && fromJSON('["self-hosted", "macOS", "ARM64", "glassly-cfw"]') || 'ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

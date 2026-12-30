@@ -13,13 +13,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-15-intel, windows-2022, ubuntu-22.04]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-15' && fromJSON('["self-hosted", "macOS", "ARM64", "glassly-cfw", "apple-signing"]') || matrix.os }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
+      - name: Set up Python on our Macs
+        if: runner.environment == 'self-hosted'
+        run: |
+          uv venv --seed --managed-python --python 3.13 "$RUNNER_TEMP/python"
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
       - name: Tag matches the app version
         shell: bash
         run: test "v$(python -c 'import glassly_flasher as g; print(g.__version__)')" = "$GITHUB_REF_NAME"
@@ -54,6 +60,11 @@ jobs:
           xcrun stapler staple "$image"
           spctl --assess --type open --context context:primary-signature -vv "$image"
           spctl --assess --type execute -vv "desktop/target/release/bundle/macos/Glassly Flash Tool.app"
+      - name: Remove the signing identity
+        if: always() && runner.os == 'macOS'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP"/AuthKey_*.p8 "$RUNNER_TEMP/developer-id.p12"
       - uses: actions/upload-artifact@v7
         with:
           name: flasher-${{ matrix.os }}
@@ -62,7 +73,7 @@ jobs:
 
   release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, macOS, ARM64, glassly-cfw]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8

@@ -109,6 +109,8 @@ The app reads its device list from `desktop/src/devices.json`. After a change to
 
 The version is in `glassly_flasher/__init__.py`, `desktop/package.json` and `desktop/src-tauri/Cargo.toml`; a test keeps them equal. Pushing a tag `vX.Y.Z` that matches it makes the Release workflow build all four downloads, sign and notarize the Mac ones, write `SHA256SUMS.txt` and `latest.json`, and publish the GitHub release with `packaging/release-notes.md` as its notes. Installed copies read `latest.json` from the newest release and offer the update.
 
+The Apple Silicon jobs, and the jobs that don't depend on the OS, run on our own Macs, kevin and bob, set up with `scripts/setup_runner.sh`. kevin has the `apple-signing` label, so it builds the signed release. Windows, Linux and Intel Mac builds use GitHub's machines. This repository is public, so a job may use our Macs only for a push to `main`, a tag, the schedule or a manual run, never for a pull request. Python there comes from uv, because Homebrew's needs the macOS it was built on.
+
 The workflow needs these repository secrets: `APPLE_DEVELOPER_ID_P12_B64`, `APPLE_DEVELOPER_ID_P12_PASSWORD`, `ASC_API_KEY_P8_B64`, `ASC_API_KEY_ID` and `ASC_API_ISSUER_ID` for Apple, and `TAURI_SIGNING_PRIVATE_KEY` for updates. Without that last key, installed copies can't be updated.
 
 ## Repository layout

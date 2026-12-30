@@ -18,7 +18,11 @@ curl --fail --silent --show-error --location https://www.apple.com/certificateau
   -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
 security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$keychain" || true
 security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
-security list-keychains -d user -s "$keychain" login.keychain-db
+keychains=("$keychain")
+while IFS= read -r existing; do
+  [[ "$existing" == "$keychain" ]] || keychains+=("$existing")
+done < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
+security list-keychains -d user -s "${keychains[@]}"
 
 identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2; exit}')"
 test -n "$identity" || { echo "::error::APPLE_DEVELOPER_ID_P12_B64 holds no valid Developer ID Application identity."; exit 1; }

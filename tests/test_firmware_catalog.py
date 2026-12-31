@@ -58,11 +58,23 @@ class FirmwareCatalogTests(unittest.TestCase):
 
     def test_rayneo_stock_steps_follow_the_vendor_order(self):
         steps = {
-            entry["installsOn"][0]: entry["version"]
+            entry["installsOn"][0]: (entry["displayName"].split(" to Glassly CFW")[0], entry["version"])
             for entry in self.catalog["glasses"]["RayNeo iO"]
-            if entry["displayName"].startswith("Stock update")
+            if entry["id"] == "stock" and "revision" in entry
         }
-        self.assertEqual(steps, {"=1.0.4": "1.0.7.22", "=1.0.7": "1.0.8.13"})
+        self.assertEqual(steps, {
+            "=1.0.4": ("Step 1 of 3", "1.0.7.22"),
+            "=1.0.7": ("Step 2 of 3", "1.0.8.13"),
+            "<1.0.7 !=1.0.4": ("Stock 1.0.4, then 3 steps", "1.0.4.12"),
+        })
+
+    def test_stock_steps_lead_to_the_offered_revision(self):
+        for model, entry in self.each():
+            if entry["id"] != "stock" or "revision" not in entry:
+                continue
+            offered = [other["revision"] for other in self.catalog["glasses"][model] if other["id"] == "glassly-cfw"]
+            self.assertEqual([entry["revision"]], offered)
+            self.assertTrue(entry["displayName"].endswith(f"to Glassly CFW v{entry['revision']}"))
 
     def test_rayneo_same_version_stock_restore(self):
         entries = self.catalog["glasses"]["RayNeo iO"]

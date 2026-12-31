@@ -19,6 +19,9 @@ does either, without an app release. Nothing signs it: write access to `main` is
 
 To withdraw a revision, delete its entry and push.
 
+RayNeo iO glasses below Strix OS 1.0.8 need stock installs before the CFW. When its revision changes, change `revision`
+and the number in `displayName` on those stock entries too. A test fails otherwise.
+
 ## What's new
 
 `changelog.json` holds the title from [the index](../changelogs/README.md) and the `## What's new` bullets of every
@@ -56,7 +59,7 @@ is offered at all, so leave the upper end open unless a newer version is known n
 | `id` | `glassly-cfw` or `stock`. A pair of glasses may match one entry of each; use `installsOn` to keep them apart. |
 | `displayName` | The name in the app. |
 | `version` | The vendor version the image is built on or reports. |
-| `revision` | The Glassly revision, required for `glassly-cfw`. The app offers an update when it is above the installed one. |
+| `revision` | The Glassly revision, required for `glassly-cfw`. The app offers an update when it is above the installed one. On a `stock` entry it is the Glassly revision that this install leads to, for glasses that cannot take the CFW directly. |
 | `file` | `name` on the release, `size` in bytes and lowercase `sha256`. The phone checks both before it writes. Only Halliday G2's `stock` has none, since removing the module needs no download. |
 | `installsOn` | The vendor versions that accept the image, for example `[">=1.0.8 !=2.0.0"]`. One item must match, and an item matches when all its conditions do. A comparison covers only the numbers given, so `=2.0.0` includes 2.0.0.12. Left out, every version matches. Glasses that have not reported a version match only entries without it. |
 | `channels` | The app builds that see the entry: `dev`, `beta`, `production`, `local`. Left out, all of them do. |

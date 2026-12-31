@@ -75,8 +75,9 @@
     "RayNeo iO": [
       {
         "id": "stock",
-        "displayName": "Stock update 1 of 2",
+        "displayName": "Step 1 of 3 to Glassly CFW v27",
         "version": "1.0.7.22",
+        "revision": 27,
         "installsOn": ["=1.0.4"],
         "file": {
           "name": "rayneo-io-stock-1.0.7.22.ota.zip",
@@ -86,8 +87,9 @@
       },
       {
         "id": "stock",
-        "displayName": "Stock update 2 of 2",
+        "displayName": "Step 2 of 3 to Glassly CFW v27",
         "version": "1.0.8.13",
+        "revision": 27,
         "installsOn": ["=1.0.7"],
         "file": {
           "name": "rayneo-io-stock-1.0.8.13.ota.zip",
@@ -120,8 +122,9 @@
       },
       {
         "id": "stock",
-        "displayName": "Stock firmware",
+        "displayName": "Stock 1.0.4, then 3 steps to Glassly CFW v27",
         "version": "1.0.4.12",
+        "revision": 27,
         "installsOn": ["<1.0.7 !=1.0.4", "=2.0.0"],
         "file": {
           "name": "rayneo-io-stock-1.0.4.12.ota.zip",

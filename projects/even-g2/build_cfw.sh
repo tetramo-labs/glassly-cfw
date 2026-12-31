@@ -50,7 +50,7 @@ PATCH_JSON="patches/cfw_patches.json"
 GEN="patches/gen_patches.py"
 APPLY="patches/apply_patches.py"
 BASE_SHA256="187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979"
-OUT_SHA256="782865e5ca2e02c8e1fcfe483caf9f6f831a289da5c25df2c61daa6c8931a056"
+OUT_SHA256="a1f1d83ffddefca2aa7494c0d2baec46a159cadc88df5b4bd11a7af9702766e0"
 
 SKIP_VENV=0
 FORCE_DOWNLOAD=0

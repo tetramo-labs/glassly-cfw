@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "a1f1d83ffddefca2aa7494c0d2baec46a159cadc88df5b4bd11a7af9702766e0": "CFW 79",
     "782865e5ca2e02c8e1fcfe483caf9f6f831a289da5c25df2c61daa6c8931a056": "CFW 78",
     "c3f034ea8652032c332bd50929f779eb175e777456f9e29dfa2b1f9f5b30c06d": "CFW 77",
     "329a0c74efd8db3f45508edd17a820e9265380e57341b7e279615a42c72dbb9c": "CFW 76",
@@ -40,7 +41,7 @@ LOG = 0x43D74E
 GET_EVENT = 0x59C4E0
 DISPATCH = 0x46AAEE
 CODE = (
-    (0x7CDA60, 0x7F0000), (0x5599CC, 0x5599EE), (0x559CE8, 0x559CEC),
+    (0x7CDA60, 0x7F0000), (0x563300, 0x565300), (0x5599CC, 0x5599EE), (0x559CE8, 0x559CEC),
     (0x559510, 0x55959C), (0x4A9FDC, 0x4A9FE0),
     (0x59C158, 0x59C228), (0x59C234, 0x59C300),
     (0x43C0E4, 0x43C280), (0x4ED000, 0x4EDC00), (0x4EA204, 0x4EA260),
@@ -146,6 +147,7 @@ def replay(main, switch, side, experiment, recovery=False, shift=0, restart=Fals
             cpu.mem_write(0x20002100, payload)
             cpu.mem_write(0x20002200, struct.pack("<IIII", 0, 0x20002100, len(payload), 0))
             stubs[0x49F1A4] = 1
+            cpu.reg_write(UC_ARM_REG_R2, 0x20002400)
             invoke(0x4A9FDC, 0x20002200, 0x4A9FE0)
             del stubs[0x49F1A4]
 
@@ -305,7 +307,7 @@ def probe(path):
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
     revision = 0 if profile == "stock" else int(profile.split()[1])
-    shift, lens_shift, size = ((56, 52, 0xCA4) if revision >= 78 else (56, 52, 0xC90) if revision >= 76 else (44, 40, 0xC84) if revision >= 72 else
+    shift, lens_shift, size = ((56, 52, 0xCA8) if revision >= 79 else (56, 52, 0xCA4) if revision >= 78 else (56, 52, 0xC90) if revision >= 76 else (44, 40, 0xC84) if revision >= 72 else
                                (24, 24, 0xC68) if revision >= 71 else (0, 0, 0xC38 if revision >= 69 else 0xC34))
     if revision >= 68:
         replay_power(main, revision >= 69, shift, lens_shift, size, 0x36C if revision >= 76 else 0x360)

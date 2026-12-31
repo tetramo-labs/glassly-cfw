@@ -26,6 +26,7 @@
 #include "volume_gate.c"
 #include "ancs_relay.c"
 #include "als_sensor.c"
+#include "auto_brightness.c"
 #include "power.c"
 #include "gesture_fwd.c"
 #include "debug.c"

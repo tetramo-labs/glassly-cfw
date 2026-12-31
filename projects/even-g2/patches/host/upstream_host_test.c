@@ -137,7 +137,8 @@ static uint32_t ui_count, ui_compare, ui_time;
 #define ALS_OPENED light
 #define ALS_SETTINGS prefs
 #define ALS_FW_FUNC_CLOSE close_sensor
-#define ALS_FW_FUNC_OPEN(n) (light = 1, 0)
+static int light_error;
+#define ALS_FW_FUNC_OPEN(n) (light_error ? -1 : (light = 1, 0))
 #include "power.c"
 
 static void power_policy(void) {
@@ -206,6 +207,26 @@ static void power_policy(void) {
     ctx.direct_lease_deadline = 0;
     power_check();
     assert(head && !light && ble_posts == 2);
+}
+
+static void light_resume(void) {
+    memset(&ctx, 0, sizeof(ctx));
+    light = 0;
+    prefs[2] = 1;
+    power_light_resume(&ctx);
+    assert(!light);
+    ctx.power.als = 1;
+    light_error = 1;
+    power_light_resume(&ctx);
+    assert(!light && ctx.power.als);
+    light_error = 0;
+    power_light_resume(&ctx);
+    assert(light && !ctx.power.als);
+    light = 0;
+    ctx.power.als = 1;
+    prefs[2] = 0;
+    power_light_resume(&ctx);
+    assert(!light && !ctx.power.als);
 }
 
 static void idle_retry(void) {
@@ -426,7 +447,7 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/78",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/79",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43);
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);
@@ -622,7 +643,7 @@ static void ble_link(void) {
     have_ctx = 1;
 }
 int main(void) {
-    routing(); batteries(); settings(); headings(); ble_link(); power_policy(); idle_retry(); idle_modes(); ui_clock();
+    routing(); batteries(); settings(); headings(); ble_link(); power_policy(); light_resume(); idle_retry(); idle_modes(); ui_clock();
     puts("PASS: merged mode routing, bounded settings replies, ring battery, compass diagnostics and BLE link control");
     return 0;
 }

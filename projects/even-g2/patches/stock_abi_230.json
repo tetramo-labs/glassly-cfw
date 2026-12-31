@@ -41,6 +41,10 @@
    "0x20074b29": 1,
    "0x20077580": 1
   },
+  "auto_brightness.c": {
+   "0x00470189": 1,
+   "0x004c1ea5": 1
+  },
   "ble_link.c": {
    "0x00458be7": 1,
    "0x00458d87": 1,
@@ -5259,6 +5263,66 @@
    "address": "0x00487f5a",
    "bytes": "30b595b03021002209ac2000b4f7bdf8",
    "label": "svc_universal_setting_sync_config_send (offline.c)"
+  },
+  {
+   "address": "0x004c1ea4",
+   "bytes": "3eb504000b2c2dd3dff8cc592868012822d17bf74afc80070ed50294dff8bc090190db200090dff8b839dff8a029dff8a01903207bf7e0fe7bf737fcc00703d47bf733fc400707d5dff8981923000a005ff044607bf77cf800202860200000f0c8f841e0dff870592868002829d1fff73aff002825d0012028607bf716fc80070fd50f200290dff860090190e4200090dff84c39dff83429dff8341903207bf7abfe7bf702fcc00703d47bf7fefb400707d5dff838290f2311005ff044607bf747f8286801280cd10020dff8241908600f20dff8201908600f20dff8401c086002e0200000f085f837bd",
+   "label": "auto_brightness.c light table with the extreme dark mode (als_target_hook)"
+  },
+  {
+   "address": "0x00470188",
+   "bytes": "80b501280ad10120dff8a4158870d4f7faff01280ad1fff757ff07e0dff890050021817000214160fff7b2ff002002bd",
+   "label": "auto_brightness.c auto-brightness switch: off clears the manual tick at settings+4 and closes the sensor"
+  },
+  {
+   "address": "0x004c26b8",
+   "bytes": "0598fff727fb0598fff73bfb7548059901600068fff7eafb",
+   "label": "auto_brightness.c first reading after the sensor opens: target from the light table"
+  },
+  {
+   "address": "0x004c28cc",
+   "bytes": "dff8b854fff7cbfa28602868fff7e4fa",
+   "label": "auto_brightness.c polling: target from the light table"
+  },
+  {
+   "address": "0x0046bf7a",
+   "bytes": "a089012812d044d3032818d013d30528",
+   "label": "settings message: DeviceReceiveInfo tag at +0xc"
+  },
+  {
+   "address": "0x0046c0aa",
+   "bytes": "2088012808d0c0f0c780032855d02bd3042800f08980bfe0",
+   "label": "settings message: brightness tag at +0x10 selects auto (1) or level (2)"
+  },
+  {
+   "address": "0x007adbb0",
+   "bytes": "e06b7b00147e7c00000000000000000004000000",
+   "label": "settings protobuf: brightness message descriptor"
+  },
+  {
+   "address": "0x007b6be0",
+   "bytes": "04320444083204440c32044410320444",
+   "label": "settings protobuf: brightness fields are one oneof"
+  },
+  {
+   "address": "0x004c1ea4",
+   "bytes": "3eb504000b2c2dd3dff8cc592868012822d17bf74afc80070ed50294dff8bc090190db200090dff8b839dff8a029dff8a01903207bf7e0fe7bf737fcc00703d47bf733fc400707d5dff8981923000a005ff044607bf77cf800202860200000f0c8f841e0dff870592868002829d1fff73aff002825d0012028607bf716fc80070fd50f200290dff860090190e4200090dff84c39dff83429dff8341903207bf7abfe7bf702fcc00703d47bf7fefb400707d5dff838290f2311005ff044607bf747f8286801280cd10020dff8241908600f20dff8201908600f20dff8401c086002e0200000f085f837bd",
+   "label": "als_sensor.c light table with the extreme dark mode (als_target_hook)"
+  },
+  {
+   "address": "0x00470188",
+   "bytes": "80b501280ad10120dff8a4158870d4f7faff01280ad1fff757ff07e0dff890050021817000214160fff7b2ff002002bd",
+   "label": "als_sensor.c auto-brightness switch: off clears the manual tick at settings+4 and closes the sensor"
+  },
+  {
+   "address": "0x004c26b8",
+   "bytes": "0598fff727fb0598fff73bfb7548059901600068fff7eafb",
+   "label": "als_sensor.c first reading after the sensor opens: target from the light table"
+  },
+  {
+   "address": "0x004c28cc",
+   "bytes": "dff8b854fff7cbfa28602868fff7e4fa",
+   "label": "als_sensor.c polling: target from the light table"
   }
  ],
  "patch_sites": [
@@ -5400,6 +5464,16 @@
   {
    "address": "0x004dff34",
    "old": "00f0daf8",
+   "write_size": 4
+  },
+  {
+   "address": "0x004c26cc",
+   "old": "fff7eafb",
+   "write_size": 4
+  },
+  {
+   "address": "0x004c28d8",
+   "old": "fff7e4fa",
    "write_size": 4
   },
   {
@@ -5906,5 +5980,9 @@
    }
   ],
   "date": "2026-12-30"
+ },
+ "auto_brightness_review": {
+  "purpose": "The two calls of the stock light table (0x4c1ea4) go through als_target_hook on the hub task. The settings message decodes brightness into one oneof, so of auto and level only the last field survives; als_apply_auto_setting reads both from the wire",
+  "date": "2026-12-31"
  }
 }

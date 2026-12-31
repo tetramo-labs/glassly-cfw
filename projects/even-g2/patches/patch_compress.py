@@ -82,6 +82,10 @@ BLE_MODE_BL_SITE = (0x47bdb8, "f9f722fb")
 BLE_REQUEST_BL_SITE = (0x47c42a, "fff7c9f8")
 BLE_CLASSIFY_BL_SITE = (0x47c1e4, "fff754fb")
 AUDM_PEER_SYNC_TABLE_SITE = (0x6c626c, "ebe65600")
+LIGHT_TARGET_BL_SITES = {
+    0x4c26cc: "fff7eafb",
+    0x4c28d8: "fff7e4fa",
+}
 VOLUME_GATE_BL_SITES = {
     0x5596fe: "40f03ff8",
     0x55973a: "40f021f8",
@@ -556,6 +560,9 @@ def layout(img):
          "time tickless sleep after the HAL sleep decision"),
         (g2f(0x4dff34), "00f0daf8", enc_bl(0x4dff34, base + _fn(built, "power_check")["offset"]),
          "update idle policy on the device task"),
+        *[(g2f(site), old, enc_bl(site, base + _fn(built, "als_target_hook")["offset"]),
+           "bl als_target_hook (stock light table without the learned scale, shifted by the wearer's offset)")
+          for site, old in LIGHT_TARGET_BL_SITES.items()],
         (g2f(0x52e288), "9df80c00", enc_bl(0x52e288, base + _fn(built, "power_npm")["offset"]),
          "accumulate successful nPM cache updates"),
         (g2f(0x558ff6), "8e60cf60", enc_bl(0x558ff6, base + _fn(built, "power_bq")["offset"]),

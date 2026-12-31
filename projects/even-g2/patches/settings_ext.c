@@ -46,6 +46,10 @@ typedef unsigned (*wear_status_fn)(void);
 #define FACECLAW_OP_WAKE_INPUT 8u
 #define FACECLAW_OP_IDLE 9u
 #define FACECLAW_OP_CLOCK_MODE 10u
+#define FACECLAW_OP_LIGHT_OFFSET 11u
+#define LIGHT_OFFSET_MAX 50u
+static void als_set_offset(customCfwContext *ctx, int offset);
+static void als_apply_auto_setting(const uint8_t *buf, uint32_t len, void *decoded);
 static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity);
 static void wake_input_control(customCfwContext *ctx, int disable);
 #define FACECLAW_EVENT_WAKE    1u
@@ -272,6 +276,8 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
         ctx->power.deadline = nonce ? FW_MS_TICK + CFW_DISPLAY_LEASE_MS : 0;
     } else if (op == FACECLAW_OP_CLOCK_MODE && len == 6 && nonce <= 1u) {
         cfw_set_clock_mode(nonce);
+    } else if (op == FACECLAW_OP_LIGHT_OFFSET && len == 6 && nonce <= 2u * LIGHT_OFFSET_MAX) {
+        als_set_offset(ctx, (int)nonce - (int)LIGHT_OFFSET_MAX);
     } else if (op == FACECLAW_OP_WEAR_QUERY) {
         unsigned status = FW_WEAR_STATUS();
         if (status == 1u || status == 2u)
@@ -328,7 +334,9 @@ int settings_decode_wrapper(void *stream, const void *fields, void *dest) {
     const uint8_t *buf = (const uint8_t *)words[1];
     uint32_t len = words[2];
     if (buf && len) faceclaw_scan_settings_control(buf, len);
-    return FW_PB_DECODE(stream, fields, dest);
+    int decoded = FW_PB_DECODE(stream, fields, dest);
+    if (decoded && buf && len) als_apply_auto_setting(buf, len, dest);
+    return decoded;
 }
 
 __attribute__((naked)) void faceclaw_evenai_display_entry(void) {
@@ -393,7 +401,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/78";
+        static const char caps[] = "GLASSLYCFW/79";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

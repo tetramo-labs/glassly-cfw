@@ -61,6 +61,16 @@
     ],
     "Even Realities G2": [
       {
+        "revision": 79,
+        "title": "Auto brightness that adjusts again",
+        "changes": [
+          "Auto brightness works again. It could get stuck on one level for hours, because the glasses took a message from the app for a manual change",
+          "The glasses check the light as soon as the display wakes, so a quick look outdoors is no longer too dim",
+          "Turning auto brightness on or off in the app now reaches the glasses",
+          "Auto brightness can be made brighter or dimmer. This needs Glassly App 0.6.3"
+        ]
+      },
+      {
         "revision": 78,
         "title": "Your last dashboard without the phone",
         "changes": [

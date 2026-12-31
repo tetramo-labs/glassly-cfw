@@ -134,6 +134,28 @@ this is a runtime hook instead of a flash patch site. The entry is located by
 id (8) at install time and restored only if it still holds our handler.
 ```
 
+## patches/auto_brightness.c
+
+Findings behind revision 79, for stock 2.3.0.24.
+
+- `G2SettingPackage` (descriptor `0x7adb98`) decodes to command at +0, magic at +4, payload tag at +8, then for
+  `DeviceReceiveInfo` (3) its own tag at +0xc and for brightness (1) a third tag at +0x10 with the value at +0x14. The
+  brightness message (`0x7adbb0`) has four fields in one `oneof`: 1 auto, 2 level, 3 and 4 the two lenses' calibration.
+  nanopb keeps the last field on the wire.
+- `0x46c05e` applies it: auto goes to `0x470188`, a level to `0x4701fc`. Auto off clears settings +4 and closes the
+  sensor. Auto on opens it, and leaves settings +4 alone.
+- `0x4701fc` with auto on stores the time in settings +4, moves the learned scale at `0x20000068` (30% old, 70% new,
+  `0x4c2140`) and saves it. The scale is loaded from storage into `0x20000064` at boot and copied each time the sensor
+  opens.
+- While settings +4 is set, the first reading does not change the level and polling returns early. It clears when the five
+  last readings span more than 300 (`0x4c1f8e`) or after 43,201 ticks of `0x44b9ae`.
+- The sensor is set to 100 ms continuous conversion. Opening it arms the periodic hub timer at 110 ms, so the first reading
+  is a finished conversion.
+- `0x4c1ea4` is the table with the extreme dark mode: level 15 once 19 of 20 readings are below 3, until a reading above
+  10. Its only callers are the first reading (`0x4c26cc`) and polling (`0x4c28d8`).
+- Panel power and brightness go through one queue (`0x20000754` +0xc). A brightness message is dropped while the panel is
+  off, so a level queued behind the power-up message is applied after it.
+
 ## patches/ancs_relay.c
 
 ```text

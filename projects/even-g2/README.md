@@ -531,6 +531,37 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Automatic brightness (revision 79)
+
+The master lens reads the light sensor and picks the panel level from the stock
+table: 35 in the dark, 50 to 70 indoors, 100 in bright light, 15 after about 20 s
+of near darkness. Revision 79 changes four things around it
+(`patches/auto_brightness.c`, `patches/power.c`):
+
+ * The brightness message is a protobuf `oneof`: auto on or off (1), or a level
+   (2). Glassly App versions up to 0.6.2 send both, and stock keeps only the
+   last one, the level. While automatic brightness is on, a level counts as a
+   manual change. It stops the adjuster for about 12 hours or until five readings
+   in a row differ by more than 300, and it moves the learned scale. The firmware
+   now reads both fields. Auto on wins over a level and clears the manual change,
+   and auto off is applied before the level.
+ * The learned scale is ignored, because the old messages have skewed it.
+ * Settings field 101 op 11 LIGHT_OFFSET shifts every level by nonce - 50, from
+   -50 to 50, and the result stays between 2 and 100. The offset lives in RAM, so
+   the phone sends it on every connection.
+ * A panel that wakes from automatic sleep reopens the paused sensor at once
+   instead of at the next one-second check. The first reading comes 110 ms later
+   and sets the level in one step. The display queue applies it after the panel
+   has powered up.
+
+`patches/host/light_probe.py` runs the stock and the patched code from the
+phone's bytes to the panel level. Readings, timing and the look of the change on
+a physical pair still need verification.
+
+```sh
+uv run --no-project --with unicorn python patches/host/light_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin
+```
+
 ### The offline screen, and Even's apps retired (revision 78)
 
 Stock opens its own dashboard on a double tap or a head lift with no page up.
@@ -778,8 +809,9 @@ stock slow BLE profile on eligible fast links (since revision 72 only in
 battery saver mode). A passive light client keeps
 its readings. Recording and explicit fast BLE override the slowdown.
 The central decides which interval to grant. On wake, the device task
-reopens automatic light sensing if still enabled and restores any fast
-link it changed. The next sensor opening starts a fresh measurement.
+restores any fast link it changed and reopens automatic light sensing if
+still enabled, which since revision 79 happens as the panel powers up. The
+next sensor opening starts a fresh measurement.
 
 Revision 69 retries a lost idle BLE request at most once per 60,000 OS
 ticks during continuous idle. It also retries if the stack reports slow
@@ -896,7 +928,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v78
+from this directory. The probe accepts the pinned stock and v65 through v79
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69, microphone startup
 recovery from v70, the chip restart from v75 and the closed right microphone

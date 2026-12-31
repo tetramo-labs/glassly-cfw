@@ -23,6 +23,7 @@ typedef int (*lens_send_fn)(int type, int sid, unsigned char *buf, unsigned len)
 #define LENS_COLD            __attribute__((noinline, minsize))
 
 void lens_tick(void *arg);
+static void power_light_resume(customCfwContext *ctx);
 
 static uint8_t lens_bit(void) {
     return FW_SIDE() == 2u ? (uint8_t)CFW_MESSAGE_LEFT : (uint8_t)CFW_MESSAGE_RIGHT;
@@ -67,6 +68,7 @@ LENS_COLD static int lens_restore(customCfwContext *ctx, int presenting) {
         if (FW_SIDE() == 1u && FW_WEAR_STATUS() == 1u &&
             !(presenting && cfw_display_lease_live(ctx->direct_lease_deadline, FW_MS_TICK))) return 1;
         if (LENS_FW_PANEL_ON() != 0) return 0;
+        power_light_resume(ctx);
         lp->waking = 1u;
         lp->ups++;
     } else if ((uint32_t)(FW_MS_TICK - lp->down_tick) < LENS_CHECK_MS) {

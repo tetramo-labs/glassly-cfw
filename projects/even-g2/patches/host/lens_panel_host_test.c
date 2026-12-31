@@ -103,7 +103,13 @@ static void cfw_cache_reap(customCfwContext *ctx) {
 #define FW_SEM_TAKE(s,t) (!g_busy)
 #define FW_DISPLAY_SIGNAL() (++g_signals)
 static int ble_phone_linked(void) { return g_linked; }
+static int g_light_resumes, g_state_at_resume;
 #include "../lens_panel.c"
+static void power_light_resume(customCfwContext *ctx) {
+    assert(ctx == &g_ctx);
+    g_light_resumes++;
+    g_state_at_resume = g_state;
+}
 
 static void fresh(uint32_t side) {
     memset(&g_ctx, 0, sizeof g_ctx);
@@ -117,6 +123,7 @@ static void fresh(uint32_t side) {
     g_side = side;
     g_state = 1;
     g_offs = g_ons = g_off_result = 0;
+    g_light_resumes = 0;
     g_sends = 0;
     g_timer_news = g_timer_starts = 0;
     g_flushes = 0;
@@ -352,8 +359,9 @@ static void test_sleep_and_wake(void) {
         g_state = 1;
         g_now += 2000;
         tick();
-        assert(g_offs == 2 && !g_state);
+        assert(g_offs == 2 && !g_state && !g_light_resumes);
         assert(lens_prepare(&g_ctx, 0));
+        assert(g_light_resumes == 1 && g_state_at_resume == 1);
         assert(!g_ctx.lens.idle && g_ons == 1 && g_state == 1 && g_ctx.lens.waking);
         uint16_t top = 1, bot = 3;
         cfw_lens_rows(&g_ctx, &top, &bot);

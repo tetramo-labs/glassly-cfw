@@ -65,6 +65,13 @@ BLE_COLD static void power_input(void) {
     if (BLE_WANTED_MODE == BLE_MODE_SLOW && ble_phone_linked() && ble_session_live(ctx)) ble_request(BLE_MODE_FAST);
 }
 
+CFW_CAVE static void power_light_resume(customCfwContext *ctx) {
+    cfw_power *p = &ctx->power;
+    if (!p->als) return;
+    p->als = 0;
+    if (ALS_SETTINGS[2] && !ctx->als_hooked && ALS_FW_FUNC_OPEN(ALS_HUB_FUNC_ID) != 0) p->als = 1;
+}
+
 BLE_COLD static void power_idle(customCfwContext *ctx) {
     cfw_lens_panel *lp = &ctx->lens;
     cfw_power *p = &ctx->power;
@@ -95,9 +102,8 @@ BLE_COLD static void power_idle(customCfwContext *ctx) {
     if (FW_SIDE() != 1u) return;
     if (blank && !ctx->als_hooked && ALS_SETTINGS[2]) {
         if (ALS_OPENED && ALS_FW_FUNC_CLOSE(ALS_HUB_FUNC_ID) == 0) p->als = 1;
-    } else if (p->als) {
-        if (!ALS_SETTINGS[2] || ctx->als_hooked || ALS_FW_FUNC_OPEN(ALS_HUB_FUNC_ID) == 0)
-            p->als = 0;
+    } else {
+        power_light_resume(ctx);
     }
     if (blank && lease && (p->options & 1u)) {
         if (POWER_HEAD_UP && ALS_FW_FUNC_CLOSE(1u) == 0) p->head = 1;

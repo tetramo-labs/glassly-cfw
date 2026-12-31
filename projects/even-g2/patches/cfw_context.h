@@ -293,6 +293,7 @@ typedef struct {
     uint32_t op_start;
     uint32_t scene_phase;
     cfw_offline offline;
+    volatile int8_t als_offset;
 } customCfwContext;
 
 

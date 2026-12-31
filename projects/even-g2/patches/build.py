@@ -70,7 +70,7 @@ def obj_path(src, suffix):
     return os.path.join(OBJ_DIR, stem + suffix)
 
 BLOB_BASE  = 0x007cda60
-CAVE_BASE  = 0x00563300
+CAVE_BASE  = 0x00563900
 CAVE_BYTES = 0x2000
 
 R_ARM_REL32            = 3

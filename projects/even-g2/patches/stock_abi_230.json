@@ -88,6 +88,12 @@
    "0x2027299c": 1,
    "0x2029f99c": 2
   },
+  "file_receive.c": {
+   "0x004e4601": 1,
+   "0x20000a64": 1,
+   "0x2007789c": 1,
+   "0x200778a0": 1
+  },
   "gesture_fwd.c": {
    "0x0045decb": 1,
    "0x00467291": 1,
@@ -5323,6 +5329,36 @@
    "address": "0x004c28cc",
    "bytes": "dff8b854fff7cbfa28602868fff7e4fa",
    "label": "als_sensor.c polling: target from the light table"
+  },
+  {
+   "address": "0x004d6f90",
+   "bytes": "0798069989b20df033fb0400002c",
+   "label": "file_receive.c only call of the file receiver, from its own GATT write callback"
+  },
+  {
+   "address": "0x004e4600",
+   "bytes": "2de9f84386b0804644462078aa2801d00a20a2e2e078002804d189b2082901d100209ae2dff8c057",
+   "label": "file_receive.c stock file receiver"
+  },
+  {
+   "address": "0x004e474a",
+   "bytes": "98f80800012840f0028200203060dff8b0360020186000202870dff8846600203070dff8a006006818601868",
+   "label": "file_receive.c data command: buffer pointer 0x200778a0 from 0x20000a64, fill count 0x2007789c"
+  },
+  {
+   "address": "0x004e4836",
+   "bytes": "dff8d4753868002805d160792179884201d2042086e1dff8",
+   "label": "file_receive.c data packet: a missing buffer only stops packets before the last one"
+  },
+  {
+   "address": "0x004e48d8",
+   "bytes": "e27818f108013868336800eb0308404655f77cf93068e178401830606079",
+   "label": "file_receive.c data packet copied to the buffer pointer plus the fill count"
+  },
+  {
+   "address": "0x004e49a2",
+   "bytes": "0020386000203060d5e0",
+   "label": "file_receive.c buffer pointer cleared after every message"
   }
  ],
  "patch_sites": [
@@ -5389,6 +5425,11 @@
   {
    "address": "0x004d8b96",
    "old": "fff7cbfc",
+   "write_size": 4
+  },
+  {
+   "address": "0x004d6f96",
+   "old": "0df033fb",
    "write_size": 4
   },
   {
@@ -5682,9 +5723,9 @@
    "old": "9c212020"
   },
   {
-   "address": "0x00563300",
+   "address": "0x00563900",
    "write_size": 8192,
-   "old_sha256": "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
+   "old_sha256": "b0b8d3b5abec3a33eb470afbeff0b5df1983db33929037d5f8c01bbdb6e09817"
   }
  ],
  "retired": [
@@ -5949,9 +5990,9 @@
   "purpose": "Revision 78 unregisters Even's own apps and reuses their code and memory. App 1 opens the offline screen: a stock page with an empty LVGL object whose pixels the display copy hook paints.",
   "evidence": "docs/firmware-notes.md (Retired stock apps)",
   "cave": {
-   "address": "0x00563300",
+   "address": "0x00563900",
    "size": 8192,
-   "stock_sha256": "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
+   "stock_sha256": "b0b8d3b5abec3a33eb470afbeff0b5df1983db33929037d5f8c01bbdb6e09817"
   },
   "memory": [
    {
@@ -5983,6 +6024,10 @@
  },
  "auto_brightness_review": {
   "purpose": "The two calls of the stock light table (0x4c1ea4) go through als_target_hook on the hub task. The settings message decodes brightness into one oneof, so of auto and level only the last field survives; als_apply_auto_setting reads both from the wire",
+  "date": "2026-12-31"
+ },
+ "file_receive_review": {
+  "purpose": "The stock file receiver drops its buffer after every 4 KiB message and takes it back only on a data command, so a second message was copied to address 0. file_receive_hook takes it back before a data packet. The .cave window moved from 0x563300 to 0x563900 because the compass start and stop functions read constants at 0x5637ec..0x563843",
   "date": "2026-12-31"
  }
 }

@@ -447,7 +447,7 @@ static void settings(void) {
     sends = 0;
     assert(settings_send_wrapper(1,9,buf,44) == 0 && sends == 2);
     const uint8_t *caps = field(sent[0],sent_len[0],100,&n);
-    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/79",13) == 0);
+    assert(caps && n == 13 && memcmp(caps,"GLASSLYCFW/80",13) == 0);
     assert(sent_len[0] == 44 + 16 + 27 + 24 + 20 + 27 + 43);
     const uint8_t *diag = field(sent[0],sent_len[0],107,&n);
     assert(diag && n == 24 && diag[0] == 1 && diag[9] == 0);

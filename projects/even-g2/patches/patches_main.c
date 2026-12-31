@@ -9,6 +9,7 @@
 #include "image_buffers.c"
 #include "zlib_glue.c"
 #include "message_transport.c"
+#include "file_receive.c"
 #include "shapes.c"
 #include "scene.c"
 #include "offline.c"

@@ -61,6 +61,14 @@
     ],
     "Even Realities G2": [
       {
+        "revision": 80,
+        "title": "No more disconnects with the compass or many apps",
+        "changes": [
+          "The right side no longer disconnects over and over when Navigation, Compass or “Stabilize the display” is in use. Versions 78 and 79 caused this",
+          "The glasses no longer disconnect over and over when the iPhone app sends a long list of notification apps, about 80 or more"
+        ]
+      },
+      {
         "revision": 79,
         "title": "Auto brightness that adjusts again",
         "changes": [

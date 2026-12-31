@@ -60,7 +60,7 @@ in a single pass. A hard MRAM-ceiling check (duplicating g2flash.py's
 check_mainapp_fits_mram) refuses an oversized image.
 """
 import sys, os, struct, zlib, json, subprocess, hashlib
-from audit_stock import validate_stock, validate_footprint
+from audit_stock import references_into, validate_stock, validate_footprint
 from build import BLOB_BASE, CAVE_BASE, CAVE_BYTES
 
 DELTA = 0x379BF5
@@ -82,6 +82,7 @@ BLE_MODE_BL_SITE = (0x47bdb8, "f9f722fb")
 BLE_REQUEST_BL_SITE = (0x47c42a, "fff7c9f8")
 BLE_CLASSIFY_BL_SITE = (0x47c1e4, "fff754fb")
 AUDM_PEER_SYNC_TABLE_SITE = (0x6c626c, "ebe65600")
+FILE_RECEIVE_BL_SITE = (0x4d6f96, "0df033fb")
 LIGHT_TARGET_BL_SITES = {
     0x4c26cc: "fff7eafb",
     0x4c28d8: "fff7e4fa",
@@ -174,8 +175,21 @@ COMPASS_REPORT_BL_SITE = (0x4b90ce, "fff7c9fb")
 COMPASS_ACCURACY_RESET_SITE = (0x4b75be, "00210170")
 STAB_GYRO_BL_SITE = (0x4b9a44, "fff7cafc")
 
-CAVE_STOCK_SHA256 = "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
+CAVE_STOCK_SHA256 = "b0b8d3b5abec3a33eb470afbeff0b5df1983db33929037d5f8c01bbdb6e09817"
 CAVE_FILL = b"\x00\xbe"
+NAVIGATION_UI = (0x56322c, 0x56dbec)
+CAVE_REF_FALSE_POSITIVES = {
+    0x518814: "48525600",
+    0x563216: "01f09df8",
+    0x625a1a: "7ef47080",
+    0x745912: "204b5600",
+    0x799ff2: "6f4b5600",
+    0x79bdf2: "41445600",
+    0x7a38da: "494e5600",
+    0x7ae0a4: "43535600",
+    0x7c3fde: "41445600",
+    0x7c7eec: "4e4f5600",
+}
 
 APP_TABLE = 0x6c60f8
 APP_TABLE_END = 0x6c63d8
@@ -402,6 +416,12 @@ def cave_patch(img, cave):
     stock = img[g2f(CAVE_BASE):g2f(CAVE_BASE) + CAVE_BYTES]
     if hashlib.sha256(stock).hexdigest() != CAVE_STOCK_SHA256:
         raise ValueError("retired navigation code differs from the reviewed cave")
+    code = img[g2f(APP_LOAD_ADDR):]
+    live = {site: img[g2f(site):g2f(site) + 4].hex()
+            for site in references_into(code, APP_LOAD_ADDR, CAVE_BASE, CAVE_BASE + CAVE_BYTES, NAVIGATION_UI)}
+    if live != CAVE_REF_FALSE_POSITIVES:
+        raise ValueError("stock code outside navigation uses the cave: "
+                         f"{[hex(site) for site in live if site not in CAVE_REF_FALSE_POSITIVES]}")
     fill = CAVE_FILL * ((CAVE_BYTES - len(cave)) // 2)
     return (g2f(CAVE_BASE), stock.hex(), (cave + fill).hex(), "offline screen code over retired navigation code")
 
@@ -528,6 +548,9 @@ def layout(img):
         *[(g2f(site), old, enc_bl(site, ancs_app_addr),
            "bl ancs_hook_app (relay app attributes, then _anccParseAppAttributes)")
           for site, old in ANCS_APP_BL_SITES.items()],
+        (g2f(FILE_RECEIVE_BL_SITE[0]), FILE_RECEIVE_BL_SITE[1],
+         enc_bl(FILE_RECEIVE_BL_SITE[0], base + _fn(built, "file_receive_hook")["offset"]),
+         "bl file_receive_hook (a file's next 4 KiB message without a new data command)"),
         *[(g2f(site), old, enc_bl(site, message_bridge_addr),
            "bl faceclaw_input_bridge_received (ring relay and ordered private transport before worker pool)")
           for site, old in MESSAGE_BRIDGE_BL_SITES],

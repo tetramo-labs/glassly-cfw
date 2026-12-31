@@ -531,6 +531,30 @@ after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
 
+### Two disconnect loops (revision 80)
+
+Both ended in a bad memory write, after which the lens restarted and the phone
+saw the link time out about 17 s later.
+
+ * Revisions 78 and 79 put new code at `0x563300`, over retired navigation code.
+   Stock keeps the constants of its sensor functions at `0x5637ec`..`0x563843`,
+   among them the ones compass start and stop read. Turning on the compass or the
+   stabilizer crashed the right lens. The code now starts at `0x563900`, and
+   `patch_compress.py` refuses a window that any code outside navigation reads,
+   branches to or points into.
+ * The stock file receiver gives up its buffer after every message of up to 4 KiB
+   and takes it back only on a data command. Glassly App 0.6.0 to 0.6.2 on iPhone
+   sends that command once per file, so a notification app list above 4096 bytes
+   crashed each lens in turn. `patches/file_receive.c` takes the buffer back when
+   a data packet arrives without one. Stock firmware still crashes.
+
+`patches/host/retired_code_probe.py` runs the compass and a two-message file on
+the stock and the patched image.
+
+```sh
+uv run --no-project --with unicorn python patches/host/retired_code_probe.py g2_2.3.0.24.bin g2_2.3.0.24_cfw.bin
+```
+
 ### Automatic brightness (revision 79)
 
 The master lens reads the light sensor and picks the panel level from the stock
@@ -928,7 +952,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v79
+from this directory. The probe accepts the pinned stock and v65 through v80
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69, microphone startup
 recovery from v70, the chip restart from v75 and the closed right microphone

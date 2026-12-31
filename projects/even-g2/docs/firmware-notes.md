@@ -134,6 +134,18 @@ this is a runtime hook instead of a flash patch site. The entry is located by
 id (8) at install time and restored only if it still holds our handler.
 ```
 
+## patches/file_receive.c
+
+Findings behind revision 80, for stock 2.3.0.24.
+
+- Services 0xc4 (command) and 0xc5 (data) arrive at `0x4e4600` through one call, `0x4d6f96`, in their own GATT write
+  callback. They do not pass `TPL_ReceivePacket`.
+- Command 1 sets the buffer pointer `0x200778a0` from `0x20000a64`, clears the fill count `0x2007789c` and zeroes 0x1020
+  bytes.
+- A data message ends with its last packet: CRC check, callback at `0x20000a70`, then the pointer and the count are set
+  to 0. Without a pointer every packet but the last returns 4, and the last is copied to address 0.
+- The file handler appends messages, and command 1 does not reset its position.
+
 ## patches/auto_brightness.c
 
 Findings behind revision 79, for stock 2.3.0.24.
@@ -2101,7 +2113,9 @@ framebuffer at 0x20094400.
 buffer at 0x20080000..0x200943ff and the panel framebuffer at 0x20094400..0x200b9c06 are not cached. Everything in the
 table above has the default attributes, before and after.
 
-Navigation's UI code at 0x56322c..0x56dbec has no caller, branch or literal use from outside. Its page action tables
+Navigation's UI code at 0x56322c..0x56dbec has no caller or branch from outside, except app 8's own UI handler
+(0x5a4232, call at 0x5a42c2). The literal pool at 0x5637ec..0x563843 inside it is not navigation's alone: the sensor
+functions at 0x562f2c..0x5631f8, compass start (0x56311a) and stop (0x5631a2) among them, read it. Its page action tables
 in RAM (0x20003ae0..0x20003cb8) are reached only through app 8's descriptor.
 
 ### Other addresses

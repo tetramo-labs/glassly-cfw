@@ -3,7 +3,7 @@
 
 #define CFW_SID 0xF0u
 #define CFW_COLD __attribute__((minsize))
-#define CFW_PROTOCOL 62u
+#define CFW_PROTOCOL 63u
 
 enum { CFW_PING = 0x00, CFW_BLIT = 0x01, CFW_FILL = 0x02, CFW_FLUSH = 0x03, CFW_INFO = 0x04,
        CFW_PANEL = 0x05, CFW_TEXT = 0x06, CFW_COPY = 0x07, CFW_ASSET_PUT = 0x08,
@@ -527,7 +527,7 @@ CFW_COLD static uint8_t cfw_flush_cmd(const uint8_t *p, uint32_t n)
 
 CFW_COLD static void cfw_reply(uint8_t sub, uint8_t status, const uint8_t *body, uint32_t n)
 {
-    uint8_t buf[24];
+    uint8_t buf[28];
     uint32_t i;
     if (n > sizeof buf - 3) {
         n = sizeof buf - 3;
@@ -3092,13 +3092,19 @@ typedef struct {
 typedef struct {
     uint32_t magic;
     uint32_t lease_until;
-    uint16_t sent;
-    uint16_t drops;
-    uint16_t notifications;
-    uint8_t  send_errors;
+    struct {
+        uint16_t drops;
+        uint16_t sent;
+        uint8_t  send_errors;
+    } relay;
     uint8_t  kicks;
+    uint16_t notifications;
+    struct {
+        uint16_t seen;
+        uint16_t queued;
+    } source;
 } cfw_ancs;
-#define CFW_ANCS_MAGIC 0x31434e41u
+#define CFW_ANCS_MAGIC 0x32434e41u
 #define CFW_ANCS_LEASE_TICKS (90u * 32768u)
 #define CFW_ANCS_MSG_MAX 150u
 #define CFW_ANCS_HEAD 7u
@@ -3106,7 +3112,7 @@ typedef struct {
 #define CFW_ANCS_CHUNK (CFW_ANCS_MSG_MAX - CFW_ANCS_HEAD - CFW_ANCS_ATTR_FIXED)
 #define CFW_ANCS_APP_FIXED 5u
 enum { CFW_ANCS_OP_ENABLE = 1, CFW_ANCS_OP_DISABLE = 2, CFW_ANCS_OP_QUERY = 3, CFW_ANCS_OP_ACTION = 4,
-       CFW_ANCS_OP_RENEW = 5 };
+       CFW_ANCS_OP_RENEW = 5, CFW_ANCS_OP_RESUBSCRIBE = 7 };
 enum { CFW_ANCS_SOURCE = 1, CFW_ANCS_ATTR = 2, CFW_ANCS_APP = 3, CFW_ANCS_STATUS = 4 };
 _Static_assert(CFW_ANCS_APP_FIXED + 2u * FW_ANCS_SHORT_FIELD <= CFW_ANCS_MSG_MAX - CFW_ANCS_HEAD,
                "an APP record fits one notification");
@@ -3243,6 +3249,14 @@ CFW_COLD __attribute__((noinline)) static int cfw_ancs_enabled(cfw_ancs *a, uint
     return 0;
 }
 
+CFW_COLD __attribute__((noinline)) static uint8_t *cfw_append(uint8_t *to, const volatile uint8_t *from, uint32_t n)
+{
+    while (n--) {
+        *to++ = *from++;
+    }
+    return to;
+}
+
 CFW_COLD static void cfw_ancs_send(cfw_ancs *a, uint8_t kind, const uint8_t *body, uint32_t n)
 {
     uint8_t buf[CFW_ANCS_MSG_MAX];
@@ -3253,13 +3267,11 @@ CFW_COLD static void cfw_ancs_send(cfw_ancs *a, uint8_t kind, const uint8_t *bod
     buf[4] = 'N';
     buf[5] = 1;
     buf[6] = kind;
-    for (uint32_t i = 0; i < n; i++) {
-        buf[CFW_ANCS_HEAD + i] = body[i];
-    }
+    cfw_append(buf + CFW_ANCS_HEAD, body, n);
     if (FW_ENQUEUE_BT_DATA(buf, CFW_ANCS_HEAD + n) == 0) {
-        a->sent++;
+        a->relay.sent++;
     } else {
-        a->send_errors++;
+        a->relay.send_errors++;
     }
 }
 
@@ -3274,24 +3286,20 @@ CFW_COLD static uint32_t cfw_ancs_strlen(const uint8_t *s, uint32_t max)
 
 CFW_COLD static void cfw_ancs_attr(cfw_ancs *a, const uint8_t *uid, uint8_t id, const uint8_t *text, uint32_t max)
 {
-    uint32_t total = text ? cfw_ancs_strlen(text, max) : 0, offset = 0;
+    uint32_t total = cfw_ancs_strlen(text, max), offset = 0;
     do {
         uint8_t body[CFW_ANCS_ATTR_FIXED + CFW_ANCS_CHUNK];
         uint32_t chunk = total - offset;
         if (chunk > CFW_ANCS_CHUNK) {
             chunk = CFW_ANCS_CHUNK;
         }
-        for (uint32_t i = 0; i < 4; i++) {
-            body[i] = uid[i];
-        }
+        cfw_append(body, uid, 4);
         body[4] = id;
         body[5] = (uint8_t)total;
         body[6] = (uint8_t)(total >> 8);
         body[7] = (uint8_t)offset;
         body[8] = (uint8_t)(offset >> 8);
-        for (uint32_t i = 0; i < chunk; i++) {
-            body[CFW_ANCS_ATTR_FIXED + i] = text[offset + i];
-        }
+        cfw_append(body + CFW_ANCS_ATTR_FIXED, text + offset, chunk);
         cfw_ancs_send(a, CFW_ANCS_ATTR, body, CFW_ANCS_ATTR_FIXED + chunk);
         offset += chunk;
     } while (offset < total);
@@ -3307,7 +3315,7 @@ CFW_COLD int cfw_ancs_recv(uint8_t *client)
     cfw_ancs *a = cfw_ancs_state();
     a->notifications++;
     if (!cfw_ancs_enabled(a, FW_TICKS32())) {
-        a->drops++;
+        a->relay.drops++;
         return 0;
     }
     const volatile uint8_t *entry = FW_ANCS_UID_ENTRY;
@@ -3327,33 +3335,50 @@ CFW_COLD int cfw_ancs_recv(uint8_t *client)
     uint32_t id_len = cfw_ancs_strlen(id, FW_ANCS_SHORT_FIELD), name_len = cfw_ancs_strlen(name, FW_ANCS_SHORT_FIELD);
     if (name_len) {
         uint8_t body[CFW_ANCS_APP_FIXED + 2 * FW_ANCS_SHORT_FIELD];
-        body[0] = (uint8_t)name_len;
-        body[1] = 0;
-        body[2] = 0;
-        body[3] = 0;
+        cfw_append(body, (const uint8_t *)&name_len, 4);
         body[4] = (uint8_t)id_len;
-        for (uint32_t i = 0; i < id_len; i++) {
-            body[CFW_ANCS_APP_FIXED + i] = id[i];
-        }
-        for (uint32_t i = 0; i < name_len; i++) {
-            body[CFW_ANCS_APP_FIXED + id_len + i] = name[i];
-        }
+        cfw_append(cfw_append(body + CFW_ANCS_APP_FIXED, id, id_len), name, name_len);
         cfw_ancs_send(a, CFW_ANCS_APP, body, CFW_ANCS_APP_FIXED + id_len + name_len);
     }
-    for (uint8_t attr = 0; attr < 8; attr++) {
-        const uint8_t *text = 0;
-        uint32_t max = FW_ANCS_SHORT_FIELD;
-        switch (attr) {
-        case 0: text = id; break;
-        case 1: text = rec + FW_ANCS_REC_TITLE; break;
-        case 2: text = rec + FW_ANCS_REC_SUBTITLE; break;
-        case 3: text = rec + FW_ANCS_REC_MESSAGE; max = FW_ANCS_MESSAGE_FIELD; break;
-        case 5: text = rec + FW_ANCS_REC_DATE; break;
-        default: continue;
-        }
-        cfw_ancs_attr(a, source + 4, attr, text, max);
-    }
+    cfw_ancs_attr(a, source + 4, 0, id, FW_ANCS_SHORT_FIELD);
+    cfw_ancs_attr(a, source + 4, 1, rec + FW_ANCS_REC_TITLE, FW_ANCS_SHORT_FIELD);
+    cfw_ancs_attr(a, source + 4, 2, rec + FW_ANCS_REC_SUBTITLE, FW_ANCS_SHORT_FIELD);
+    cfw_ancs_attr(a, source + 4, 3, rec + FW_ANCS_REC_MESSAGE, FW_ANCS_MESSAGE_FIELD);
+    cfw_ancs_attr(a, source + 4, 5, rec + FW_ANCS_REC_DATE, FW_ANCS_SHORT_FIELD);
     return 0;
+}
+
+CFW_COLD uint8_t *cfw_ancs_source(void)
+{
+    cfw_ancs_state()->source.seen++;
+    return FW_GET_CTX();
+}
+
+CFW_COLD int cfw_ancs_queue(const uint8_t *notification)
+{
+    int removed = notification[4] >= 2;
+    if (!removed && (notification[5] & FW_ANCS_PRE_EXISTING)) {
+        return 1;
+    }
+    cfw_ancs_state()->source.queued++;
+    return FW_ENQUEUE_UID(notification);
+}
+
+CFW_COLD int cfw_gatt_subscribe(void *conn, fw_gatt_subscription *subscription)
+{
+    int result = FW_GATT_SUBSCRIBE(conn, subscription);
+    return result == FW_ALREADY_SUBSCRIBED ? FW_GATT_WRITE_CCC(conn, subscription) : result;
+}
+
+CFW_COLD static void cfw_ancs_unsubscribe(void *conn)
+{
+    fw_gatt_subscription *source = FW_ANCS_SOURCE_SUBSCRIPTION;
+    if (conn && (*FW_ANCS_DISCOVERY_FLAGS & (FW_ANCS_DISCOVERING | FW_ANCS_DISCOVERED)) == FW_ANCS_DISCOVERED) {
+        source->value = 0;
+        FW_GATT_WRITE_CCC(conn, source);
+        source->value = 1;
+        *FW_ANCS_DISCOVERY_FLAGS = 0;
+    }
 }
 
 CFW_COLD static void cfw_ancs_kick(cfw_ancs *a)
@@ -3382,27 +3407,36 @@ CFW_COLD static void cfw_ancs_control(const uint8_t *p, uint32_t n)
         cfw_reply(CFW_ANCS_CONTROL, CFW_BAD_LENGTH, 0, 0);
         return;
     }
-    if (p[0] < CFW_ANCS_OP_ENABLE || p[0] > CFW_ANCS_OP_RENEW || p[0] == CFW_ANCS_OP_ACTION) {
+    if (p[0] > CFW_ANCS_OP_RESUBSCRIBE || !((0xAEu >> p[0]) & 1)) {
         cfw_reply(CFW_ANCS_CONTROL, CFW_BAD_RECORD, 0, 0);
         return;
     }
-    if (p[0] == CFW_ANCS_OP_ENABLE || (p[0] == CFW_ANCS_OP_RENEW && cfw_ancs_enabled(a, now))) {
-        a->lease_until = now + CFW_ANCS_LEASE_TICKS;
-        if (!a->lease_until) {
-            a->lease_until = 1;
-        }
+    if (p[0] == CFW_ANCS_OP_RESUBSCRIBE) {
+        cfw_ancs_unsubscribe(FW_ANCS_CONN());
+        cfw_ancs_kick(a);
+    } else if (p[0] == CFW_ANCS_OP_ENABLE || (p[0] == CFW_ANCS_OP_RENEW && cfw_ancs_enabled(a, now))) {
+        a->lease_until = (now + CFW_ANCS_LEASE_TICKS) | 1;
         cfw_ancs_kick(a);
     } else if (p[0] == CFW_ANCS_OP_DISABLE) {
         a->lease_until = 0;
     }
     const uint8_t *state = FW_GET_STATE();
     void *conn = FW_ANCS_CONN();
-    uint8_t body[19] = { 'A', 'N', 1, CFW_ANCS_STATUS, (uint8_t)cfw_ancs_enabled(a, now), state[FW_STATE_SIDE],
-                         (uint8_t)a->drops, (uint8_t)(a->drops >> 8), (uint8_t)a->sent, (uint8_t)(a->sent >> 8),
-                         a->send_errors,
-                         conn ? (uint8_t)FW_CONN_GET_SECURITY(conn) : 0xff, (uint8_t)*FW_ANCS_DISCOVERY_FLAGS,
-                         state[FW_STATE_NOTIFY_ENABLED], state[FW_STATE_FORCE_BIND], conn != 0,
-                         (uint8_t)a->notifications, (uint8_t)(a->notifications >> 8), a->kicks };
+    uint8_t body[23];
+    body[0] = 'A';
+    body[1] = 'N';
+    body[2] = 1;
+    body[3] = CFW_ANCS_STATUS;
+    body[4] = (uint8_t)cfw_ancs_enabled(a, now);
+    body[5] = state[FW_STATE_SIDE];
+    cfw_append(body + 6, (const uint8_t *)&a->relay, 5);
+    body[11] = conn ? (uint8_t)FW_CONN_GET_SECURITY(conn) : 0xff;
+    body[12] = (uint8_t)*FW_ANCS_DISCOVERY_FLAGS;
+    cfw_append(body + 13, state + FW_STATE_NOTIFY_ENABLED, 2);
+    body[15] = conn != 0;
+    cfw_append(body + 16, (const uint8_t *)&a->notifications, 2);
+    body[18] = a->kicks;
+    cfw_append(body + 19, (const uint8_t *)&a->source, sizeof a->source);
     cfw_reply(CFW_ANCS_CONTROL, CFW_OK, body, sizeof body);
 }
 

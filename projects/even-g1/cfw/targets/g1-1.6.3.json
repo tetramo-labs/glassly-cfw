@@ -160,16 +160,22 @@
     ],
     "ancs": [
       [
-        102616,
-        "102b",
-        "ff2b",
-        "notification source: screen 0x10 (the CFW) no longer discards ANCS events"
+        102560,
+        "fdf7bcfb",
+        "40e000bf",
+        "notification source: no stock screen discards ANCS events"
       ],
       [
-        101906,
-        "102b",
-        "ff2b",
-        "data source: screen 0x10 (the CFW) no longer discards ANCS attributes"
+        101850,
+        "fdf71ffd",
+        "40e000bf",
+        "data source: no stock screen discards ANCS attributes"
+      ],
+      [
+        100630,
+        "07d5",
+        "07e0",
+        "discover ANCS again after Service Changed or a repeated notify enable"
       ]
     ]
   },
@@ -488,6 +494,41 @@
       "name": "ancs_security_changed failure count: ldr.w r3,[r8]; adds #1; cmp #9; str.w",
       "address": 100014,
       "expected": "d8f800300133092bc8f80030"
+    },
+    {
+      "name": "FW_ENQUEUE_UID",
+      "address": 102300,
+      "expected": "002337b504462248"
+    },
+    {
+      "name": "FW_GATT_SUBSCRIBE",
+      "address": 390768,
+      "expected": "70b50d46064670b9"
+    },
+    {
+      "name": "FW_GATT_WRITE_CCC",
+      "address": 382956,
+      "expected": "37b50c4605460821"
+    },
+    {
+      "name": "already subscribed result",
+      "address": 391034,
+      "expected": "6ff07706"
+    },
+    {
+      "name": "ANCS client literal",
+      "address": 100736,
+      "expected": "c86c0020"
+    },
+    {
+      "name": "notification source subscription offset",
+      "address": 336686,
+      "expected": "04f5815120680831"
+    },
+    {
+      "name": "discover ANCS success check",
+      "address": 100628,
+      "expected": "9a0707d56ff00101"
     }
   ],
   "ram_regions": [
@@ -503,5 +544,37 @@
       536953808,
       5028
     ]
-  ]
+  ],
+  "calls": {
+    "ancs": [
+      [
+        336694,
+        "0df09bf9",
+        390768,
+        "cfw_gatt_subscribe",
+        "notification source: write the subscription again when it is already registered"
+      ],
+      [
+        336870,
+        "0df043f9",
+        390768,
+        "cfw_gatt_subscribe",
+        "data source: write the subscription again when it is already registered"
+      ],
+      [
+        102478,
+        "fff767f9",
+        99104,
+        "cfw_ancs_source",
+        "notification source: count every event"
+      ],
+      [
+        102700,
+        "fff736ff",
+        102300,
+        "cfw_ancs_queue",
+        "notification source: count queued events and skip pre-existing ones"
+      ]
+    ]
+  }
 }

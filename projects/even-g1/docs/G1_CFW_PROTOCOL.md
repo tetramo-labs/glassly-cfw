@@ -504,7 +504,14 @@ installed and nothing was relayed.
   the client has no connection), the stock discovery flags, user-setting
   bytes `0x1088` and `0x1089`, whether the client has a connection, records
   taken from the stock queue since boot, and which steps the CFW has taken
-  since boot (bit 0 security requested, bit 1 discovery started).
+  since boot (bit 0 security requested, bit 1 discovery started). G1CFW/63
+  appends `[seen:u16][queued:u16]`, both since boot: Notification Source events
+  iOS sent, and those handed to the stock fetch thread. The difference is
+  pre-existing notifications, which are skipped, plus events in the first 10 s
+  of a connection. `queued` above `notifications` means a fetch failed.
+  Op 7 RESUBSCRIBE (G1CFW/63) turns the Notification Source subscription off
+  and starts `discover_gattp`, which subscribes again. While a discovery runs
+  it does nothing. Op 6 is refused.
 - `36` ANCS_RECORD: unsolicited `F0 36 00 ['A','N',1,kind][body]`, one
   record per notification, at most 150 bytes each, in the G2 relay's
   format (g2flash `patches/ancs_relay.c`): kind 1 SOURCE

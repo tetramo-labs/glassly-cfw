@@ -32,6 +32,7 @@ The commit links trace the initial backfill. Even G2 revisions 66 and 67 share a
 
 ## [Even G1](../projects/even-g1/README.md)
 
+- [v63 · Keep iPhone notifications coming](even-g1/63.md)
 - [v62 · Keep the microphone on when you move your head](even-g1/62.md)
 - [v61 · Smoother animations and a faster wake](even-g1/61.md)
 - [v60 · Turn wear detection off](even-g1/60.md)

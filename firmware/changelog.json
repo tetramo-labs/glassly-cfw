@@ -3,6 +3,14 @@
   "glasses": {
     "Even Realities G1": [
       {
+        "revision": 63,
+        "title": "Keep iPhone notifications coming",
+        "changes": [
+          "iPhone notifications should no longer stop arriving on your G1. The glasses now subscribe to them again every time they connect, and when your iPhone reports a change",
+          "Notifications are no longer lost when the glasses' own firmware thinks one of its own screens, such as onboarding or a quick note, is open"
+        ]
+      },
+      {
         "revision": 62,
         "title": "Keep the microphone on when you move your head",
         "changes": [

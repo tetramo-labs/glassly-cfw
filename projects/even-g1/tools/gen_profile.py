@@ -54,7 +54,7 @@ def validate_target(stock, target):
 
 def main():
     target = json.loads(TARGET_PATH.read_text())
-    CARVES, STUBS, HOOKS, RAW = (target[k] for k in ('carves', 'stubs', 'hooks', 'raw'))
+    CARVES, STUBS, HOOKS, RAW, CALLS = (target[k] for k in ('carves', 'stubs', 'hooks', 'raw', 'calls'))
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group()
     inputs.add_argument('--stock', type=Path, default=ROOT / 'build/even-g1-1.6.3.zip')
@@ -146,6 +146,14 @@ def main():
             off = addr - SLOT_BASE
             assert stock[off:off + len(bytes.fromhex(old_hex))].hex() == old_hex, f'raw patch {addr:#x}'
             patches.append({'offset': off, 'old': old_hex, 'new': new_hex, 'description': f'raw {addr:#x}: {why}'})
+        for addr, old_hex, callee, fn_name, why in CALLS.get(group, []):
+            fn = next(f for f in funcs if f['name'] == fn_name)
+            off = addr - SLOT_BASE
+            site = bytearray(stock[off:off + 4])
+            assert site.hex() == old_hex and branch_target(site, addr) == callee, f'call patch {addr:#x}'
+            thumb_branch(site, 0, blob_addr + fn['offset'] - addr)
+            patches.append({'offset': off, 'old': old_hex, 'new': site.hex(),
+                            'description': f'call {addr:#x}: bl {fn_name} at {blob_addr + fn["offset"]:#x}; {why}'})
         for addr, fn_name, why in HOOKS.get(group, []):
             fn = next(f for f in funcs if f['name'] == fn_name)
             off = addr - SLOT_BASE

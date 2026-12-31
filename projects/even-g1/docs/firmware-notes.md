@@ -227,3 +227,33 @@ each of these in every revision up to G1CFW/61.
 The stock open command 0E 01 answers CA instead of C9 and starts nothing
 while a stock screen other than 9 to 0xc, 0x10, 0x13 or 0x14 is up.
 ```
+
+## ANCS subscription and silent drops (1.6.3, read 2026-12-31 for G1CFW/63)
+
+```text
+discover_ancs (0x188e0) returns early while bit 1 of the discovery flags
+(0x20006c94) is set, so a Service Changed indication (indicate_sc_cb,
+0x18b30) after a successful discovery only sets bit 2 and the client never
+subscribes again on that link. The flags then read 6. Only
+ancs_security_changed, ancs_disconnected and the phone's 14 01 (0x19c80)
+clear bit 1. Every fifth indication disconnects the phone.
+```
+
+```text
+bt_ancs_handles_assign (0x52108) clears the client's state word, so a
+repeated discovery reaches bt_gatt_subscribe (0x5f670) again. That returns
+-120 (-EALREADY) for parameters still in its list and writes nothing: the
+CCC on the phone is written once per link. gatt_write_ccc (0x5d7ec) encodes
+the value before it returns, and takes the parameters off the list when the
+phone answers with an error. The ANCS client is 0x20006cc8; the Notification
+Source parameters are at +0x1028 and the Data Source ones at +0x1048.
+```
+
+```text
+The notification source (0x19048) and data source (0x18d40) handlers drop
+events without a trace while state + 0xd5 is 9 to 0xc, 0xe to 0x14. That
+byte is the stock's current screen, lives in RAM and survives a reconnect.
+Its writers are update_persist_task_status (0xc quick note, 0xe onboarding,
+0x11, 0x12, 0x13, 0x14 and more), update_temp_task_status and the
+new-message task. G1CFW/51 to /62 let 0x10 through and dropped the rest.
+```

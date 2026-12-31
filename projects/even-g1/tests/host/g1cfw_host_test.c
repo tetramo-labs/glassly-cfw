@@ -83,6 +83,15 @@ static void host_discover_gattp(void *conn, uint32_t uuid_type, uint32_t unused)
 #define FW_ANCS_DISCOVERY_FLAGS (&host_ancs_discovery_flags)
 static uint32_t host_ancs_security_fails;
 #define FW_ANCS_SECURITY_FAILS (&host_ancs_security_fails)
+static int host_enqueue_uid(const uint8_t *notification);
+#define FW_ENQUEUE_UID host_enqueue_uid
+struct fw_gatt_subscription;
+static int host_gatt_subscribe(void *conn, struct fw_gatt_subscription *subscription);
+static int host_gatt_write_ccc(void *conn, struct fw_gatt_subscription *subscription);
+static struct fw_gatt_subscription *host_get_source_subscription(void);
+#define FW_GATT_SUBSCRIBE host_gatt_subscribe
+#define FW_GATT_WRITE_CCC host_gatt_write_ccc
+#define FW_ANCS_SOURCE_SUBSCRIPTION host_get_source_subscription()
 #define FW_EVENT_PENDING (&host_event_pending)
 #define FW_ENQUEUE_BT_DATA host_enqueue
 static int32_t host_imu[3];
@@ -261,6 +270,30 @@ static int host_enqueue(const void *data, uint32_t len)
     host_queued++;
     return 0;
 }
+static uint8_t host_uid_queued[8]; static int host_uids_queued;
+static int host_enqueue_uid(const uint8_t *notification)
+{
+    memcpy(host_uid_queued, notification, sizeof host_uid_queued);
+    host_uids_queued++;
+    return 0;
+}
+
+static fw_gatt_subscription host_source_subscription = { .ccc_handle = 41, .value = 1 };
+static fw_gatt_subscription *host_get_source_subscription(void) { return &host_source_subscription; }
+static int host_subscribe_result, host_subscribes, host_ccc_writes; static uint16_t host_ccc_values[8];
+static int host_gatt_subscribe(void *conn, fw_gatt_subscription *subscription)
+{
+    if (conn != host_ancs_conn || subscription->value != 1) abort();
+    host_subscribes++;
+    return host_subscribe_result;
+}
+static int host_gatt_write_ccc(void *conn, fw_gatt_subscription *subscription)
+{
+    if (conn != host_ancs_conn) abort();
+    host_ccc_values[host_ccc_writes++ & 7] = subscription->value;
+    return 0;
+}
+
 static int host_dequeue_ancs(void *record)
 {
     host_ancs_dequeues++;
@@ -550,6 +583,68 @@ static void mic_survives_stock_stops(const uint8_t *mic_on, const uint8_t *mic_o
     host_ancs_conn = saved_link;
 }
 
+static void ancs_counts_what_the_phone_sent(const uint8_t *query)
+{
+    uint8_t fresh[8] = { 7, 0, 0, 0, 0, 0x02, 4, 1 }, pre_existing[8] = { 8, 0, 0, 0, 0, 0x06, 4, 1 };
+    uint8_t modified_pre_existing[8] = { 8, 0, 0, 0, 1, 0x06, 4, 1 }, removed[8] = { 8, 0, 0, 0, 2, 0x06, 4, 1 };
+    cfw_ancs_state()->source.seen = 254;
+    host_uids_queued = 0;
+
+    CHECK(cfw_ancs_source() == ctx && cfw_ancs_queue(fresh) == 0);
+    CHECK(host_uids_queued == 1 && memcmp(host_uid_queued, fresh, sizeof fresh) == 0);
+    CHECK(cfw_ancs_source() == ctx && cfw_ancs_queue(pre_existing) != 0 && host_uids_queued == 1);
+    CHECK(cfw_ancs_source() == ctx && cfw_ancs_queue(modified_pre_existing) != 0 && host_uids_queued == 1);
+    CHECK(cfw_ancs_source() == ctx && cfw_ancs_queue(removed) == 0 && host_uids_queued == 2);
+    CHECK(cfw_ancs_source() == ctx);
+
+    CHECK(send_packet(query, 3) == 0 && last_reply[22] == 3 && last_reply[23] == 1);
+    CHECK(last_reply[24] == 2 && last_reply[25] == 0);
+}
+
+static void ancs_subscribes_again(void)
+{
+    void *saved_link = host_ancs_conn; int saved_security = host_ancs_security; uint8_t saved_side = state[0];
+    uint8_t resubscribe[] = { 0xF0, 0x35, 0x07 }, check[] = { 0xF0, 0x35, 0x06 }, zero[] = { 0xF0, 0x35, 0x00 }, past[] = { 0xF0, 0x35, 0x08 };
+    host_ancs_conn = &host_ancs_conn_object;
+    host_ancs_security = 2;
+    host_ancs_security_fails = 0;
+    state[0] = 2;
+
+    host_subscribe_result = 0;
+    CHECK(cfw_gatt_subscribe(host_ancs_conn, &host_source_subscription) == 0 && host_subscribes == 1 && host_ccc_writes == 0);
+    host_subscribe_result = -12;
+    CHECK(cfw_gatt_subscribe(host_ancs_conn, &host_source_subscription) == -12 && host_ccc_writes == 0);
+    host_subscribe_result = -120;
+    CHECK(cfw_gatt_subscribe(host_ancs_conn, &host_source_subscription) == 0 && host_ccc_writes == 1 && host_ccc_values[0] == 1);
+
+    host_ccc_writes = 0;
+    host_discoveries = 0;
+    host_ancs_discovery_flags = 2;
+    CHECK(send_packet(resubscribe, sizeof resubscribe) == 0 && last_reply[2] == CFW_OK);
+    CHECK(host_ccc_writes == 1 && host_ccc_values[0] == 0 && host_source_subscription.value == 1);
+    CHECK(host_discoveries == 1 && host_ancs_discovery_flags == 0);
+
+    host_ancs_discovery_flags = 1;
+    CHECK(send_packet(resubscribe, sizeof resubscribe) == 0 && host_ccc_writes == 1 && host_discoveries == 1 && host_ancs_discovery_flags == 1);
+    host_ancs_discovery_flags = 3;
+    CHECK(send_packet(resubscribe, sizeof resubscribe) == 0 && host_ccc_writes == 1 && host_discoveries == 1 && host_ancs_discovery_flags == 3);
+    host_ancs_discovery_flags = 0;
+    CHECK(send_packet(resubscribe, sizeof resubscribe) == 0 && host_ccc_writes == 1 && host_discoveries == 2);
+
+    host_ancs_conn = 0;
+    host_ancs_discovery_flags = 2;
+    CHECK(send_packet(resubscribe, sizeof resubscribe) == 0 && last_reply[18] == 0 && host_ccc_writes == 1 && host_discoveries == 2);
+
+    CHECK(send_packet(check, sizeof check) == 0 && last_reply[2] == CFW_BAD_RECORD);
+    CHECK(send_packet(zero, sizeof zero) == 0 && last_reply[2] == CFW_BAD_RECORD);
+    CHECK(send_packet(past, sizeof past) == 0 && last_reply[2] == CFW_BAD_RECORD);
+
+    host_ancs_discovery_flags = 0;
+    host_ancs_conn = saved_link;
+    host_ancs_security = saved_security;
+    state[0] = saved_side;
+}
+
 int main(int argc, char **argv)
 {
     host_frame = frame = frame_store + GUARD + 5;
@@ -590,7 +685,7 @@ int main(int argc, char **argv)
     const uint8_t ping[] = { 0xF0, 0x00 };
     CHECK(send_packet(ping, sizeof ping) == 0 && hook_calls == 3);
     CHECK(last_reply_len == 15 && last_reply[0] == 0xF0 && last_reply[1] == 0 && last_reply[2] == 0);
-    CHECK(memcmp(last_reply + 3, "G1CFW/62", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
+    CHECK(memcmp(last_reply + 3, "G1CFW/63", 9) == 0 && last_reply[12] == 1 && last_reply[13] == 6 && last_reply[14] == 3);
 
     const uint8_t only_sid[] = { 0xF0 };
     CHECK(send_packet(only_sid, 1) == 0 && last_reply[2] == CFW_BAD_LENGTH);
@@ -1879,7 +1974,7 @@ int main(int argc, char **argv)
     state[FW_STATE_SIDE] = 2;
     host_ancs_conn = 0;
     uint8_t ancs_q[] = { 0xF0, 0x35, 0x03 };
-    CHECK(send_packet(ancs_q, sizeof ancs_q) == 0 && last_reply[2] == CFW_OK && last_reply_len == 22);
+    CHECK(send_packet(ancs_q, sizeof ancs_q) == 0 && last_reply[2] == CFW_OK && last_reply_len == 26);
     CHECK(memcmp(last_reply + 3, "AN\x01\x04", 4) == 0 && last_reply[7] == 0 && last_reply[8] == 2);
     CHECK(last_reply[14] == 0xff && last_reply[18] == 0 && last_reply[21] == 0);
     memset(host_ancs_record, 0, sizeof host_ancs_record);
@@ -1964,6 +2059,8 @@ int main(int argc, char **argv)
     uint8_t ancs_act[] = { 0xF0, 0x35, 0x04 };
     CHECK(send_packet(ancs_act, sizeof ancs_act) == 0 && last_reply[2] == CFW_BAD_RECORD);
     CHECK(send_packet(ancs_q, 2) == 0 && last_reply[2] == CFW_BAD_LENGTH);
+    ancs_counts_what_the_phone_sent(ancs_q);
+    ancs_subscribes_again();
     state[FW_STATE_SIDE] = 0;
 
     for (int result = 0; result < 3; result++) {

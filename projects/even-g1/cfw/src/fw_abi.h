@@ -262,6 +262,30 @@ typedef void (*fw_discover_gattp_fn)(void *conn, uint32_t uuid_type, uint32_t un
 #ifndef FW_ANCS_SECURITY_FAILS
 #define FW_ANCS_SECURITY_FAILS ((volatile uint32_t *)0x20006c14u)
 #endif
+typedef int (*fw_enqueue_uid_fn)(const uint8_t *notification);
+#ifndef FW_ENQUEUE_UID
+#define FW_ENQUEUE_UID ((fw_enqueue_uid_fn)0x00018f9d)
+#endif
+typedef struct fw_gatt_subscription {
+    uint32_t callbacks[3];
+    uint16_t value_handle;
+    uint16_t ccc_handle;
+    uint16_t value;
+} fw_gatt_subscription;
+typedef int (*fw_gatt_subscription_fn)(void *conn, fw_gatt_subscription *subscription);
+#ifndef FW_GATT_SUBSCRIBE
+#define FW_GATT_SUBSCRIBE ((fw_gatt_subscription_fn)0x0005f671)
+#endif
+#ifndef FW_GATT_WRITE_CCC
+#define FW_GATT_WRITE_CCC ((fw_gatt_subscription_fn)0x0005d7ed)
+#endif
+#ifndef FW_ANCS_SOURCE_SUBSCRIPTION
+#define FW_ANCS_SOURCE_SUBSCRIPTION ((fw_gatt_subscription *)0x20007cf0u)
+#endif
+#define FW_ALREADY_SUBSCRIBED (-120)
+#define FW_ANCS_DISCOVERING   1u
+#define FW_ANCS_DISCOVERED    2u
+#define FW_ANCS_PRE_EXISTING  4u
 #define FW_STATE_NOTIFY_ENABLED 0x1088u
 #define FW_STATE_FORCE_BIND     0x1089u
 #define FW_STATE_SIDE 0x0

@@ -51,7 +51,7 @@ def main():
             raise RuntimeError(f"Cannot find keyboard timer function {name}")
         timers.append(match[0])
     (out / "keyboard_timer_functions.inc").write_text("\n\n".join(timers) + "\n")
-    for test in ("ancs_relay", "upstream", "keyboard", "volume_gate", "stabilize", "lens_panel", "wake_input", "transport"):
+    for test in ("ancs_relay", "upstream", "keyboard", "volume_gate", "stabilize", "lens_panel", "wake_input", "transport", "offline"):
         binary = out / f"{test}_host_test"
         libs = ["-lz"] if test == "transport" else []
         run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
@@ -64,6 +64,10 @@ def main():
     run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
         "-Ipatches", "-o", fuzz, "patches/host/cache_fuzz_host_test.c")
     run(fuzz)
+    full_store = out / "cache_fuzz_full_store_host_test"
+    run("cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Wno-unused-function", *flags,
+        "-DCFW_TEXTURE_CACHE_SIZE=409600u", "-Ipatches", "-o", full_store, "patches/host/cache_fuzz_host_test.c")
+    run(full_store)
     demos = ROOT / "demos"
     run("bun", "test", "vector-protocol.test.ts", "svg-video.test.ts", "keyboard.test.ts", cwd=demos)
     run("bun", "node_modules/typescript/bin/tsc", "-p", "tsconfig.vector.json", cwd=demos)

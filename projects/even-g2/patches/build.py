@@ -50,6 +50,9 @@ many trailing bytes are data -- callers that extract a SINGLE function's bytes
 (rather than appending the whole blob) must assert rodata_len == 0, since a lone
 function carries no rodata with it.
 
+Functions marked `.cave` are placed over retired stock code at CAVE_BASE instead of
+the appended blob. Their offsets are blob-relative too, and negative.
+
 Any OTHER relocation -- an external/undefined branch target, an absolute rodata
 ref, or a relocation inside the rodata itself (e.g. an array of pointers to string
 literals, which needs data-to-data fixups) -- is still a hard error, because PIC
@@ -66,16 +69,22 @@ def obj_path(src, suffix):
     stem = os.path.basename(src).rsplit(".", 1)[0]
     return os.path.join(OBJ_DIR, stem + suffix)
 
+BLOB_BASE  = 0x007cda60
+CAVE_BASE  = 0x00563300
+CAVE_BYTES = 0x2000
+
+R_ARM_REL32            = 3
 R_ARM_THM_CALL         = 10
 R_ARM_THM_JUMP24       = 30
 R_ARM_THM_MOVW_PREL_NC = 49
 R_ARM_THM_MOVT_PREL    = 50
 
-def resolve_thumb_branch(tbytes, off, target):
-    """Rewrite the Thumb-2 BL/B.W at tbytes[off:off+4] to branch to .text offset
-    `target`, preserving the BL-vs-B.W opcode bits. Both are PC-relative to off+4."""
+def resolve_thumb_branch(tbytes, off, target, place):
+    """Rewrite the Thumb-2 BL/B.W at tbytes[off:off+4] to branch to blob offset
+    `target`, preserving the BL-vs-B.W opcode bits. `place` is the blob offset of
+    the instruction itself; both are PC-relative to place+4."""
     hw2_old = tbytes[off + 2] | (tbytes[off + 3] << 8)
-    disp = target - (off + 4)
+    disp = target - (place + 4)
     if disp % 2 or not (-(1 << 24) <= disp < (1 << 24)):
         raise BuildError(f"branch at {off:#x} -> {target:#x} out of Thumb range (disp {disp})")
     imm = (disp >> 1) & 0xFFFFFF
@@ -109,10 +118,10 @@ def _thumb_movwt_set_imm(hw1, hw2, val):
     hw2 = (hw2 & ~((7 << 12) | 0xFF)) | (imm3 << 12) | imm8
     return hw1, hw2
 
-def resolve_movwt(blob, off, sym_addr, high):
+def resolve_movwt(blob, off, sym_addr, high, place):
     """Fix up the PC-relative Thumb movw (high=False) / movt (high=True) at
     blob[off:off+4] so the movw/movt pair materializes `sym_addr - P`, where the
-    symbol and the instruction are both blob-relative (P == off). The addend is
+    symbol and the instruction (P == place) are both blob-relative. The addend is
     read in place (ELF REL form, sign-extended 16-bit). movw takes bits [15:0] of
     the result; movt takes bits [31:16]. Together with the `add rX, pc` the
     compiler emits, this reconstructs `sym_addr` at runtime, independent of load
@@ -122,7 +131,7 @@ def resolve_movwt(blob, off, sym_addr, high):
     addend = _thumb_movwt_get_imm(hw1, hw2)
     if addend & 0x8000:
         addend -= 0x10000
-    result = (sym_addr + addend - off) & 0xFFFFFFFF
+    result = (sym_addr + addend - place) & 0xFFFFFFFF
     val = (result >> 16) & 0xFFFF if high else result & 0xFFFF
     hw1, hw2 = _thumb_movwt_set_imm(hw1, hw2, val)
     blob[off:off + 4] = bytes([hw1 & 0xFF, hw1 >> 8, hw2 & 0xFF, hw2 >> 8])
@@ -199,8 +208,15 @@ def compile_text(src, extra=()):
     blob = bytearray(d[text["offset"]:text["offset"] + text["size"]])
     text_len = len(blob)
     base = {text_idx: 0}
+    cave = section(secs, ".cave")
+    cave_idx = secs.index(cave) if cave else None
+    cave_bytes = bytearray(d[cave["offset"]:cave["offset"] + cave["size"]]) if cave else bytearray()
+    if len(cave_bytes) > CAVE_BYTES:
+        raise BuildError(f"{src}: .cave is {len(cave_bytes)} B, the reviewed window holds {CAVE_BYTES}")
+    if cave:
+        base[cave_idx] = CAVE_BASE - BLOB_BASE
     for i, s in enumerate(secs):
-        if i == text_idx or not _is_rodata(s):
+        if i in (text_idx, cave_idx) or not _is_rodata(s):
             continue
         align = max(s["align"], 1)
         while len(blob) % align:
@@ -233,14 +249,20 @@ def compile_text(src, extra=()):
             r_offset, r_info = struct.unpack_from("<II", d, rs["offset"] + i * ent)
             r_type = r_info & 0xff
             sym = syms[r_info >> 8]
-            wpos = base[target] + r_offset
+            place = base[target] + r_offset
+            buf, wpos = (cave_bytes, r_offset) if target == cave_idx else (blob, place)
+            code = [i for i in (text_idx, cave_idx) if i is not None]
             if (r_type in (R_ARM_THM_CALL, R_ARM_THM_JUMP24)
-                    and target == text_idx and sym["shndx"] == text_idx):
-                resolve_thumb_branch(blob, wpos, sym["value"] & ~1)
+                    and target in code and sym["shndx"] in code):
+                resolve_thumb_branch(buf, wpos, base[sym["shndx"]] + (sym["value"] & ~1), place)
+            elif r_type == R_ARM_REL32 and target in code and sym["shndx"] in base:
+                (addend,) = struct.unpack_from("<i", buf, wpos)
+                value = base[sym["shndx"]] + sym["value"] + addend - place
+                struct.pack_into("<I", buf, wpos, value & 0xffffffff)
             elif r_type in (R_ARM_THM_MOVW_PREL_NC, R_ARM_THM_MOVT_PREL) \
                     and sym["shndx"] in base:
-                resolve_movwt(blob, wpos, base[sym["shndx"]] + sym["value"],
-                              high=(r_type == R_ARM_THM_MOVT_PREL))
+                resolve_movwt(buf, wpos, base[sym["shndx"]] + sym["value"],
+                              high=(r_type == R_ARM_THM_MOVT_PREL), place=place)
             else:
                 bad.append(f"  {rs['sname']}+{r_offset:#x} type={r_type} -> "
                            f"{sym['name']!r} (shndx={sym['shndx']}); only intra-.text "
@@ -260,17 +282,23 @@ def compile_text(src, extra=()):
             nxt = raw_funcs[i + 1][1] if i + 1 < len(raw_funcs) else text_len
             sz = nxt - val
         funcs.append((nm, val, sz))
-    return bytes(blob), funcs, rodata_len
+    if cave:
+        funcs += [(s["name"], base[cave_idx] + (s["value"] & ~1), s["size"])
+                  for s in syms if s["typ"] == 2 and s["shndx"] == cave_idx]
+    return bytes(blob), funcs, rodata_len, bytes(cave_bytes)
 
 def build_dict(src, extra=()):
-    blob, funcs, rodata_len = compile_text(src, extra)
+    blob, funcs, rodata_len, cave = compile_text(src, extra)
     return {
         "src": src,
         "text_len": len(blob),
         "rodata_len": rodata_len,
         "text": blob.hex(),
+        "cave": cave.hex(),
         "functions": [
-            {"name": nm, "offset": val, "size": sz, "bytes": blob[val:val + sz].hex()}
+            {"name": nm, "offset": val, "size": sz,
+             "bytes": blob[val:val + sz].hex() if val >= 0
+                      else cave[val - (CAVE_BASE - BLOB_BASE):][:sz].hex()}
             for nm, val, sz in funcs
         ],
     }
@@ -286,7 +314,7 @@ def main():
         if as_json:
             print(json.dumps(build_dict(src, extra)))
             return
-        blob, funcs, rodata_len = compile_text(src, extra)
+        blob, funcs, rodata_len, cave = compile_text(src, extra)
     except BuildError as e:
         print("FAIL:", e)
         sys.exit(1)
@@ -294,9 +322,9 @@ def main():
     text_len = len(blob) - rodata_len
     rod = f", +{rodata_len} B rodata" if rodata_len else ""
     print(f"OK: {os.path.basename(src)} blob = {len(blob)} bytes (.text {text_len}{rod}), "
-          f"relocs resolved, no external refs\n")
+          f"cave {len(cave)}/{CAVE_BYTES} B, relocs resolved, no external refs\n")
     for nm, val, sz in sorted(funcs, key=lambda x: x[1]):
-        b = blob[val:val + sz]
+        b = blob[val:val + sz] if val >= 0 else cave[val - (CAVE_BASE - BLOB_BASE):][:sz]
         print(f"== {nm}  (text+{val:#x}, {sz} bytes) ==")
         print("bytes:", b.hex())
         print()

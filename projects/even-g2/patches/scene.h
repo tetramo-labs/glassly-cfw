@@ -10,7 +10,6 @@
 #define CFW_CACHE_OBJECTS        256u
 #define CFW_CACHE_ASSETS         256u
 #define CFW_CACHE_STORE_BYTES    CFW_TEXTURE_CACHE_SIZE
-#define CFW_CACHE_STORE_MIN      (64u * 1024u)
 #define CFW_CACHE_GRANULE        16u
 #define CFW_CACHE_GRANULES       (CFW_CACHE_STORE_BYTES / CFW_CACHE_GRANULE)
 #define CFW_CACHE_JOURNAL        64u
@@ -113,7 +112,8 @@ typedef struct cfw_cache_s {
     uint8_t  last_show_valid;
     uint8_t  full_redraw;
     uint8_t  drawn_bg;
-    uint8_t  pad1[2];
+    uint8_t  keepsake;
+    uint8_t  pad1[1];
     int16_t  stale[4];
     int16_t  due[4];
     uint8_t *drawn_fb;
@@ -150,6 +150,7 @@ static void cfw_scene_notify_settled(customCfwContext *ctx, uint16_t tag);
 static void cfw_scene_release(customCfwContext *ctx);
 static void cfw_scene_render_if_due(customCfwContext *ctx, uint8_t *fb);
 static void cfw_scene_restart_clock(customCfwContext *ctx);
+static void cfw_offline_settled(customCfwContext *ctx, const uint8_t *shadow);
 static void cfw_cache_lose(customCfwContext *ctx);
 static void cfw_cache_prepare(customCfwContext *ctx, uint8_t mode,
                               const uint8_t *src, uint32_t srclen);

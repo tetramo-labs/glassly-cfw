@@ -53,6 +53,17 @@
     ],
     "Even Realities G2": [
       {
+        "revision": 78,
+        "title": "Your last dashboard without the phone",
+        "changes": [
+          "When the phone is out of reach, a double tap or a look up shows your last Glassly dashboard, dimmed, with “Bluetooth disconnected” and the current time. It replaces Even's dashboard. Saving the dashboard needs Glassly App 0.6.2",
+          "After a restart, or with an older app, that screen shows the time, the battery and “Bluetooth disconnected”",
+          "More pictures and fonts stay on the glasses, so busy screens should reload less often. This also needs Glassly App 0.6.2",
+          "The Menu keeps notifications, silent mode and your miniapps. Even's own apps are gone from it",
+          "The Even app no longer works with these glasses. To use it again, install the stock firmware from the Glassly App"
+        ]
+      },
+      {
         "revision": 77,
         "title": "Stop the loud microphone noise",
         "changes": [

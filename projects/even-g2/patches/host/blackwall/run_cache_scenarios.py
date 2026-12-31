@@ -2,7 +2,7 @@
 """Drive the G2 CFW object cache through its compiled code in Blackwall's Renode model.
 
 The CFW main image boots from its reset vector on Blackwall's Faceclaw 38 board
-model (the same stock 2.3.0.24 base) until the stock UI draws its first frame.
+model (the same stock 2.3.0.24 base) until the offline screen opens.
 The runner then borrows the UI task at the entry of its periodic app callback
 and calls cfw_receive_packet, the function the CFW installs in place of the
 stock TPL_ReceivePacket call, with phone-shaped packets. Settings-channel
@@ -10,13 +10,15 @@ packets (sid 0x09, the FB_ACQUIRE/FB_RELEASE lease) enter the same function and
 continue on the stock path to settings_decode_wrapper. Replies are read at the
 stock BLE notification sender, frames at the physical 640x480 framebuffer.
 
-The board model covers about 1.65 s of virtual time after the first stock frame:
-then the display task writes MSPI0 (0x40060000), which the model refuses, and
-the machine stops. The scenarios of a plan share that budget (the runner prints
-what it used), so there are three plans, each its own boot: `cache` (the session,
-the lease and presenting, with the presenting SHOWs last), `eviction` (the
-order assets are freed in) and `stabilizer` (frames copied under a stabilizer
-offset, then a field-134 CONFIGURE that starts the tick and the stock compass). Lease expiry is forced by moving the lease
+The board model leaves about 1 s of virtual time: then the display task writes
+MSPI0 (0x40060000), which the model refuses, and the machine stops. The scenarios
+of a plan share that budget (the runner prints what it used), so there are six
+plans, each its own boot: `offline` (the offline screen, the saved frame and its
+return), `offline-close` (a double tap ends it), `cache` (the session, the lease
+and presenting, with the presenting SHOWs last), `fade` (a TWEEN of an image's
+ink), `eviction` (the order assets are freed in) and `stabilizer` (frames copied
+under a stabilizer offset, then a field-134 CONFIGURE that starts the tick and
+the stock compass). Lease expiry is forced by moving the lease
 deadline to the current OS tick; the expiry handling that follows is unmodified.
 The emulated board is the right lens, so packets carry the right-lens bit.
 
@@ -67,7 +69,8 @@ MAIN_VECTORS = (0x2007fb00, 0x601a3f)
 STOCK = {
     'ble_send': 0x0047ee0a,
     'bridge_send': 0x0046a860,
-    'ui_callback': 0x004ad7e4,
+    'display_stop': 0x0046a77a,
+    'display_close': 0x00445ff4,
     'tcb_slot': 0x20077e38,
     'os_tick': 0x20077e4c,
     'framebuffer_slot': 0x200008b8,
@@ -81,11 +84,12 @@ CTX_FIELDS = ('direct_lease_deadline', 'cache_epoch', 'scene', 'texture_cache', 
               'gate_timeouts')
 PANEL_W, PANEL_H = 640, 480
 RIGHT_LENS = 2
-FIRST_FRAME_BUDGET_MS = 1650
+FIRST_FRAME_BUDGET_MS = 1000
 SCRATCH = 0x21000000
 
 TAG_RECEIVE, TAG_SEND, TAG_BRIDGE, TAG_SETTINGS, TAG_LOSE, TAG_REAP, TAG_DISPATCH, TAG_PRESENT = 1, 2, 3, 4, 5, 6, 7, 8
 TAG_STAB_TICK, TAG_COMPASS_START, TAG_IMU_SET_MODE, TAG_STAB_GYRO, TAG_SETTINGS_SEND = 9, 10, 11, 12, 13
+TAG_OFFLINE_PRESENT, TAG_DISPLAY_STOP = 14, 15
 WATCHES = [
     (TAG_RECEIVE, 'cfw_receive_packet', 1, 2, 300),
     (TAG_SEND, 'ble_send', 2, 3, 300),
@@ -103,6 +107,19 @@ STAB_WATCHES = [
     (TAG_STAB_GYRO, 'stab_gyro_capture', -1, -1, 0),
     (TAG_SETTINGS_SEND, 'settings_send', 2, 3, 80),
 ]
+OFFLINE_WATCHES = [
+    (TAG_OFFLINE_PRESENT, 'cfw_offline_present', -1, -1, 0),
+    (TAG_DISPLAY_STOP, 'display_stop', -1, -1, 0),
+]
+OFFLINE_FIELDS = {'offline.active': 1, 'offline.stated': 1, 'offline.connected': 1, 'offline.repaint': 1,
+                  'offline.minute': 1, 'offline.opened_unlinked': 1, 'offline.closing': 1}
+OFFLINE_PEEKS = {'frame_saved': (0x202de2fc, 4), 'evenhub_arena': (0x20077ed0, 4), 'clock_mode': (0x20076668, 4)}
+OFFLINE_SAVED_MAGIC = 0x4b454550
+EVENHUB_ARENA = 0x2029f99c
+KEEPSAKE_SHOW = 0x11
+PAGE_DOUBLE_TAP = 0x48
+DASHBOARD_APP = 1
+OFFLINE_STEPS = ('offline-reset', 'offline-put', 'offline-keep', 'offline-clock', 'offline-drop', 'offline-repaint', 'offline-frame')
 STAB_FIELDS = {'stab.want_dx': 2, 'stab.want_dy': 2, 'stab.fb_dx': 2, 'stab.fb_dy': 2, 'stab.ext_top': 2,
                'stab.ext_bot': 2, 'stab.timer': 4, 'stab.ticking': 1, 'stab.imu_on': 1, 'stab.imu_owned': 1,
                'stab.rows_patched': 1, 'stab.imu_starts': 1, 'stab.table_fault': 1, 'stab.presents': 2,
@@ -262,9 +279,9 @@ class Stream:
         offsets = range(0, len(record), 233)
         return [self.packet(record[o:o + 233], o == 0, o + 233 >= len(record)) for o in offsets]
 
-    def settings(self, op):
+    def settings(self, op, value=0):
         self.settings_sequence += 1
-        control = bytes((0x46, 0x43, 0x01, op, 0, 0))
+        control = bytes((0x46, 0x43, 0x01, op, value, 0))
         package = bytes((0x08, 0x01, 0x10, 0x00, 0xaa, 0x06, len(control))) + control
         body = package + crc16(package)
         return [(bytes((0xaa, 0x21, self.settings_sequence, len(body), 1, 1, 0x09, 0x20)) + body).hex()]
@@ -277,8 +294,9 @@ class Stream:
         return [(bytes((0xaa, 0x21, self.settings_sequence, len(body), 1, 1, 0x09, 0x20)) + body).hex()]
 
 
-PLANS = ('cache', 'eviction', 'stabilizer')
+PLANS = ('offline', 'offline-close', 'cache', 'fade', 'eviction', 'stabilizer')
 FILL_STEPS = tuple(f'fill-{batch}' for batch in range(FILLER_BATCHES))
+FADE_STEPS = ('fade-reset', 'band-put', 'band-dark-show', 'band-fade-show')
 EVICTION_STEPS = ('fill-reset', 'fill-put', 'fill-hide') + FILL_STEPS + ('held-show',)
 
 
@@ -289,10 +307,42 @@ def build_plan(symbols, lenses, layout, which='cache'):
     def cfw(name, message, settle_ms=5, **extra):
         steps.append(dict(name=name, op='inject', packets=stream.message(message), settle_ms=settle_ms, **extra))
 
-    def settings(name, op):
-        steps.append(dict(name=name, op='inject', packets=stream.settings(op), settle_ms=40, ack_peer=True))
+    def settings(name, op, value=0):
+        steps.append(dict(name=name, op='inject', packets=stream.settings(op, value), settle_ms=40, ack_peer=True))
 
+    if which == 'offline-close':
+        extra = context_layout(tuple(OFFLINE_FIELDS))
+        steps[0] = dict(name='offline-status', op='run', ms=60, ack_peer=True, framebuffer=True)
+        steps.append(dict(name='offline-tap', op='call', entry=symbols['offline_page_event'],
+                          arguments=[0, 0, PAGE_DOUBLE_TAP, 0], settle_ms=20))
+        steps.append(dict(name='offline-exit', op='call', entry=STOCK['display_close'] | 1,
+                          arguments=[DASHBOARD_APP, 0, 0, 0], settle_ms=600, framebuffer=True))
+        plan = plan_of(steps, symbols, layout, WATCHES + OFFLINE_WATCHES)
+        plan['ctx_extra'] = {name: [extra[name], size] for name, size in OFFLINE_FIELDS.items()}
+        plan['peeks'] = {name: list(spec) for name, spec in OFFLINE_PEEKS.items()}
+        return plan
+    if which == 'offline':
+        steps[0] = dict(name='offline-status', op='run', ms=120, ack_peer=True, framebuffer=True)
+        settings('fb-acquire', 5)
+        extra = context_layout(tuple(OFFLINE_FIELDS))
+        cfw('offline-reset', control_reset(PRESENT_EPOCH, 1))
+        cfw('offline-put', put_text(PRESENT_EPOCH, 2))
+        cfw('offline-keep', show(PRESENT_EPOCH, 3, KEEPSAKE_SHOW), settle_ms=100, framebuffer=True)
+        settings('offline-clock', 10, 1)
+        settings('offline-drop', 6)
+        steps.append(dict(name='offline-repaint', op='poke', writes=[[extra['offline.repaint'], 1, 1]]))
+        steps.append(dict(name='offline-frame', op='run', ms=80, ack_peer=True, framebuffer=True))
+        plan = plan_of(steps, symbols, layout, WATCHES + OFFLINE_WATCHES)
+        plan['ctx_extra'] = {name: [extra[name], size] for name, size in OFFLINE_FIELDS.items()}
+        plan['peeks'] = {name: list(spec) for name, spec in OFFLINE_PEEKS.items()}
+        return plan
     settings('fb-acquire', 5)
+    if which == 'fade':
+        cfw('fade-reset', control_reset(PRESENT_EPOCH, 1))
+        cfw('band-put', put_band(PRESENT_EPOCH, 23))
+        cfw('band-dark-show', show_band(PRESENT_EPOCH, 14), settle_ms=60, framebuffer=True)
+        cfw('band-fade-show', show_band(PRESENT_EPOCH, 15, ink=15), settle_ms=150, framebuffer=True)
+        return plan_of(steps, symbols, layout)
     if which == 'eviction':
         cfw('fill-reset', control_reset(PRESENT_EPOCH, 1))
         cfw('fill-put', put_text(PRESENT_EPOCH, 2))
@@ -346,18 +396,15 @@ def build_plan(symbols, lenses, layout, which='cache'):
     cfw('chunk-first', put_chunk(PRESENT_EPOCH, 20, 0, b'HALF'))
     cfw('chunk-last', put_chunk(PRESENT_EPOCH, 21, 4, b'WAYS'))
     cfw('chunk-resent', put_chunk(PRESENT_EPOCH, 22, 4, b'WAYS'))
-    cfw('present-show', show(PRESENT_EPOCH, 12, 1), settle_ms=150, framebuffer=True)
-    cfw('repeat-id-show', show_nothing(PRESENT_EPOCH, 12), settle_ms=150, framebuffer=True)
-    cfw('fresh-id-show', show_nothing(PRESENT_EPOCH, 13), settle_ms=150, framebuffer=True)
-    cfw('band-put', put_band(PRESENT_EPOCH, 23))
-    cfw('band-dark-show', show_band(PRESENT_EPOCH, 14), settle_ms=60, framebuffer=True)
-    cfw('band-fade-show', show_band(PRESENT_EPOCH, 15, ink=15), settle_ms=150, framebuffer=True)
+    cfw('present-show', show(PRESENT_EPOCH, 12, 1), settle_ms=90, framebuffer=True)
+    cfw('repeat-id-show', show_nothing(PRESENT_EPOCH, 12), settle_ms=90, framebuffer=True)
+    cfw('fresh-id-show', show_nothing(PRESENT_EPOCH, 13), settle_ms=90, framebuffer=True)
     return plan_of(steps, symbols, layout)
 
 
 def plan_of(steps, symbols, layout, watches=None):
     plan = dict(
-        steps=steps, entry=symbols['cfw_receive_packet'], scratch=SCRATCH, borrow_pc=STOCK['ui_callback'],
+        steps=steps, entry=symbols['cfw_receive_packet'], scratch=SCRATCH, borrow_pc=symbols['offline_ui_event'],
         tcb_slot=STOCK['tcb_slot'], tcb_name_offset=0x34, os_tick=STOCK['os_tick'],
         framebuffer_slot=STOCK['framebuffer_slot'], framebuffer_bytes=PANEL_W * PANEL_H // 2,
         ctx_slot=STOCK['ctx_slot'], ctx_magic=CTX_MAGIC, ctx_layout=layout, borrow_wait_ms=400, call_wait_ms=1500,
@@ -646,7 +693,7 @@ def scenario_checks(ev):
         return ok, (f'PUT {describe(put)}; at ink 0 lit box {dark_box}; after the TWEEN to ink 15 lit box {box} '
                     f'(the tile is {tile}), gray level {level}')
     yield 'One full-ink image asset is dark at ink 0 and fades to full ink by a TWEEN of its options, with no new upload', (
-        'fresh-id-show', 'band-put', 'band-dark-show', 'band-fade-show'), band_fade
+        'fade-reset', 'band-put', 'band-dark-show', 'band-fade-show'), band_fade
 
 
     def held_asset_survives():
@@ -662,6 +709,57 @@ def scenario_checks(ev):
                     f'SHOW of the older cached text object {describe(shown)}')
     yield 'Evicting for unreferenced assets spares an older asset a cached, off-screen object holds', (
         'fill-put', 'fill-hide') + FILL_STEPS + ('held-show',), held_asset_survives
+
+    def offline_extra(name):
+        return ev.steps[name].get('context_extra', {})
+
+    def offline_status():
+        fb, extra = ev.framebuffer('offline-status'), offline_extra('offline-status')
+        if fb:
+            framebuffer_png(fb, ev.output / 'offline-status.png')
+        box = lit_box(fb) if fb else None
+        arena = ev.steps['offline-status']['peeks']['evenhub_arena']
+        ok = (box is not None and extra.get('offline.active') == 1 and extra.get('offline.stated') == 1
+              and extra.get('offline.connected') == 0 and arena == EVENHUB_ARENA)
+        return ok, f'lit box {box}; {extra}; EvenHub heap at 0x{arena:08x}'
+    yield 'The boot double tap opens the offline screen in place of the stock dashboard', ('offline-status',), offline_status
+
+    def keepsake():
+        answer = ev.answer('offline-keep')
+        before, after = (ev.steps[name]['peeks']['frame_saved'] for name in ('offline-put', 'offline-keep'))
+        ok = (is_reply(answer, 38, 'APPLIED', 3, PRESENT_EPOCH) and before == 0 and after == OFFLINE_SAVED_MAGIC)
+        return ok, f'{describe(answer)}; frame marker 0x{before:08x} -> 0x{after:08x}'
+    yield 'A keepsake SHOW saves its settled frame', ('offline-put', 'offline-keep'), keepsake
+
+    def clock_mode():
+        before, after = (ev.steps[name]['peeks']['clock_mode'] for name in ('offline-keep', 'offline-clock'))
+        return before == 0 and after == 1, f'stock clock mode {before} -> {after}'
+    yield 'The phone switches the stock clock setting to 12-hour', ('offline-keep', 'offline-clock'), clock_mode
+
+    def dimmed_frame():
+        shown, offline = ev.framebuffer('offline-keep'), ev.framebuffer('offline-frame')
+        if offline:
+            framebuffer_png(offline, ev.output / 'offline-frame.png')
+        if not shown or not offline:
+            return False, 'framebuffer missing'
+        left, top, right, bottom = lit_box(shown)
+        stride = PANEL_W // 2
+        above = [(shown[i], offline[i]) for i in range((bottom + 1) * stride)]
+        wrong = sum(b != (a >> 1 & 0x77) for a, b in above)
+        below = lit_box(bytes((bottom + 1) * stride) + offline[(bottom + 1) * stride:])
+        return wrong == 0 and below is not None, (
+            f'text box {(left, top, right, bottom)}: {wrong} bytes differ from half brightness; label box {below}')
+    yield 'With the lease gone, the saved frame comes back at half brightness with the label under it', (
+        'offline-keep', 'offline-drop', 'offline-repaint', 'offline-frame'), dimmed_frame
+
+    def tap_closes():
+        extra, stops = offline_extra('offline-tap'), ev.hits('offline-tap', TAG_DISPLAY_STOP)
+        after = offline_extra('offline-exit')
+        ok = len(stops) == 1 and extra.get('offline.active') == 1 and after.get('offline.active') == 0
+        return ok, (f'RequestDisplayStop calls {len(stops)}; active {extra.get("offline.active")} -> '
+                    f'{after.get("offline.active")} once the UI task gets the close (sent here in place of the absent left lens)')
+    yield 'A double tap asks both lenses to close, and the close ends the offline screen', (
+        'offline-status', 'offline-tap', 'offline-exit'), tap_closes
 
     def stab_extra(name):
         return ev.steps[name].get('context_extra', {})
@@ -744,8 +842,8 @@ def scenario_checks(ev):
 def evaluate(ev, which='cache'):
     verdicts = []
     for name, needs, check in scenario_checks(ev):
-        home = 'eviction' if needs[-1] in EVICTION_STEPS else 'stabilizer' if needs[-1] in STABILIZER_STEPS else 'cache'
-        if home != which and needs != ('fb-acquire',):
+        home = 'offline-close' if needs[-1] == 'offline-exit' else 'offline' if needs[-1] in ('offline-status',) + OFFLINE_STEPS else 'fade' if needs[-1] in FADE_STEPS else 'eviction' if needs[-1] in EVICTION_STEPS else 'stabilizer' if needs[-1] in STABILIZER_STEPS else 'cache'
+        if home != which and (needs != ('fb-acquire',) or which == 'offline-close'):
             continue
         if not ev.ran(*needs):
             missing = [n for n in needs if n not in ev.steps]
@@ -767,7 +865,7 @@ def main():
     parser.add_argument('--runs', type=Path, default=Path.home() / 'dev/blackwall-runs')
     parser.add_argument('--evaluate', type=Path, help='re-evaluate an existing run directory without running Renode')
     parser.add_argument('--plan', choices=PLANS + ('all',), default='all',
-                        help='cache: the session, lease and present scenarios; eviction: the asset eviction order; '
+                        help='offline and offline-close: the offline screen; fade: an ink TWEEN; cache: the session, lease and present scenarios; eviction: the asset eviction order; '
                              'stabilizer: frames under a stabilizer offset and the field-134 CONFIGURE. '
                              'Each is its own boot, since the board model stops soon after the first frame.')
     args = parser.parse_args()
@@ -828,7 +926,7 @@ def run_plan(args, which):
     for step in report['results']:
         for row in step['rows']:
             tasks.setdefault(row['tag'], set()).add(row.get('task') or hex(row['tcb']))
-    print('  tasks: ' + '; '.join(f"{name} on {', '.join(sorted(tasks[tag]))}" for tag, name, *_ in WATCHES + STAB_WATCHES
+    print('  tasks: ' + '; '.join(f"{name} on {', '.join(sorted(tasks[tag]))}" for tag, name, *_ in WATCHES + STAB_WATCHES + OFFLINE_WATCHES
                                   if tag in tasks and tag not in (TAG_SEND, TAG_BRIDGE)))
     failed = 0
     for name, outcome, detail in evaluate(ev, which):

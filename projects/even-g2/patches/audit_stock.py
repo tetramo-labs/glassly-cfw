@@ -55,8 +55,12 @@ def validate_footprint(img, in_place, audit):
         if img[offset:offset + len(old)] != old:
             raise ValueError(f'stock bytes differ: {description}')
         spans.append((offset, offset + len(new)))
-        actual.append({'address': f'0x{offset + int(audit["file_delta"], 16):08x}',
-                       'old': old.hex(), 'write_size': len(new)})
+        site = {'address': f'0x{offset + int(audit["file_delta"], 16):08x}', 'write_size': len(new)}
+        if len(old) > 256:
+            site['old_sha256'] = hashlib.sha256(old).hexdigest()
+        else:
+            site['old'] = old.hex()
+        actual.append(site)
     spans.sort()
     if any(a[1] > b[0] for a, b in zip(spans, spans[1:])):
         raise ValueError('overlapping live firmware patches')

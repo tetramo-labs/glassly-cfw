@@ -61,6 +61,7 @@ check_mainapp_fits_mram) refuses an oversized image.
 """
 import sys, os, struct, zlib, json, subprocess, hashlib
 from audit_stock import validate_stock, validate_footprint
+from build import BLOB_BASE, CAVE_BASE, CAVE_BYTES
 
 DELTA = 0x379BF5
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -168,6 +169,36 @@ COMPASS_DECODE_BL_SITE = (0x4b96d2, "67f02dff")
 COMPASS_REPORT_BL_SITE = (0x4b90ce, "fff7c9fb")
 COMPASS_ACCURACY_RESET_SITE = (0x4b75be, "00210170")
 STAB_GYRO_BL_SITE = (0x4b9a44, "fff7cafc")
+
+CAVE_STOCK_SHA256 = "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
+CAVE_FILL = b"\x00\xbe"
+
+APP_TABLE = 0x6c60f8
+APP_TABLE_END = 0x6c63d8
+DASHBOARD_APP = 1
+RETIRED_APPS = {
+    0x05: "translate",
+    0x06: "teleprompter",
+    0x08: "navigation",
+    0x0b: "Conversate",
+    0x0c: "quick list",
+    0x0e: "health",
+    0x1f: "dashboard layouts",
+    0x30: "terminal",
+}
+START_REQUEST_SITE = (0x46a672, "f8b584b0")
+
+MENU_TABLE = 0x6cbb64
+MENU_ROW = 0x48
+MENU_SILENT_ROW = 7
+MENU_KEPT_ROWS = 2
+MENU_LOOKUP_COUNT_SITE = (0x45f766, "092e", "022e")
+MENU_DEFAULT_COUNT_SITE = (0x464c4a, "0920", "0220")
+MENU_DEFAULT_BYTES_SITE = (0x464c52, "4ff42272", "4ff09002")
+
+EVENHUB_ARENA_LITERAL = (0x60c3fc, 0x2020219c, 0x2029f99c)
+EVENHUB_ARENA_SIZE_SITES = (0x60c3a2, 0x60c3b2)
+EVENHUB_ARENA_SIZE = ("5ff4e121", "5ff43631")
 
 def enc_bl(pc, target):
     """Encode a Thumb-2 BL (T1) from instruction address `pc` to `target`."""
@@ -323,6 +354,54 @@ def validate_compass_calibration_stock(img):
             raise ValueError(f"compass calibration stock ABI mismatch at {address:#x}")
 
 
+def app_row(img, app_id):
+    for site in range(APP_TABLE, APP_TABLE_END, 16):
+        if struct.unpack_from("<I", img, g2f(site))[0] == app_id:
+            return site
+    raise ValueError(f"stock app {app_id:#x} is not in the app table")
+
+
+def stock_hex(img, site, size):
+    return img[g2f(site):g2f(site) + size].hex()
+
+
+def retired_app_patches(img, dashboard_ui):
+    """Unregister Even's own apps and hand app 1 to the offline screen."""
+    row = app_row(img, DASHBOARD_APP)
+    ops = [(g2f(row + 4), stock_hex(img, row + 4, 8), struct.pack("<II", 0, dashboard_ui | 1).hex(),
+            "app 1 (dashboard) -> offline screen")]
+    for app_id, name in RETIRED_APPS.items():
+        row = app_row(img, app_id)
+        ops.append((g2f(row + 4), stock_hex(img, row + 4, 8), "00" * 8, f"app {app_id:#x} ({name}): unregistered"))
+    silent = MENU_TABLE + MENU_SILENT_ROW * MENU_ROW
+    second = MENU_TABLE + MENU_ROW
+    ops.append((g2f(second), stock_hex(img, second, MENU_ROW), stock_hex(img, silent, MENU_ROW),
+                "Menu defaults: silent mode follows notifications"))
+    for (site, old, new), what in ((MENU_LOOKUP_COUNT_SITE, "lookup count"),
+                                   (MENU_DEFAULT_COUNT_SITE, "default count"),
+                                   (MENU_DEFAULT_BYTES_SITE, "default bytes")):
+        ops.append((g2f(site), old, new, f"Menu built-in entries: {what} for {MENU_KEPT_ROWS} rows"))
+    return ops
+
+
+def evenhub_arena_patches():
+    """Move the EvenHub heap into navigation's map buffers; its old arena becomes the asset store."""
+    literal, old, new = EVENHUB_ARENA_LITERAL
+    return [
+        *[(g2f(site), *EVENHUB_ARENA_SIZE, "EvenHub heap size: 182 KiB") for site in EVENHUB_ARENA_SIZE_SITES],
+        (g2f(literal), struct.pack("<I", old).hex(), struct.pack("<I", new).hex(),
+         "EvenHub heap base: navigation's map buffers"),
+    ]
+
+
+def cave_patch(img, cave):
+    stock = img[g2f(CAVE_BASE):g2f(CAVE_BASE) + CAVE_BYTES]
+    if hashlib.sha256(stock).hexdigest() != CAVE_STOCK_SHA256:
+        raise ValueError("retired navigation code differs from the reviewed cave")
+    fill = CAVE_FILL * ((CAVE_BYTES - len(cave)) // 2)
+    return (g2f(CAVE_BASE), stock.hex(), (cave + fill).hex(), "offline screen code over retired navigation code")
+
+
 def layout(img):
     """Compile the single injected code blob (patches_main.c, which #includes every
     patch source) and append it at the tail of the main-app payload. Returns
@@ -357,6 +436,8 @@ def layout(img):
 
     blob_off = align_up(old_ps, BLOB_ALIGN)
     base = mram_addr(blob_off)
+    if base != BLOB_BASE:
+        raise ValueError("appended blob base differs from the one build.py links the cave against")
     built = build_blob("patches_main.c")
     blob = bytes.fromhex(built["text"])
 
@@ -531,6 +612,14 @@ def layout(img):
         (g2f(STAB_GYRO_BL_SITE[0]), STAB_GYRO_BL_SITE[1],
          enc_bl(STAB_GYRO_BL_SITE[0], stab_gyro_addr),
          "bl stab_gyro_capture (gyro samples for the stabilizer)"),
+    ]
+    in_place += [
+        *retired_app_patches(img, base + _fn(built, "offline_ui_event")["offset"]),
+        (g2f(START_REQUEST_SITE[0]), START_REQUEST_SITE[1],
+         enc_bw(START_REQUEST_SITE[0], base + _fn(built, "offline_start_gate")["offset"]),
+         "RequestDisplayStartUp entry: refuse the unregistered apps"),
+        *evenhub_arena_patches(),
+        cave_patch(img, bytes.fromhex(built["cave"])),
     ]
     validate_footprint(img, in_place, audit)
     return bytes(append), in_place, (idx, comp_off, old_ps)

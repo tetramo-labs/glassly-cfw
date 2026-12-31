@@ -11,6 +11,7 @@
 #include "message_transport.c"
 #include "shapes.c"
 #include "scene.c"
+#include "offline.c"
 #include "compass.c"
 #include "ring_battery.c"
 #include "ble_link.c"

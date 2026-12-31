@@ -2031,3 +2031,62 @@ lenses-differ variant: [3|80][Lbox 4][Rbox 4][fid 2][shared RLE]. Both boxes
 must be the same size; each lens draws the SAME decompressed pixels at its own
 box — a stereo shift (e.g. a raised dialog) with the pixel data sent once.
 ```
+
+## Retired stock apps
+
+Findings behind revision 78 (`patches/offline.c`, `patches/patch_compress.py`), for stock 2.3.0.24.
+
+### App table
+
+`init_ui_modules` (0x4440fe) takes the rows at 0x6c60f8..0x6c63d8 and copies them to RAM 0x20067f90. A row is
+`{app id, data handler, UI handler, page descriptor}`. `find_ui_DataHandler_by_id` (0x44407c) and
+`call_ui_event_callback_by_id` (0x443e9a) skip a row whose handler is 0. Every phone message for the service of the
+same number goes to the data handler.
+
+The UI handler is `int handler(event, data, len, root)` on the UI task: 2 opens, 3 delivers a refresh message, 4 is a
+tick about every 16 ms, 5 closes. On open it stores its LVGL object at descriptor +4. The page callback at descriptor
++0x18 is read after that, when the page is registered: `int callback(page, target, code, param)`, with 0x42 covered by
+another page, 0x43 uncovered, 0x48 double tap, 0x49 head down.
+
+`RequestDisplayReflash` (0x46a6f6) and `RequestDisplayStop` (0x46a77a) take `(app, data, len, 0)` and run on both
+lenses when the master, the right lens, calls them. Every start of an app ends in `RequestDisplayStartUp` (0x46a672).
+
+| App | Id |
+| --- | --- |
+| dashboard, dashboard layouts | 1, 0x1f |
+| translate, teleprompter, navigation | 5, 6, 8 |
+| Conversate, quick list, health, terminal | 0x0b, 0x0c, 0x0e, 0x30 |
+
+`system_monitor_common_data_handler` (0x5a2080) still calls `dashboard_data_reset`, which clears the quick list, stock
+and news buffers. Those buffers are therefore not reused.
+
+### Memory
+
+Only navigation's functions hold literals for these regions. They read as zero after boot, and nothing in RAM or in
+initialized data points into them.
+
+| Region | Stock owner | Use from revision 78 |
+| --- | --- | --- |
+| 0x2029f99c..0x202cd2fc | navigation map buffers | EvenHub heap, 0x2d800 bytes |
+| 0x202de2fc..0x202fb7d8 | navigation map buffers | saved frame, rows 0 to 374 |
+| 0x20304720..0x20312904 | rotated map images | saved frame, rows 375 to 479 |
+| 0x2020219c..0x2027299c | EvenHub heap | asset store, 400 KiB at 0x202021a0, then the cache block at 0x202661a0 |
+
+A literal alone does not prove an owner: 0x20094a7d looks like a Conversate buffer and lies inside the panel
+framebuffer at 0x20094400.
+
+`heap_memory_configure` (0x48d8c8) sets the memory protection regions. The heap at 0x2013519c..0x2020219b, the LVGL
+buffer at 0x20080000..0x200943ff and the panel framebuffer at 0x20094400..0x200b9c06 are not cached. Everything in the
+table above has the default attributes, before and after.
+
+Navigation's UI code at 0x56322c..0x56dbec has no caller, branch or literal use from outside. Its page action tables
+in RAM (0x20003ae0..0x20003cb8) are reached only through app 8's descriptor.
+
+### Other addresses
+
+- 0x20078504 bits 2 and 3: phone link of this lens and of the other one. Bits 4 and 5 are the same for the ring.
+- 0x20076668: clock mode, 1 is 12-hour. 0x487f5a saves the unit settings and sends them to the other lens.
+- 0x20000744 + 0x2000074c and 0x20000748 + 0x200777f4: x and y of stock's 576x288 window, clamped to 64 and 192.
+- The JBD4010 driver ignores the refresh rectangle and always sends the whole panel.
+- `ID_EVEN_AI_BLUETOOTH_DISCONNECTED` (0x78999c) is the short text in all nine languages.
+  `ID_GENERAL_BLUETOOTH_DISCONNECT` is a two-line sentence.

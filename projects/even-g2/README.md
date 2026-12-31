@@ -68,8 +68,8 @@ window are kept alive for the whole session (reset per frame) instead of being
 allocated and freed on every update. Because this mode
 writes directly to the framebuffer without going through EvenHub's
 screen-update functions, stock containers do not contribute visible content
-while the direct framebuffer lease is held. A lease-scoped 256 KiB asset store
-(revision 38, allocated on the EvenHub heap) holds RLE images, cached fonts and
+while the direct framebuffer lease is held. A lease-scoped asset store (400 KiB
+from revision 78, up to 256 KiB on the EvenHub heap before) holds RLE images, cached fonts and
 strings that the phone uploads once through the object cache; the whole store
 is addressable, and the wire never carries a raw storage offset, only 32-bit
 asset ids. Modes 19/20 draw an image asset or a string with a font asset into
@@ -104,7 +104,7 @@ and firmware-side animation on top of the asset store:
    versioned object with a stable 32-bit id, and images, fonts and shared
    strings are versioned assets; both stay resident after the view that showed
    them is hidden, and the least recently used unpinned ones are evicted when
-   room is needed (256 objects, 256 assets, a 256 KiB store). A PUT (37) defines
+   room is needed (256 objects, 256 assets, a 400 KiB store). A PUT (37) defines
    or updates objects and assets, a SHOW (38) validates an ordered list of
    (id, version) references, applies animation ops (move, glide, tween, rotate,
    freeze, finish, visibility, each with a CSS-style cubic-bezier easing) and
@@ -318,13 +318,10 @@ your own firmware and your own phone software to go with it, use a different
 prefix, and assume that firmware is only compatible if you recognize the exact
 string.
 
-Custom firmwares in this repository are intended to be backwards-compatible
-with the official Even Realities app; ie, if the phone doesn't send any
-bluetooth messages that make use of the added features, it will behave the same
-way. In practice, this isn't tested, and using a custom firmware with the
-official Even app may introduce bugs. EvenHub apps are especially likely to be
-broken by custom firmware, since most of the modifications are to
-EvenHub-related functionality.
+From revision 78 this firmware does not work with the official Even Realities
+app. Even's dashboard, navigation, teleprompter, translate, Conversate,
+terminal, quick list and health apps are gone, and their code space and memory
+hold Glassly's own code and data. Install the stock image to use the Even app.
 
 Custom firmwares are currently _not_ expected to be compatible with each other.
 When you update Faceclaw, you should update the firmware at the same time. If
@@ -332,14 +329,9 @@ you are writing your own software that relies on custom firmware, you probably
 want to specify a particular CFW version. (This will probably change in the
 future, when there is less new stuff still to be added.)
 
-What _is_ tested for compatibility is the OTA updater. This firmware does not
-make any changes to how OTA updates are installed. If you connect the official
-Even app to your glasses, and it has a firmware that's newer than the one your
-CFW is based on, it will offer to install an update. Installing an OTA update
-using the official Even app will fully remove the custom firmware and restore
-it to stock behavior. You can also go back to stock firmware by installing an
-unmodified firmware image using g2flash, or the "Uninstall firmware" menu item
-in Faceclaw.
+This firmware does not change how OTA updates are installed. Go back to stock by
+installing an unmodified firmware image with the Glassly App, the Flash Tool or
+g2flash.
 
 
 ## Using the Flash Tool
@@ -538,6 +530,41 @@ read-only image-handler query `[17,0]`. The firmware also sends this report
 after a settings read, as a separate notification rather than inside the
 settings reply. Detect support by revision 24 or later, or by the `RB` report.
 See [the wire contract and stock-firmware evidence](docs/ring-battery.md).
+
+### The offline screen, and Even's apps retired (revision 78)
+
+Stock opens its own dashboard on a double tap or a head lift with no page up.
+Revision 78 opens a Glassly screen there instead. With the phone gone it shows
+the last frame the phone marked, at half brightness, over a label with the
+current time and stock's translated “Bluetooth disconnected”. Without a saved
+frame, or while the phone is connected, it shows the time and the battery. It
+closes on a double tap, after stock's auto-close time, or when the phone comes
+back. The Menu still opens over it.
+
+ * SHOW (mode 38) flag `0x10` marks a frame to keep. Each lens copies its own
+   panel shadow once that SHOW's animations have ended. A later SHOW without the
+   flag, a HIDE or a raster mode cancels a copy that is still waiting, and a
+   black frame is never kept. The copy lives in RAM and does not survive a restart.
+ * Settings field 101 op 10 CLOCK_MODE sets stock's own clock setting: nonce 1
+   is 12-hour, 0 is 24-hour. Before, that arrived with the stock dashboard's
+   settings, which nothing reads any more.
+ * Apps 5, 6, 8, 11, 12, 14, 31 and 48 are unregistered, and starting one is
+   refused. App 1 opens the offline screen. The Menu's built-in list keeps
+   notifications and silent mode.
+ * The asset store has a fixed 400 KiB, and RESET always reports that size. It
+   and the cache's own records fill the old EvenHub heap. That heap moved into
+   navigation's map buffers and has 182 KiB, of which about 40 KiB more stay free
+   than beside a 256 KiB store.
+ * New code goes over navigation's retired UI code instead of behind the image.
+   `patches/build.py` links functions marked `.cave` there; 8 KiB of the 43 KiB
+   are in use. The image still ends 876 bytes under the MRAM ceiling.
+
+[The notes](docs/firmware-notes.md#retired-stock-apps) list the reused regions
+and how they were checked. `patches/host/offline_host_test.c` covers the screen
+and the saved frame, and the `offline` plans in
+`patches/host/blackwall/run_cache_scenarios.py` boot the image and open, fill and
+close it on an emulated right lens. The left lens and a real panel have not been
+tested.
 
 ### Keep the right microphone closed (revision 77)
 
@@ -869,7 +896,7 @@ with standby. Isolating its draw requires a controlled hardware measurement.
 
 To reproduce the [offline probe](patches/host/wakeword_probe.py), put
 Blackwall's `tools` directory on `PYTHONPATH` and run the following command
-from this directory. The probe accepts the pinned stock and v65 through v77
+from this directory. The probe accepts the pinned stock and v65 through v78
 bundles. It exercises idle microphone sleep from v67, gauge hooks and sleep
 accounting from v68, display timer batching from v69, microphone startup
 recovery from v70, the chip restart from v75 and the closed right microphone

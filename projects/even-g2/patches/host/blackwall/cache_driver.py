@@ -54,8 +54,8 @@ try:
             bus.WriteByte(address + i, data[i])
         return address
 
-    def inject(packet):
-        record = dict(packet=packet)
+    def borrowed_call(entry_point, arguments, data):
+        record = dict()
         probe.Arm()
         waited = run_until(lambda: probe.State == GlasslyCacheProbe.Borrowed, plan['borrow_wait_ms'], 300)
         record['borrow_wait_ms'] = waited
@@ -65,16 +65,21 @@ try:
             return record
         record['tcb'] = int(probe.BorrowedTcb)
         record['task'] = task_name(int(probe.BorrowedTcb))
-        data = [int(packet[i:i + 2], 16) for i in range(0, len(packet), 2)]
-        address = write_scratch(data)
+        write_scratch(data)
         record['os_tick'] = os_tick()
-        probe.Call(plan['entry'], 0, address, len(data), 0)
+        probe.Call(entry_point, *arguments)
         elapsed = run_until(lambda: probe.State == GlasslyCacheProbe.Returned, plan['call_wait_ms'], 300)
         record['call_ms'] = elapsed
         if probe.State != GlasslyCacheProbe.Returned:
             record['error'] = 'injected call did not return'
             return record
         record['status'] = int(probe.Restore())
+        return record
+
+    def inject(packet):
+        data = [int(packet[i:i + 2], 16) for i in range(0, len(packet), 2)]
+        record = borrowed_call(plan['entry'], [0, plan['scratch'], len(data), 0], data)
+        record['packet'] = packet
         return record
 
     def context():
@@ -195,6 +200,17 @@ try:
         return dict(pc=int(cpu.PC.RawValue), lr=int(cpu.GetRegister(14).RawValue), sp=int(cpu.GetRegister(13).RawValue),
                     xpsr=int(cpu.GetRegister(25).RawValue), tcb=tcb, task=task_name(tcb))
 
+    def settle_with_peer(entry, virtual_ms):
+        entry['uart_tx'] = []
+        entry['peer_acks'] = []
+        settled = 0
+        while settled < virtual_ms:
+            settled += max(1, run_until(lambda: False, 5, 60))
+            frames = uart_frames()
+            entry['uart_tx'] += [''.join('%02x' % b for b in f) for f in frames]
+            entry['peer_acks'] += ack_peer(frames)
+        return settled
+
     baseline_stops = stops()
     results = []
     aborted = None
@@ -214,19 +230,21 @@ try:
             if any('error' in record for record in entry['packets']):
                 aborted = dict(step=step['name'], stops=stops(), cpu=cpu_state(), error=entry['packets'][-1]['error'])
             elif step.get('ack_peer'):
-                entry['uart_tx'] = []
-                entry['peer_acks'] = []
-                settled = 0
-                while settled < step.get('settle_ms', 0):
-                    settled += max(1, run_until(lambda: False, 5, 60))
-                    frames = uart_frames()
-                    entry['uart_tx'] += [''.join('%02x' % b for b in f) for f in frames]
-                    entry['peer_acks'] += ack_peer(frames)
-                entry['settle_ms'] = settled
+                entry['settle_ms'] = settle_with_peer(entry, step.get('settle_ms', 0))
             elif step.get('settle_ms', 0):
                 entry['settle_ms'] = run_until(lambda: False, step['settle_ms'], 600)
+        elif step['op'] == 'call':
+            record = borrowed_call(step['entry'], step['arguments'], [])
+            entry['packets'] = [record]
+            if 'error' in record:
+                aborted = dict(step=step['name'], stops=stops(), cpu=cpu_state(), error=record['error'])
+            else:
+                entry['settle_ms'] = settle_with_peer(entry, step['settle_ms'])
         elif step['op'] == 'run':
-            entry['ran_ms'] = run_until(lambda: False, step['ms'], 1800)
+            if step.get('ack_peer'):
+                entry['ran_ms'] = settle_with_peer(entry, step['ms'])
+            else:
+                entry['ran_ms'] = run_until(lambda: False, step['ms'], 1800)
         elif step['op'] == 'expire':
             entry['expire'] = expire_lease()
         elif step['op'] == 'poke':

@@ -11,6 +11,7 @@
 #define CFW_SHOW_FLAG_KEEP    0x02u
 #define CFW_SHOW_FLAG_TAG     0x04u
 #define CFW_SHOW_FLAG_FREEZE  0x08u
+#define CFW_SHOW_FLAG_KEEPSAKE 0x10u
 
 #define CFW_PUT_ASSET   0u
 #define CFW_PUT_OBJECT  1u
@@ -118,10 +119,18 @@ static void cfw_cache_next_epoch(customCfwContext *ctx) {
     ctx->cache_epoch = e ? e : 1u;
 }
 
+#ifndef CFW_CACHE_ALLOC
+#define CFW_CACHE_BLOCK ((cfw_cache *)0x202661a0u)
+#define CFW_CACHE_BLOCK_BYTES (0x2027299cu - 0x202661a0u)
+_Static_assert(sizeof(cfw_cache) <= CFW_CACHE_BLOCK_BYTES, "the cache block must fit behind the asset store");
+#define CFW_CACHE_ALLOC(size) CFW_CACHE_BLOCK
+#define CFW_CACHE_FREE(block) ((void)(block))
+#endif
+
 static cfw_cache *cfw_cache_get(customCfwContext *ctx) {
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc) return sc;
-    sc = (cfw_cache *)cfw_malloc(sizeof(cfw_cache));
+    sc = (cfw_cache *)CFW_CACHE_ALLOC(sizeof(cfw_cache));
     if (sc == 0) return 0;
     bzero((uint8_t *)sc, sizeof(cfw_cache));
     sc->magic = CFW_CACHE_MAGIC;
@@ -132,30 +141,22 @@ static cfw_cache *cfw_cache_get(customCfwContext *ctx) {
     return sc;
 }
 
+#ifndef CFW_STORE_REGION
+#define CFW_STORE_REGION ((uint8_t *)0x202021a0u)
+#endif
+
 static uint8_t *cfw_cache_store(customCfwContext *ctx) {
-    static const uint32_t sizes[] = { 256u * 1024u, 192u * 1024u, 128u * 1024u, 96u * 1024u, CFW_CACHE_STORE_MIN };
-    if (ctx->texture_cache == 0) {
-        for (uint32_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
-            uint8_t *store = (uint8_t *)cfw_malloc(sizes[i]);
-            if (store == 0) continue;
-            ctx->texture_cache = store;
-            ctx->texture_cache_size = sizes[i];
-            break;
-        }
-        if (ctx->texture_cache == 0) return 0;
-    }
+    ctx->texture_cache = CFW_STORE_REGION;
+    ctx->texture_cache_size = CFW_TEXTURE_CACHE_SIZE;
     cfw_cache *sc = cfw_cache_peek(ctx);
     if (sc) sc->store_bytes = ctx->texture_cache_size;
     return ctx->texture_cache;
 }
 
 static void cfw_cache_store_release(customCfwContext *ctx) {
-    if (ctx && ctx->texture_cache) {
-        uint8_t *store = ctx->texture_cache;
-        ctx->texture_cache = 0;
-        ctx->texture_cache_size = 0;
-        FW_FREE(store);
-    }
+    if (ctx == 0) return;
+    ctx->texture_cache = 0;
+    ctx->texture_cache_size = 0;
 }
 
 static uint8_t *cfw_scene_frame(cfw_cache *sc) {
@@ -184,7 +185,7 @@ static void cfw_cache_free_storage(customCfwContext *ctx) {
     sc->fb = 0;
     if (sc->vector_work) cfw_heap13_free(sc->vector_work);
     if (sc->undo) FW_FREE(sc->undo);
-    FW_FREE(sc);
+    CFW_CACHE_FREE(sc);
     cfw_cache_store_release(ctx);
 }
 
@@ -947,6 +948,7 @@ static void cfw_scene_takeover(customCfwContext *ctx) {
         o->state &= (uint8_t)~CFW_CACHE_ST_ACTIVE;
     }
     sc->active_count = 0;
+    sc->keepsake = 0;
     sc->last_show_valid = 0;
     cfw_scene_settled(ctx, sc);
 }
@@ -1691,6 +1693,7 @@ static int cfw_cache_show(customCfwContext *ctx, const uint8_t *src, uint32_t sr
     ctx->scene_phase = clock.now;
     for (pos = ops; pos < srclen; pos += cfw_op_len(src + pos, srclen - pos)) cfw_op_apply(sc, src + pos, &clock);
     sc->bg = bg;
+    sc->keepsake = (flags & CFW_SHOW_FLAG_KEEPSAKE) != 0;
     sc->last_show_request = request;
     sc->last_show_valid = 1;
     if (flags & CFW_SHOW_FLAG_TAG) {
@@ -1729,6 +1732,7 @@ static int cfw_cache_hide(customCfwContext *ctx, const uint8_t *src, uint32_t sr
             o->state &= (uint8_t)~CFW_CACHE_ST_ACTIVE;
         }
         sc->active_count = 0;
+        sc->keepsake = 0;
         cfw_scene_settled(ctx, sc);
         sc->last_show_request = request;
         sc->last_show_valid = 1;
@@ -2005,6 +2009,8 @@ void scene_tick(void *arg) {
         if (rl.direct_submitted) return;
         sc->render_due = 0;
         sc->full_redraw = 1;
+    } else {
+        cfw_offline_settled(ctx, sc->fb);
     }
     FW_DISPLAY_SIGNAL();
 }

@@ -150,8 +150,8 @@ static void cfw_draw_flags(uint8_t *disp, uint32_t w, uint32_t h) {
 
     cfw_heap_stats heap_13 = heap_object_stats(0x20000358u, 0x2013519cu, 0x000cd000u);
     cfw_heap_stats heap_20 = {TLSF_FREE_INVALID, TLSF_FREE_INVALID};
-    if (CFW_HEAP_READ32(0x20077ed0u) == 0x2020219cu)
-        heap_20 = tlsf_arena_stats(0x2020219cu, 0x00070800u);
+    if (CFW_HEAP_READ32(0x20077ed0u) == 0x2029f99cu)
+        heap_20 = tlsf_arena_stats(0x2029f99cu, 0x0002d800u);
     cfw_heap_stats heap_27 = heap_object_stats(0x2000033cu, 0x2027299cu, 0x0002cc00u);
     strlcpy(line, "free/max KiB: LVGL ", sizeof(line));
     append_heap_kib(line, heap_13, sizeof(line));

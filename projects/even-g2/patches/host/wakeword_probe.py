@@ -16,6 +16,7 @@ from unicorn.arm_const import (
 )
 
 IMAGES = {
+    "782865e5ca2e02c8e1fcfe483caf9f6f831a289da5c25df2c61daa6c8931a056": "CFW 78",
     "c3f034ea8652032c332bd50929f779eb175e777456f9e29dfa2b1f9f5b30c06d": "CFW 77",
     "329a0c74efd8db3f45508edd17a820e9265380e57341b7e279615a42c72dbb9c": "CFW 76",
     "d0b8199d4cfa17de6cc5886a0bc49852aee099f7dbb0ce0729305f426e424f00": "CFW 75",
@@ -304,7 +305,7 @@ def probe(path):
     assert b"hey_even" in codec and b"hi_even" in codec
     print(profile)
     revision = 0 if profile == "stock" else int(profile.split()[1])
-    shift, lens_shift, size = ((56, 52, 0xC90) if revision >= 76 else (44, 40, 0xC84) if revision >= 72 else
+    shift, lens_shift, size = ((56, 52, 0xCA4) if revision >= 78 else (56, 52, 0xC90) if revision >= 76 else (44, 40, 0xC84) if revision >= 72 else
                                (24, 24, 0xC68) if revision >= 71 else (0, 0, 0xC38 if revision >= 69 else 0xC34))
     if revision >= 68:
         replay_power(main, revision >= 69, shift, lens_shift, size, 0x36C if revision >= 76 else 0x360)

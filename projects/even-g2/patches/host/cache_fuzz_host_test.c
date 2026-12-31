@@ -1,3 +1,7 @@
+#define FZ_TIGHT_STORE (64u * 1024u)
+#ifndef CFW_TEXTURE_CACHE_SIZE
+#define CFW_TEXTURE_CACHE_SIZE FZ_TIGHT_STORE
+#endif
 #define main shapes_main
 #include "shapes_host_test.c"
 #undef main
@@ -198,8 +202,7 @@ static void fz_heap_phase(void) {
     g_evenhub_fail = 0;
     switch (rn(8)) {
     case 0: case 1: case 2: g_evenhub_max = 0; break;
-    case 3: case 4: g_evenhub_max = CFW_CACHE_STORE_MIN + rn(3) * 32u * 1024u; break;
-    case 5: case 6: g_evenhub_max = (uint32_t)sizeof(cfw_undo) + (1u + rn(64)) * granule; break;
+    case 3: case 4: case 5: case 6: g_evenhub_max = (uint32_t)sizeof(cfw_undo) + (1u + rn(64)) * granule; break;
     default: g_evenhub_fail = 1; break;
     }
 }
@@ -340,7 +343,7 @@ int main(int argc, char **argv) {
         capacity += g_fz.capacity;
         kept += g_fz.kept_with_workspace;
     }
-    if (argc == 1) CHECK(capacity > 0 && kept > 0);
+    if (argc == 1 && CFW_TEXTURE_CACHE_SIZE == FZ_TIGHT_STORE) CHECK(capacity > 0 && kept > 0);
     cfw_scene_release(&g_ctx);
     CHECK(g_alloc_live == 0);
     printf("cache fuzz: %s (%d failures), %u seeds, %u invariant checks\n", g_fail ? "FAILED" : "OK", g_fail, seeds, g_invariant_checks);

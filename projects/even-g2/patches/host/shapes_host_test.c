@@ -1,4 +1,7 @@
 #include <stdint.h>
+#ifndef CFW_TEXTURE_CACHE_SIZE
+#define CFW_TEXTURE_CACHE_SIZE (256u * 1024u)
+#endif
 #include "utils.c"
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +44,7 @@ static void rl_add(cfw_rectlist *rl, uint32_t l, uint32_t t, uint32_t w, uint32_
         rl->r[rl->n].w = (uint16_t)w; rl->r[rl->n].h = (uint16_t)h; rl->n++;
     }
 }
-static int g_alloc_fail_after=-1, g_alloc_live, g_store_fail;
+static int g_alloc_fail_after=-1, g_alloc_live;
 static int g_evenhub_fail, g_inside_gate, g_gate_allocs, g_alloc_calls;
 static uint32_t g_evenhub_max;
 static void *cfw_heap13_malloc(uint32_t size) {
@@ -56,8 +59,6 @@ static void *cfw_malloc(uint32_t size) {
     g_alloc_calls++;
     if (g_inside_gate) g_gate_allocs++;
     if (g_evenhub_fail || (g_evenhub_max && size > g_evenhub_max)) return 0;
-    if (g_store_fail == 1 && size >= 64u * 1024u) return 0;
-    if (g_store_fail == 2 && size > 64u * 1024u) return 0;
     void *p = malloc(size); if (p) g_alloc_live++; return p;
 }
 static void free_store(void *p) { if (p) g_alloc_live--; free(p); }
@@ -129,8 +130,18 @@ static uint32_t g_side = 2;
 static uint32_t stub_side(void) { return g_side; }
 #define FW_SIDE stub_side
 
+static uint8_t g_store_region[CFW_TEXTURE_CACHE_SIZE] __attribute__((aligned(16)));
+#define CFW_STORE_REGION g_store_region
+#define CFW_CACHE_ALLOC(size) cfw_malloc(size)
+#define CFW_CACHE_FREE(block) FW_FREE(block)
 #include "shapes.c"
 #include "scene.c"
+#ifdef OFFLINE_HOST_TEST
+#include "offline_host_stubs.h"
+#include "offline.c"
+#else
+static void cfw_offline_settled(customCfwContext *ctx, const uint8_t *shadow) { (void)ctx; (void)shadow; }
+#endif
 
 static uint8_t g_shadow[IMAGE_BYTES];
 static int g_fail;
@@ -413,7 +424,7 @@ static void fresh(void) {
     cfw_scene_release(&g_ctx);
     bzero((uint8_t *)&g_ctx, sizeof g_ctx);
     g_ctx.magic = CFW_CTX_MAGIC;
-    g_lease = 1; g_lease_lapse = 0; g_gate_busy = 0; g_alloc_fail_after = -1; g_store_fail = 0; g_shadow_missing = 0; g_fail_timer = 0;
+    g_lease = 1; g_lease_lapse = 0; g_gate_busy = 0; g_alloc_fail_after = -1; g_shadow_missing = 0; g_fail_timer = 0;
     g_release_after_check = 0; g_reap_on_present = 0; g_display_sem_handle = &g_display_sem;
     bzero(g_container_shadow, sizeof g_container_shadow);
     g_epoch = 0;
@@ -421,7 +432,7 @@ static void fresh(void) {
     CHECK(send(41) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED);
     g_epoch = reply_epoch();
     CHECK(g_epoch != 0);
-    CHECK(reply_extra_len() == 3 && rd16(reply_extra() + 1) == 256);
+    CHECK(reply_extra_len() == 3 && rd16(reply_extra() + 1) == CFW_TEXTURE_CACHE_SIZE / 1024u);
 }
 
 static cfw_object *obj(uint32_t id) { cfw_cache *sc = cfw_cache_peek(&g_ctx); int i = sc ? cfw_object_find(sc, id, 0) : -1; return i < 0 ? 0 : &sc->objects[i]; }
@@ -919,21 +930,6 @@ static void test_transactions(void) {
       CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && obj(9) && sc->vector_work);
       uint32_t o[] = { 9 }, w[] = { 1 }; m_show(8, 1, 0); m_refs(o, w, 1);
       CHECK(send(38) == 0 && pixel_at(sc->fb, 50, 50) == 15 && pixel_at(sc->fb, 120, 50) == 0); }
-    cfw_scene_release(&g_ctx); bzero((uint8_t *)&g_ctx, sizeof g_ctx); g_ctx.magic = CFW_CTX_MAGIC; g_epoch = 0; g_store_fail = 1;
-    m_begin(1); g_msg[g_len++] = 0; CHECK(send(41) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && rd16(reply_extra() + 1) == 0); g_epoch = reply_epoch();
-    sc = cfw_cache_peek(&g_ctx);
-    m_begin(9); m_put_asset(100, 1, CFW_ASSET_IMAGE, il, 0, img, il);
-    CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_CAPACITY && live_assets() == 0);
-    g_store_fail = 2;
-    m_begin(9); m_put_asset(100, 1, CFW_ASSET_IMAGE, il, 0, img, il);
-    CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && sc->store_bytes == CFW_CACHE_STORE_MIN && g_ctx.texture_cache_size == CFW_CACHE_STORE_MIN);
-    { static uint8_t big[70000]; bzero(big, 70000); put32(big, CFW_FONT_TABLE_BYTES); mk_image(big + CFW_FONT_TABLE_BYTES, 4, 4, 2);
-      m_begin(9); m_put_asset(101, 1, CFW_ASSET_FONT, 70000, 0, big, 30000);
-      CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_CAPACITY);
-      uint32_t sl = mk_big_image(big, 200, 200, 1);
-      m_begin(9); m_put_asset(101, 1, CFW_ASSET_IMAGE, sl, 0, big, sl);
-      CHECK(send(37) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && store_used() <= CFW_CACHE_STORE_MIN); }
-    g_store_fail = 0;
     g_lease = 0; m_begin(10); CHECK(send(37) == -1); g_lease = 1;
 }
 
@@ -1921,7 +1917,7 @@ static void test_reset_after_loss(void) {
     int gate_allocs = g_gate_allocs;
     m_begin(2); put16(g_msg, 0x5a5a); g_msg[g_len++] = 0;
     CHECK(send(41) == 0 && reply_status() == CFW_CACHE_REPLY_APPLIED && reply_epoch() == 0x5a5a);
-    CHECK(reply_extra_len() == 3 && rd16(reply_extra() + 1) == 256);
+    CHECK(reply_extra_len() == 3 && rd16(reply_extra() + 1) == CFW_TEXTURE_CACHE_SIZE / 1024u);
     CHECK(!g_ctx.cache_lost && g_ctx.scene && obj(1) == 0 && g_gate_allocs == gate_allocs);
     g_epoch = 0x5a5a;
     put_circle(2, 1, 10, 10, 15);

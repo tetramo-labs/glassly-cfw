@@ -108,8 +108,7 @@ static void invalid_and_lifecycle(void) {
     {uint8_t r[64];uint8_t *e=rec_path(r,15,0,0,0,256,commands,len);m_begin(4);m_put_object(1,3,r,(uint32_t)(e-r));m_put_object(1,3,r,(uint32_t)(e-r));
      CHECK(send(37)==0 && reply_status()==CFW_CACHE_REPLY_REFUSED && reply_extra()[0]==CFW_CACHE_REFUSE_DUPLICATE);}
     CHECK(g_alloc_live==live && live_assets()==assets && store_used()==used && obj(1)->version==1);
-    {cfw_scene_release(&g_ctx);bzero((uint8_t *)&g_ctx,sizeof g_ctx);g_ctx.magic=CFW_CTX_MAGIC;g_epoch=0;g_store_fail=1;m_begin(1);g_msg[g_len++]=0;CHECK(send(41)==0);g_epoch=reply_epoch();
-     CHECK(put_path(1,1,0,len,0,0,256)==CFW_CACHE_REPLY_CAPACITY);g_store_fail=0;CHECK(live_objects()==0 && live_assets()==0);
+    {cfw_scene_release(&g_ctx);bzero((uint8_t *)&g_ctx,sizeof g_ctx);g_ctx.magic=CFW_CTX_MAGIC;g_epoch=0;m_begin(1);g_msg[g_len++]=0;CHECK(send(41)==0);g_epoch=reply_epoch();
      CHECK(put_path(1,1,0,len,0,0,256)==CFW_CACHE_REPLY_APPLIED);CHECK(show_ids(1,&id,&ver,1)==CFW_CACHE_REPLY_APPLIED);sc=g_ctx.scene;before=count_color(sc->fb,15);}
     {uint8_t r[20];rec(r,CFW_SHAPE_IMAGE,15,0,(int16_t[]){0,0},2);(void)r;}
     CHECK(rotate1(5,2,0,0,0,100)==CFW_CACHE_REPLY_REFUSED);

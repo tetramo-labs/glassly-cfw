@@ -2,7 +2,9 @@
 #include <stdint.h>
 #include "debug.h"
 
-#define CFW_TEXTURE_CACHE_SIZE (256u * 1024u)
+#ifndef CFW_TEXTURE_CACHE_SIZE
+#define CFW_TEXTURE_CACHE_SIZE (400u * 1024u)
+#endif
 
 typedef struct {
     const uint8_t *rle;

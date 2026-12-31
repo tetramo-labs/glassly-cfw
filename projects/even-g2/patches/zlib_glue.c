@@ -70,6 +70,7 @@ typedef int (*sem_take_fn)(void *sem, uint32_t ticks);
 extern void cfw_time_calibrate(void);
 static void cfw_timing_release(customCfwContext *ctx);
 static int ble_phone_linked(void);
+static int cfw_offline_present(customCfwContext *ctx);
 #define BUZZ_TIMER_ADDR 0x20077834U
 
 #define PANEL_W 640u
@@ -652,6 +653,7 @@ void display_copy_hook(void) {
         return;
     }
     if (ctx == 0 || !ctx->direct_pending || ctx->direct_shadow == 0) {
+        if (ctx && cfw_offline_present(ctx)) return;
         if (ctx && ctx->cache_lost && !ctx->cache_preparing && ctx->magic == CFW_CTX_MAGIC) cfw_cache_reap(ctx);
         if (ctx && ctx->direct_active) {
             uint32_t deadline = ctx->direct_lease_deadline;
@@ -697,6 +699,7 @@ void display_copy_hook(void) {
             ctx->lens.waking = 0u;
             cfw_scene_restart_clock(ctx);
         }
+        cfw_offline_settled(ctx, shadow);
         lens_copied(ctx);
     } else {
         ctx->direct_active = 0;

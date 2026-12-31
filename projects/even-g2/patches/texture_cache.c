@@ -337,12 +337,12 @@ static int cfw_builtin_glyph(const uint8_t *font, uint32_t letter,
     return *bitmap != 0;
 }
 
-static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
-                                       uint32_t panel_w, uint32_t panel_h,
-                                       const uint8_t *src, uint32_t len,
-                                       cfw_rectlist *rl,
-                                       uint32_t *tokens, uint32_t max_tokens) {
-    if (shadow == 0 || src == 0 || len < 6u || !cfw_fb_lease_active()) return -1;
+static int cfw_builtin_draw_string_unleased(uint8_t *shadow, uint32_t stride,
+                                            uint32_t panel_w, uint32_t panel_h,
+                                            const uint8_t *src, uint32_t len,
+                                            cfw_rectlist *rl,
+                                            uint32_t *tokens, uint32_t max_tokens) {
+    if (shadow == 0 || src == 0 || len < 6u) return -1;
     uint32_t string_len = src[5];
     if (len != 6u + string_len) return -1;
     const uint8_t *font = CFW_FONT20_ROOT;
@@ -411,6 +411,16 @@ static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
         x += (int32_t)rd16(dsc + CFW_GLYPH_ADV_W);
     }
     return 0;
+}
+
+static int cfw_builtin_draw_string_buf(uint8_t *shadow, uint32_t stride,
+                                       uint32_t panel_w, uint32_t panel_h,
+                                       const uint8_t *src, uint32_t len,
+                                       cfw_rectlist *rl,
+                                       uint32_t *tokens, uint32_t max_tokens) {
+    if (!cfw_fb_lease_active()) return -1;
+    return cfw_builtin_draw_string_unleased(shadow, stride, panel_w, panel_h,
+                                            src, len, rl, tokens, max_tokens);
 }
 
 static int cfw_builtin_draw_string(uint8_t *shadow, uint32_t stride,

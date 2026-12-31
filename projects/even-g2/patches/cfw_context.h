@@ -73,6 +73,14 @@ typedef struct {
     volatile uint8_t idle, pending_blank, sleep_disabled, linked, waking;
 } cfw_lens_panel;
 
+typedef struct {
+    volatile uint8_t active, covered, stated, connected;
+    volatile uint8_t hour, minute, battery, repaint;
+    uint8_t  opened_unlinked, closing, shared, poll;
+    uint32_t ticks_left;
+    const char *volatile label;
+} cfw_offline;
+
 typedef union {
     struct { uint16_t size, checksum; } fields;
     uint32_t snapshot;
@@ -284,6 +292,7 @@ typedef struct {
     cfw_lens_clock lens_clock;
     uint32_t op_start;
     uint32_t scene_phase;
+    cfw_offline offline;
 } customCfwContext;
 
 
@@ -307,6 +316,12 @@ static inline int cfw_display_lease_live(uint32_t deadline, uint32_t now) {
     uint32_t remaining = deadline - now;
     return deadline != 0u && remaining != 0u && remaining <= CFW_DISPLAY_LEASE_MS;
 }
+
+#if defined(__thumb__)
+#define CFW_CAVE __attribute__((section(".cave"), noinline, minsize))
+#else
+#define CFW_CAVE
+#endif
 
 static customCfwContext *peekCustomCfwContext(void);
 static customCfwContext *getCustomCfwContext(void);

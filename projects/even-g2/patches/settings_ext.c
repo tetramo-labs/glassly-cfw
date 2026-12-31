@@ -45,6 +45,7 @@ typedef unsigned (*wear_status_fn)(void);
 #define FACECLAW_OP_WEAR_QUERY 7u
 #define FACECLAW_OP_WAKE_INPUT 8u
 #define FACECLAW_OP_IDLE 9u
+#define FACECLAW_OP_CLOCK_MODE 10u
 static unsigned power_append_status(unsigned char *buf, unsigned len, unsigned capacity);
 static void wake_input_control(customCfwContext *ctx, int disable);
 #define FACECLAW_EVENT_WAKE    1u
@@ -269,6 +270,8 @@ static void faceclaw_apply_control(const uint8_t *data, uint32_t len) {
     } else if (op == FACECLAW_OP_IDLE && len == 6 && nonce <= 3u) {
         ctx->power.options = (uint8_t)nonce;
         ctx->power.deadline = nonce ? FW_MS_TICK + CFW_DISPLAY_LEASE_MS : 0;
+    } else if (op == FACECLAW_OP_CLOCK_MODE && len == 6 && nonce <= 1u) {
+        cfw_set_clock_mode(nonce);
     } else if (op == FACECLAW_OP_WEAR_QUERY) {
         unsigned status = FW_WEAR_STATUS();
         if (status == 1u || status == 2u)
@@ -390,7 +393,7 @@ static unsigned diag_append_status(unsigned char *buf, unsigned len, unsigned ca
 
 int settings_send_wrapper(int type, int sid, unsigned char *buf, unsigned len) {
     if (sid == 9) {
-        static const char caps[] = "GLASSLYCFW/77";
+        static const char caps[] = "GLASSLYCFW/78";
         len = pb_append_bytes_field(buf, len, SETTINGS_RESPONSE_CAPACITY,
                                     100u, (const unsigned char *)caps,
                                     (unsigned)sizeof(caps) - 1u);

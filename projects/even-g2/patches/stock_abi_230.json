@@ -81,8 +81,8 @@
    "0x200774e0": 1,
    "0x20077ed0": 1,
    "0x2013519c": 1,
-   "0x2020219c": 2,
-   "0x2027299c": 1
+   "0x2027299c": 1,
+   "0x2029f99c": 2
   },
   "gesture_fwd.c": {
    "0x0045decb": 1,
@@ -173,11 +173,53 @@
    "0x200784c6": 1,
    "0x200784e6": 1
   },
+  "offline.c": {
+   "0x0043e5ab": 1,
+   "0x0043e6cd": 1,
+   "0x0043f7df": 1,
+   "0x0043fc05": 1,
+   "0x004419c3": 1,
+   "0x004419e3": 1,
+   "0x00441a61": 1,
+   "0x00441baf": 1,
+   "0x0044b983": 1,
+   "0x0045e5eb": 1,
+   "0x0045e671": 1,
+   "0x0046a6f7": 1,
+   "0x0046a77b": 1,
+   "0x00477c97": 1,
+   "0x00487f5b": 1,
+   "0x0078999c": 1,
+   "0x200006b4": 1,
+   "0x20000744": 1,
+   "0x20000748": 1,
+   "0x2000074c": 1,
+   "0x20076668": 1,
+   "0x20076c30": 1,
+   "0x200777f4": 1,
+   "0x20078504": 1,
+   "0x202de2fc": 1,
+   "0x202de300": 1,
+   "0x20304720": 1
+  },
+  "power.c": {
+   "0x00470581": 1,
+   "0x004718af": 1,
+   "0x00479f75": 1,
+   "0x0049d149": 1,
+   "0x004e00ed": 1,
+   "0x200779d4": 1
+  },
   "ring_battery.c": {
    "0x00465d4d": 1,
    "0x0047f025": 1,
    "0x004806c9": 1,
    "0x2007837e": 1
+  },
+  "scene.c": {
+   "0x202021a0": 1,
+   "0x202661a0": 2,
+   "0x2027299c": 1
   },
   "settings_ext.c": {
    "0x00465d4d": 1,
@@ -217,6 +259,15 @@
    "0x0047f17d": 1,
    "0x00599781": 1
   },
+  "wake_input.c": {
+   "0x00465d4d": 1,
+   "0x004a6363": 1,
+   "0x00559511": 1,
+   "0x00598fe5": 1,
+   "0x0059919f": 1,
+   "0x0059c159": 1,
+   "0x0059c235": 1
+  },
   "zlib_glue.c": {
    "0x00442389": 1,
    "0x00442b65": 1,
@@ -245,23 +296,6 @@
    "0x200008b8": 1,
    "0x20077834": 1,
    "0x20077a34": 1
-  },
-  "wake_input.c": {
-   "0x00465d4d": 1,
-   "0x004a6363": 1,
-   "0x00559511": 1,
-   "0x00598fe5": 1,
-   "0x0059919f": 1,
-   "0x0059c159": 1,
-   "0x0059c235": 1
-  },
-  "power.c": {
-   "0x00470581": 1,
-   "0x004718af": 1,
-   "0x00479f75": 1,
-   "0x0049d149": 1,
-   "0x004e00ed": 1,
-   "0x200779d4": 1
   }
  },
  "dependencies": [
@@ -5105,6 +5139,126 @@
    "address": "0x00791dd8",
    "bytes": "f6837c000201000057d5790001020000f8837c0002040000f8837c0002070000",
    "label": "slave discovery configuration: ANCS source CCC is handle 1 and data CCC handle 4 of the ANCS list"
+  },
+  {
+   "address": "0x0043e5aa",
+   "bytes": "1fb50100dff8fc0311f037fa0400002c15d1dff8f0030290",
+   "label": "lv_obj_create (offline.c)"
+  },
+  {
+   "address": "0x0043e6cc",
+   "bytes": "70b588b004000d00002c11d1b5480290b5480190b5480090",
+   "label": "lv_obj_remove_flag (offline.c)"
+  },
+  {
+   "address": "0x0043f7de",
+   "bytes": "3eb504001500002c15d1dff8bc0b0290dff8bc0b0190dff8",
+   "label": "lv_obj_set_pos (offline.c)"
+  },
+  {
+   "address": "0x0043fc04",
+   "bytes": "3eb504001500002c15d1dff808080290dff804080190dff8",
+   "label": "lv_obj_set_size (offline.c)"
+  },
+  {
+   "address": "0x004419c2",
+   "bytes": "33b581b004001500684602a90322f8f708f92b00009a1c21",
+   "label": "lv_obj_set_style_bg_color (offline.c)"
+  },
+  {
+   "address": "0x004419e2",
+   "bytes": "80b51300c9b20a001d210cf074ff01bd33b581b004001500",
+   "label": "lv_obj_set_style_bg_opa (offline.c)"
+  },
+  {
+   "address": "0x00441a60",
+   "bytes": "80b513000a0030210cf036ff01bd80b51300c9b20a003421",
+   "label": "lv_obj_set_style_border_width (offline.c)"
+  },
+  {
+   "address": "0x00441bae",
+   "bytes": "80b513000a000c210cf08ffe01bd80b5",
+   "label": "lv_obj_set_style_radius (offline.c)"
+  },
+  {
+   "address": "0x0044b982",
+   "bytes": "10b58ab0040068463cf0b5fe6846fff7aeff9749096891f908104ff4617211fb02002100fff70cff0ab010bd",
+   "label": "local calendar getter: hour at word 6, minute at word 7 (offline.c)"
+  },
+  {
+   "address": "0x00477c96",
+   "bytes": "dff8cc0800687047",
+   "label": "dashboard auto-close seconds (offline.c)"
+  },
+  {
+   "address": "0x0046a672",
+   "bytes": "f8b584b004000d0016001f00d3f766f8",
+   "label": "RequestDisplayStartUp entry (offline.c gate resumes at +4)"
+  },
+  {
+   "address": "0x0046a6f6",
+   "bytes": "f8b584b004000d0016001f00d3f724f8",
+   "label": "RequestDisplayReflash (offline.c)"
+  },
+  {
+   "address": "0x0046a77a",
+   "bytes": "f8b584b004000d0016001f00d2f7e2ff",
+   "label": "RequestDisplayStop (offline.c)"
+  },
+  {
+   "address": "0x0045e670",
+   "bytes": "80b5dd222249fff7e1ff02bd",
+   "label": "lv_i18n_get_singular_id (offline.c)"
+  },
+  {
+   "address": "0x0045e5ea",
+   "bytes": "10b40a00424b1968002903d04ff6ff718a4200d11be01b685968002906d0596851f82210002901d0080010e039490c68",
+   "label": "lv_i18n_get_singular_by_idx (offline.c)"
+  },
+  {
+   "address": "0x00470aa0",
+   "bytes": "7fb52848016828480068401824490a682649096889184ff420724ff4f0734ff410744ff49075412801d34020ffe7c60700d5401ec12901d3c021ffe7ce0700d5491e0391029001950094194919480068fff76afe002004b070bd",
+   "label": "window offset clamp read by the stock compositor (offline.c)"
+  },
+  {
+   "address": "0x00470b44",
+   "bytes": "440700204c070020",
+   "label": "window offset cells 0x20000744 and 0x20000748 (offline.c)"
+  },
+  {
+   "address": "0x004805bc",
+   "bytes": "1f48007810f00c000c2801d1012000e00020c0b27047",
+   "label": "phone link flags, mask 0x0c (offline.c)"
+  },
+  {
+   "address": "0x00443e9a",
+   "bytes": "feb507000e0011001a00002400e0641cdff888080068844280f28380dff8805820012858b842f2d12001284480680028edd020012844c068c07a002818d1dff860783868c36930005fea041cac44dcf808c0e047022e63d10120dff848180860240105eb0400c168386819f048fd57e020012844c068c07a012851d1dff824783868036a",
+   "label": "call_ui_event_callback_by_id: OPEN runs before the page is registered (offline.c)"
+  },
+  {
+   "address": "0x0060c3a0",
+   "bytes": "3eb55ff4e1210022144c250028002ff699fe5ff4e121200090f6defc1049086031f6c5f9800709d5",
+   "label": "EvenHub heap setup: one base literal and two sizes"
+  },
+  {
+   "address": "0x006c6138",
+   "bytes": "010000009dcd4a00e5d74a00b4060020",
+   "label": "app 1 row: handlers and the page descriptor 0x200006b4"
+  },
+  {
+   "address": "0x0078999c",
+   "bytes": "49445f4556454e5f41495f424c5545544f4f54485f444953434f4e4e454354454400",
+   "label": "ID_EVEN_AI_BLUETOOTH_DISCONNECTED (offline.c)"
+  },
+  {
+   "address": "0x0046c730",
+   "bytes": "20686870e068a8706068e870a068a861206928711bf009fc07b030bd",
+   "label": "unit setting handler: clock mode at +0x18, then the save (offline.c)"
+  },
+  {
+   "address": "0x00487f5a",
+   "bytes": "30b595b03021002209ac2000b4f7bdf8",
+   "label": "svc_universal_setting_sync_config_send (offline.c)"
   }
  ],
  "patch_sites": [
@@ -5367,6 +5521,96 @@
    "address": "0x004b9a44",
    "old": "fff7cafc",
    "write_size": 4
+  },
+  {
+   "address": "0x006c613c",
+   "write_size": 8,
+   "old": "9dcd4a00e5d74a00"
+  },
+  {
+   "address": "0x006c635c",
+   "write_size": 8,
+   "old": "d3e060001fe26000"
+  },
+  {
+   "address": "0x006c631c",
+   "write_size": 8,
+   "old": "517f5a009d805a00"
+  },
+  {
+   "address": "0x006c61fc",
+   "write_size": 8,
+   "old": "573e5a0033425a00"
+  },
+  {
+   "address": "0x006c612c",
+   "write_size": 8,
+   "old": "0fb05c00dfb25c00"
+  },
+  {
+   "address": "0x006c625c",
+   "write_size": 8,
+   "old": "157d510000000000"
+  },
+  {
+   "address": "0x006c619c",
+   "write_size": 8,
+   "old": "7f7e510000000000"
+  },
+  {
+   "address": "0x006c614c",
+   "write_size": 8,
+   "old": "c1a8510000000000"
+  },
+  {
+   "address": "0x006c632c",
+   "write_size": 8,
+   "old": "63216000f3226000"
+  },
+  {
+   "address": "0x006cbbac",
+   "write_size": 72,
+   "old": "0cf6790049445f4d454e555f434f4e5645525341544500000000000000000000000000000200000000000000000000000b0000000000000000000000000000000000000000000000"
+  },
+  {
+   "address": "0x0045f766",
+   "write_size": 2,
+   "old": "092e"
+  },
+  {
+   "address": "0x00464c4a",
+   "write_size": 2,
+   "old": "0920"
+  },
+  {
+   "address": "0x00464c52",
+   "write_size": 4,
+   "old": "4ff42272"
+  },
+  {
+   "address": "0x0046a672",
+   "write_size": 4,
+   "old": "f8b584b0"
+  },
+  {
+   "address": "0x0060c3a2",
+   "write_size": 4,
+   "old": "5ff4e121"
+  },
+  {
+   "address": "0x0060c3b2",
+   "write_size": 4,
+   "old": "5ff4e121"
+  },
+  {
+   "address": "0x0060c3fc",
+   "write_size": 4,
+   "old": "9c212020"
+  },
+  {
+   "address": "0x00563300",
+   "write_size": 8192,
+   "old_sha256": "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
   }
  ],
  "retired": [
@@ -5626,5 +5870,41 @@
  "battery_saver_link_review": {
   "purpose": "Slow connection profile, 45..90 ms / latency 4 / 6 s timeout, copied to RAM with latency 0 for the phone's battery saver mode; same 16-byte layout as the fast entry that follows it",
   "date": "2026-12-23"
+ },
+ "offline_screen_review": {
+  "purpose": "Revision 78 unregisters Even's own apps and reuses their code and memory. App 1 opens the offline screen: a stock page with an empty LVGL object whose pixels the display copy hook paints.",
+  "evidence": "docs/firmware-notes.md (Retired stock apps)",
+  "cave": {
+   "address": "0x00563300",
+   "size": 8192,
+   "stock_sha256": "b9b80310e45023cfe98e33a67a16c3ec4de367c14473403ad84d52040dafceb3"
+  },
+  "memory": [
+   {
+    "start": "0x2029f99c",
+    "end": "0x202cd2fc",
+    "stock_owner": "navigation map buffers",
+    "use": "EvenHub heap (0x2d800 bytes)"
+   },
+   {
+    "start": "0x202de2fc",
+    "end": "0x202fb7d8",
+    "stock_owner": "navigation map buffers",
+    "use": "saved frame, rows 0-374"
+   },
+   {
+    "start": "0x20304720",
+    "end": "0x20312904",
+    "stock_owner": "navigation rotated map images",
+    "use": "saved frame, rows 375-479"
+   },
+   {
+    "start": "0x2020219c",
+    "end": "0x2027299c",
+    "stock_owner": "EvenHub heap",
+    "use": "400 KiB asset store at 0x202021a0, then its 50 KiB cache block"
+   }
+  ],
+  "date": "2026-12-30"
  }
 }

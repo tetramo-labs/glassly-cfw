@@ -19,6 +19,14 @@ does either, without an app release. Nothing signs it: write access to `main` is
 
 To withdraw a revision, delete its entry and push.
 
+## What's new
+
+`changelog.json` holds the title from [the index](../changelogs/README.md) and the `## What's new` bullets of every
+revision, by the app's model name and newest first. The app downloads it together with the list, right before the
+image, and shows the revisions between the installed and the offered one. On stock firmware it shows only the offered
+one. Revisions with nothing for the wearer are left out. `scripts/update_changelog.py` writes the file from
+`changelogs/`, so do not edit it by hand. A push to `main` that changes it reaches every app that reads it.
+
 ## Which versions it works on
 
 `compatibility.json` says whether anyone has installed a file on a given version. The Glassly App reports every install

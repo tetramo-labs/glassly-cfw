@@ -26,8 +26,13 @@ Use the folder name under `projects/` and the numeric device revision, such as
 Follow the Glassly App format. Put wearer-visible changes under `## What's new`
 and technical changes under `## Under the hood`. Use one short, plain-language
 bullet per change with no trailing period. Use `- No changes.` for an empty section.
-Distinguish experimental behavior from hardware results. When adding a device
-with numbered revisions, include its revision source in `tests/test_changelogs.py`.
+Wearers read `## What's new` in the Glassly App before they update, so call a feature
+experimental when it is, and keep how it was tested out of that section. When adding a device
+with numbered revisions, include its revision source in `tests/test_changelogs.py`
+and its app name in `scripts/update_changelog.py`.
+
+Then run `python scripts/update_changelog.py`. It writes `firmware/changelog.json`, which the app
+downloads together with the firmware list.
 
 When a revision changes what the wearer sees on the display, and it is more than a minor visual
 edit, make a before and an after screenshot. The before is the previous revision, and a new screen

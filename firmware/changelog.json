@@ -1,0 +1,508 @@
+{
+  "schema": 1,
+  "glasses": {
+    "Even Realities G1": [
+      {
+        "revision": 62,
+        "title": "Keep the microphone on when you move your head",
+        "changes": [
+          "The microphone keeps listening when you look up or down. It used to go silent for 5 to 15 seconds, so “Hey Glassly”, captions and translation missed what you said",
+          "The microphone comes back within about a second after you take your glasses out of the case"
+        ]
+      },
+      {
+        "revision": 61,
+        "title": "Smoother animations and a faster wake",
+        "changes": [
+          "The display lights up as soon as something is shown after a blank screen, instead of up to 0.2 seconds later",
+          "Animations run smoother when things move or fade in different parts of the display at the same time",
+          "An animation that starts while the display is waking plays from its start instead of skipping ahead",
+          "Up to 20 things can animate at once, up from 16"
+        ]
+      },
+      {
+        "revision": 60,
+        "title": "Turn wear detection off",
+        "changes": [
+          "Wear detection can be turned off in the Glassly App, so the display stays on when the G1 wrongly decides you took it off. The display still goes dark in the case, when nothing is shown, and when the phone is gone"
+        ]
+      },
+      {
+        "revision": 59,
+        "title": "Blank displays stay asleep",
+        "changes": [
+          "Putting your glasses back on no longer wakes a blank display",
+          "The G1 stops streaming motion data when your phone disconnects"
+        ]
+      },
+      {
+        "revision": 58,
+        "title": "Monocular mode",
+        "changes": [
+          "You can now use “Monocular mode” to show content in just one eye",
+          "The other display stays off when you take the glasses off and put them back on"
+        ]
+      },
+      {
+        "revision": 57,
+        "title": "Temple gestures with the display idle",
+        "changes": [
+          "The Glassly App now receives temple gestures even when it isn’t drawing anything on your glasses"
+        ]
+      }
+    ],
+    "Even Realities G2": [
+      {
+        "revision": 77,
+        "title": "Stop the loud microphone noise",
+        "changes": [
+          "The microphone no longer turns into loud noise that stops captions and Assist from hearing you. It happened when “Hey Even” was on, and on Android also by itself"
+        ]
+      },
+      {
+        "revision": 76,
+        "title": "Recover missing iPhone notifications",
+        "changes": [
+          "If iPhone notifications stop reaching the G2, Glassly can now subscribe to them again without unpairing the glasses. This needs a Glassly App version that asks for it"
+        ]
+      },
+      {
+        "revision": 75,
+        "title": "Restart a stuck microphone",
+        "changes": [
+          "If the microphone stops answering, the G2 now restarts its audio chip and tries again, so you should no longer have to restart the glasses"
+        ]
+      },
+      {
+        "revision": 74,
+        "title": "Wake the right display after sleep",
+        "changes": [
+          "The right display should now wake with the left when you open the dashboard after the screens go dark"
+        ]
+      },
+      {
+        "revision": 73,
+        "title": "One update for both lenses",
+        "changes": [
+          "With 3D depth on, the dashboard should open faster"
+        ]
+      },
+      {
+        "revision": 72,
+        "title": "Faster opening after sleep",
+        "changes": [
+          "The dashboard should open quickly after the display has been off for a while",
+          "Fades should play in full when the display wakes from sleep",
+          "The Glassly App can choose between a battery saver, balanced and performance connection"
+        ]
+      },
+      {
+        "revision": 71,
+        "title": "Start both lenses together",
+        "changes": [
+          "Both lenses should now change and animate at the same moment"
+        ]
+      },
+      {
+        "revision": 70,
+        "title": "Microphone startup retry",
+        "changes": [
+          "If the microphone fails to start, the G2 now tries once more before giving up"
+        ]
+      },
+      {
+        "revision": 69,
+        "title": "Fewer wakeups while blank",
+        "changes": [
+          "While the display is blank, the G2 now retries a slower Bluetooth connection if it switches back to fast mode"
+        ]
+      },
+      {
+        "revision": 68,
+        "title": "Idle sensors and Bluetooth",
+        "changes": [
+          "When the display sleeps, the G2 pauses automatic brightness readings and asks your phone for a slower Bluetooth connection",
+          "The Glassly App can now pause head-up detection while the display is blank"
+        ]
+      },
+      {
+        "revision": 67,
+        "title": "Optional microphone sleep",
+        "changes": [
+          "You can now turn off “Hey Even” between recordings with an experimental setting in the Glassly App"
+        ]
+      },
+      {
+        "revision": 66,
+        "title": "Automatic display sleep",
+        "changes": [
+          "The displays now sleep after about two seconds of blank screen and wake when there’s something to show",
+          "Touch controls and recording stay available while the displays sleep"
+        ]
+      },
+      {
+        "revision": 64,
+        "title": "Display recovery after a restart",
+        "changes": [
+          "Fixed a problem that could leave the display blank after the glasses restarted"
+        ]
+      },
+      {
+        "revision": 63,
+        "title": "Monocular mode",
+        "changes": [
+          "You can now use “Monocular mode” to show content in just one eye",
+          "The other display powers off while touch controls and motion sensing stay available"
+        ]
+      },
+      {
+        "revision": 61,
+        "title": "Stabilization pauses when idle",
+        "changes": [
+          "Display stabilization now pauses when the screen is blank or you take off your glasses"
+        ]
+      },
+      {
+        "revision": 59,
+        "title": "Wider stabilization range",
+        "changes": [
+          "Stabilization can now move the image across the full display as you turn or tilt your head",
+          "Turning off stabilization in one direction now centers the image in that direction right away"
+        ]
+      },
+      {
+        "revision": 58,
+        "title": "Faster stabilization response",
+        "changes": [
+          "The stabilized image now responds to head movements as soon as new motion readings arrive"
+        ]
+      },
+      {
+        "revision": 57,
+        "title": "Display stabilization",
+        "changes": [
+          "Experimental display stabilization moves the image to counteract your head movements"
+        ]
+      }
+    ],
+    "NIMO": [
+      {
+        "revision": 21,
+        "title": "Turn the glasses off",
+        "changes": [
+          "Experimental: the Glassly App can turn the glasses off, so you can wear them as ordinary glasses and save the battery"
+        ]
+      },
+      {
+        "revision": 20,
+        "title": "Smoother animations",
+        "changes": [
+          "Experimental: animations should look smoother"
+        ]
+      },
+      {
+        "revision": 19,
+        "title": "Keep the display off on a head-up while idle",
+        "changes": [
+          "Experimental: lifting your head no longer switches the display on while Glassly shows nothing"
+        ]
+      },
+      {
+        "revision": 18,
+        "title": "Recover a sleeping display",
+        "changes": [
+          "Experimental recovery for a display that stays blank after waking up"
+        ]
+      },
+      {
+        "revision": 17,
+        "title": "Experimental support for NIMO 1.1.6.4",
+        "changes": [
+          "Fixes a cause of the update sync error on NIMO 1.1.6.4"
+        ]
+      },
+      {
+        "revision": 16,
+        "title": "Fewer display checks while idle",
+        "changes": [
+          "NIMO checks the display less often while it’s dark and still draws new content right away"
+        ]
+      },
+      {
+        "revision": 15,
+        "title": "Monocular mode",
+        "changes": [
+          "You can now use “Monocular mode” to show content in just one eye and let the other display turn off",
+          "Content meant for one eye no longer appears in both"
+        ]
+      },
+      {
+        "revision": 14,
+        "title": "Display sleep and recovery",
+        "changes": [
+          "A hidden miniapp no longer keeps the display on when the screen is blank",
+          "If your phone disconnects, the glasses can now give control back to the built-in display without a restart"
+        ]
+      },
+      {
+        "revision": 13,
+        "title": "Ambient light readings",
+        "changes": [
+          "Miniapps can now read the light level around you from the sensor on the left arm"
+        ]
+      }
+    ],
+    "RayNeo iO": [
+      {
+        "revision": 27,
+        "title": "The whole range of display depth",
+        "changes": [
+          "Display Depth has a third step, far, and near moves the picture as much as on RayNeo's own firmware",
+          "Needs Glassly App 0.6.2 or later, because older versions send Display Height and Display Depth in a form the glasses ignore"
+        ]
+      },
+      {
+        "revision": 26,
+        "title": "Crown sensitivity",
+        "changes": [
+          "The crown can be made more or less sensitive with Crown sensitivity in the Glassly App",
+          "Fast turns of the crown lose fewer steps"
+        ]
+      },
+      {
+        "revision": 25,
+        "title": "Compass keeps its calibration",
+        "changes": [
+          "The compass stays calibrated after you have looked around once, until the glasses restart. Before, it started over every time a miniapp opened it",
+          "A magnet near the glasses no longer leaves the compass wrong. It asks for another look around instead"
+        ]
+      },
+      {
+        "revision": 24,
+        "title": "Glasses microphone on Strix OS 1.0.8.13",
+        "changes": [
+          "On Strix OS 1.0.8.13 the Glassly App can listen through the glasses' microphone again, as it could before revision 21"
+        ]
+      },
+      {
+        "revision": 23,
+        "title": "Page replies on Strix OS 1.0.8.13",
+        "changes": [
+          "Addresses a black display and repeated reconnects when Glassly opens a page on Strix OS 1.0.8.13"
+        ]
+      },
+      {
+        "revision": 22,
+        "title": "Display turns on after an update",
+        "changes": [
+          "The display turns on when Glassly connects after the screen has timed out, so it no longer stays black after an update",
+          "Glasses on v20 or older, or on Strix OS 1.0.7 or older, can update again with their own package"
+        ]
+      },
+      {
+        "revision": 21,
+        "title": "Experimental Strix OS 1.0.8.13 port",
+        "changes": [
+          "Experimental support for RayNeo iO glasses running Strix OS 1.0.8.13",
+          "The glasses keep RayNeo’s microphone controls and no longer advertise remote microphone streaming to Glassly"
+        ]
+      },
+      {
+        "revision": 20,
+        "title": "Strix OS update version",
+        "changes": [
+          "The update is labeled Strix OS 2.0.0.0 and the glasses may show 2.0.0.12 after restarting"
+        ]
+      },
+      {
+        "revision": 19,
+        "title": "Monocular mode",
+        "changes": [
+          "You can now use “Monocular mode” to show content in just one eye until your phone disconnects"
+        ]
+      },
+      {
+        "revision": 18,
+        "title": "Dashboard height and depth",
+        "changes": [
+          "Changes to Dashboard height and depth now take effect while a Glassly page is open"
+        ]
+      },
+      {
+        "revision": 16,
+        "title": "Head-up wake and motion data",
+        "changes": [
+          "Looking up can now wake the display even when the built-in head detector misses the movement",
+          "The Glassly App can now tell when you lower your head again"
+        ]
+      }
+    ],
+    "MemoMind One": [
+      {
+        "revision": 32,
+        "title": "Faster dashboard after a blank display",
+        "changes": [
+          "The dashboard should open right away and all at once, even when you haven't used it for a while. This needs an app version newer than 0.5.6"
+        ]
+      },
+      {
+        "revision": 31,
+        "title": "iPhone microphone, head gestures and Hey Memo",
+        "changes": [
+          "You can now use the microphone on your glasses with an iPhone",
+          "You can now use a nod, a head shake, or a turn to the left or right as a control",
+          "The Glassly App can now respond when you say “Hey Memo”"
+        ]
+      },
+      {
+        "revision": 30,
+        "title": "Monocular mode",
+        "changes": [
+          "You can now use “Monocular mode” to show content in just one eye",
+          "When you turn the other display back on, it uses the current brightness and redraws the whole image"
+        ]
+      },
+      {
+        "revision": 29,
+        "title": "Wear detection",
+        "changes": [
+          "The Glassly App can now tell when you put on your glasses or take them off"
+        ]
+      },
+      {
+        "revision": 28,
+        "title": "Head-down detection",
+        "changes": [
+          "After you look up to open the Dashboard, it can now close when you lower your head back to level"
+        ]
+      }
+    ],
+    "Halliday G2": [
+      {
+        "revision": 3,
+        "title": "Drawing and animation on the glasses",
+        "changes": [
+          "Miniapps can now draw and animate shapes and images directly on the glasses"
+        ]
+      },
+      {
+        "revision": 2,
+        "title": "Partial screen updates",
+        "changes": [
+          "The phone can now update just the part of the screen that changed"
+        ]
+      },
+      {
+        "revision": 1,
+        "title": "Glassly display support",
+        "changes": [
+          "The Glassly App can now show an image on both lenses without a notification popping up",
+          "The glasses release the display after a minute without an update from your phone"
+        ]
+      }
+    ],
+    "Aizo Ring": [
+      {
+        "revision": 133,
+        "title": "Restore green after a brief lift",
+        "changes": [
+          "Restore steady green when a finished ring briefly leaves the powered dock and returns"
+        ]
+      },
+      {
+        "revision": 132,
+        "title": "Show charging progress on the ring",
+        "changes": [
+          "Blink red while charging and show steady green when charging finishes on the dock",
+          "Turn the light off when the ring leaves the dock"
+        ]
+      },
+      {
+        "revision": 131,
+        "title": "Test optical slots separately",
+        "changes": [
+          "Confirm green on slot 0 with three visible pulses while charging"
+        ]
+      },
+      {
+        "revision": 130,
+        "title": "Test the inner light through the optical controller",
+        "changes": [
+          "Confirm that the replacement ring’s inner red light can turn off and blink on command"
+        ]
+      },
+      {
+        "revision": 123,
+        "title": "Stop touch interrupts before sleep",
+        "changes": [
+          "Experimental fix for a reboot after a gesture session ends"
+        ]
+      },
+      {
+        "revision": 122,
+        "title": "Restore long-press reset after sleep",
+        "changes": [
+          "Experimental fix for a long-press reset that could stay disabled after a gesture session went idle"
+        ]
+      },
+      {
+        "revision": 118,
+        "title": "Distinguish swipes from holds",
+        "changes": [
+          "Experimental swipe recognition for a finger that touches both pads during a stroke",
+          "A hold now requires one second in a steady position"
+        ]
+      },
+      {
+        "revision": 117,
+        "title": "Touch shutdown timing",
+        "changes": [
+          "Experimental fix for a restart when leaving gesture mode after a long session"
+        ]
+      },
+      {
+        "revision": 116,
+        "title": "Separate gesture sensing from long-press reset",
+        "changes": [
+          "Experimental fix for resets about 15 seconds after entering gesture mode"
+        ]
+      },
+      {
+        "revision": 115,
+        "title": "Touch reset investigation",
+        "changes": [
+          "Experimental fix for repeated disconnects after turning on touch mode"
+        ]
+      },
+      {
+        "revision": 114,
+        "title": "Longer touch measurements and LED diagnostics",
+        "changes": [
+          "Experimental touch sensing measures each pad for longer to pick up smaller changes"
+        ]
+      },
+      {
+        "revision": 113,
+        "title": "Touch calibration and input measurements",
+        "changes": [
+          "Experimental touch detection adjusts to each pad’s resting signal and noise level"
+        ]
+      },
+      {
+        "revision": 112,
+        "title": "Ring session and battery diagnostics",
+        "changes": [
+          "Glassly can finish setting up the ring and turn on its touch mode",
+          "The ring reported its battery percentage and charging state over Bluetooth"
+        ]
+      },
+      {
+        "revision": 111,
+        "title": "Experimental session startup fix",
+        "changes": [
+          "Experimental fix for the ring disconnecting during Glassly setup"
+        ]
+      }
+    ]
+  }
+}

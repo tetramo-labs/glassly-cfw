@@ -1,6 +1,9 @@
+import json
 from pathlib import Path
 import re
 import unittest
+
+from scripts import update_changelog
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +20,7 @@ REVISION_SOURCES = {
 }
 
 IMAGE = r"!\[[^\]\n]+\]\((images/[\w.-]+)\)"
+TESTING_REMARK = r"(?i)\b(?:un)?tested\b|\b(?:simulation|emulation)\b|\boffline tests\b|\bhardware results\b"
 SECTION = rf"(?:- .+\n(?:  {IMAGE}(?: {IMAGE})*\n)?)+"
 
 
@@ -47,3 +51,26 @@ class ChangelogTests(unittest.TestCase):
                 )
                 for image in re.findall(IMAGE, text):
                     self.assertTrue((note.parent / image).is_file(), f"Add the screenshot {image}")
+
+    def test_whats_new_leaves_out_how_it_was_tested(self):
+        for note in sorted(CHANGELOGS.glob("*/*.md")):
+            with self.subTest(note=note):
+                for change in update_changelog.whats_new(note.read_text(encoding="utf-8")):
+                    self.assertNotRegex(change, TESTING_REMARK)
+
+    def test_published_changelog_is_current(self):
+        self.assertEqual(
+            update_changelog.OUTPUT.read_text(encoding="utf-8"),
+            update_changelog.render(),
+            "Run python scripts/update_changelog.py",
+        )
+
+    def test_offered_revisions_have_published_notes(self):
+        published = update_changelog.build()["glasses"]
+        catalog = json.loads((ROOT / "firmware" / "catalog.json").read_text(encoding="utf-8"))["glasses"]
+        for model, entries in catalog.items():
+            for entry in entries:
+                if entry["id"] != "glassly-cfw":
+                    continue
+                with self.subTest(model=model, revision=entry["revision"]):
+                    self.assertIn(entry["revision"], [release["revision"] for release in published[model]])

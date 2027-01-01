@@ -212,20 +212,20 @@ class WaitTests(unittest.TestCase):
     def test_cancel_while_waiting(self):
         reporter = Recorder(cancel_after=3)
         with self.assertRaises(Cancelled):
-            wait_for_device(self.Never(), reporter, 'hold A', sleep=lambda _: None)
-        self.assertEqual(reporter.statuses, ['Waiting for the controller in update mode (hold A)…'])
+            wait_for_device(self.Never(), reporter, 'Hold A', sleep=lambda _: None)
+        self.assertEqual(reporter.statuses, ['Hold A'])
 
     def test_timeout(self):
         times = iter([0, 1, 700])
         with self.assertRaisesRegex(FlashError, '10 minutes'):
-            wait_for_device(self.Never(), Recorder(), 'hold A', clock=lambda: next(times), sleep=lambda _: None)
+            wait_for_device(self.Never(), Recorder(), 'Hold A', clock=lambda: next(times), sleep=lambda _: None)
 
     def test_ambiguous_target_propagates(self):
         class Two:
             def try_open(self):
                 raise AmbiguousTarget('two')
         with self.assertRaises(AmbiguousTarget):
-            wait_for_device(Two(), Recorder(), 'hold A', sleep=lambda _: None)
+            wait_for_device(Two(), Recorder(), 'Hold A', sleep=lambda _: None)
 
     def test_watchdog_exits_on_expiry_only(self):
         codes = []

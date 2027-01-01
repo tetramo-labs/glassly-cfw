@@ -19,8 +19,8 @@ def loader_blob(name):
     return resource('third_party/jl-uboot-tool/data/loaderblobs/usb/' + name).read_bytes()
 
 
-def wait_for_device(link, reporter, how, seconds=WAIT_SECONDS, poll=0.5, clock=time.monotonic, sleep=time.sleep):
-    reporter.status(f'Waiting for the controller in update mode ({how})…')
+def wait_for_device(link, reporter, instruction, seconds=WAIT_SECONDS, poll=0.5, clock=time.monotonic, sleep=time.sleep):
+    reporter.status(instruction)
     deadline = clock() + seconds
     while True:
         reporter.check_cancel()

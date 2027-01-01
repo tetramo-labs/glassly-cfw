@@ -68,7 +68,7 @@ def run(mode, output, reporter, link=None):
         raise FlashError(f'Cannot load the USB helper: {e}') from e
     record({})
     try:
-        wait_for_device(link, reporter, 'hold Capture + Home while plugging in the cable')
+        wait_for_device(link, reporter, 'Hold Capture + Home while you plug in the controller')
         with Watchdog(SESSION_SECONDS):
             record(dict(transport=link.transport, target=getattr(link, 'path', None) or '4c4a:2342'))
             reader = Transport(link)

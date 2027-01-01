@@ -33,7 +33,7 @@ class WorkerTests(unittest.TestCase):
                                        '--output', str(output), '--events', str(events), '--cancel', str(cancel)],
                                       cwd=paths.ROOT)
             deadline = time.monotonic() + 20
-            while 'Waiting for the controller' not in events.read_text() and time.monotonic() < deadline:
+            while 'Hold L + R' not in events.read_text() and time.monotonic() < deadline:
                 time.sleep(0.1)
             cancel.touch()
             self.assertEqual(worker.wait(timeout=20), 1)

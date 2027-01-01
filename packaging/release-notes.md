@@ -1,8 +1,8 @@
 Installs the Glassly firmware on the 8BitDo Zero 2, 8BitDo Micro, IINE Gamebrick Mini, IINE Ananke Gen 2, MemoMind One and Halliday G2, or puts the official firmware back where that has been verified. The firmware is built in; nothing is downloaded while flashing.
 
-New in 0.3.4:
+New in 0.3.5:
 
-- **Update mode at a glance.** While the tool waits for a controller, it now shows which buttons or switch put it in update mode, such as Pairing + B on the IINE Gamebrick Mini.
+- **Tells you which buttons to press.** When the tool is waiting for your controller, it now says what to do, such as "hold Pairing + B until the light goes out".
 
 New in 0.3.3:
 

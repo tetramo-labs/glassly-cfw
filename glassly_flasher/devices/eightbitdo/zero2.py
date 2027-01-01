@@ -8,6 +8,7 @@ PROFILE = Profile(
     dat_size=124472,
     header_offset=0xc81c,
     official='v1.08',
+    how_to_enter_update='hold L + R, press Start, then plug in the cable',
     runtime_product=0x9018,
     images={
         'install': Image('zero2/glassly-zero2-v1.08.dat', 'zero2/glassly-zero2-v1.08.plain.bin',

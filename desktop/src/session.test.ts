@@ -14,7 +14,7 @@ const play = (events: SessionEvent[], start: Session = newSession(zero2, "instal
 
 it("lists finished steps without their advice and keeps the advice on the running one", () => {
   const session = play([
-    status("Waiting for the controller in update mode"),
+    status("Waiting for the controller in update mode (hold L + R, press Start, then plug in the cable)"),
     status("Erasing and writing firmware (keep the cable connected)"),
   ])
   expect(session.steps).toEqual([

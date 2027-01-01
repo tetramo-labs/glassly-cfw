@@ -40,6 +40,7 @@ class Profile:
     images: dict
     baselines: dict
     official: str
+    how_to_enter_update: str
     enter_update: Optional[Callable] = None
     runtime_product: Optional[int] = None
 

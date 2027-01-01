@@ -98,7 +98,7 @@ def open_bootloader(info):
 
 def connect(profile, reporter):
     """Waits for exactly one 8BitDo bootloader on USB and opens it."""
-    reporter.status('Waiting for the controller in update mode')
+    reporter.status(f'Waiting for the controller in update mode ({profile.how_to_enter_update})')
     deadline = time.monotonic() + WAIT_SECONDS
     attempts, last_attempt, hinted = 0, 0.0, False
     while True:

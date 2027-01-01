@@ -65,7 +65,7 @@ def run(mode, output, reporter, link=None, backup=None):
         print(f'Flash check: {summary(found)}.', flush=True)
 
     try:
-        wait_for_device(link, reporter)
+        wait_for_device(link, reporter, 'hold Pairing + B until its light goes out')
         with Watchdog(SESSION_SECONDS):
             device = Transport(link, [])
             reporter.status('Loading the update helper into the controller…')

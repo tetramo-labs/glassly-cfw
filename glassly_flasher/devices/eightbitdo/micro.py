@@ -43,6 +43,7 @@ PROFILE = Profile(
     dat_size=77852,
     header_offset=0,
     official='v1.05',
+    how_to_enter_update='set the switch to D and plug in the cable',
     runtime_product=0x9020,
     enter_update=enter_update,
     images={

@@ -235,8 +235,8 @@
         "from": "2.5.0.14",
         "installed": 1,
         "failed": 0,
-        "good": 1,
-        "bad": 0
+        "good": 0,
+        "bad": 1
       },
       {
         "file": "g2-glassly-cfw-78-2.3.0.24.evenota.bin",
@@ -296,18 +296,18 @@
         "file": "g2-glassly-cfw-80-2.3.0.24.evenota.bin",
         "sha256": "a855f246065ff14244b8faba31a93880fa14a86f09586a1e7fe877821d24c3ee",
         "from": "2.5.1.12",
-        "installed": 1,
+        "installed": 3,
         "failed": 0,
-        "good": 1,
+        "good": 3,
         "bad": 0
       },
       {
         "file": "g2-glassly-cfw-80-2.3.0.24.evenota.bin",
         "sha256": "a855f246065ff14244b8faba31a93880fa14a86f09586a1e7fe877821d24c3ee",
         "from": "glassly-cfw",
-        "installed": 9,
+        "installed": 13,
         "failed": 0,
-        "good": 5,
+        "good": 6,
         "bad": 0
       },
       {
@@ -415,9 +415,9 @@
         "file": "nimo-glassly-cfw-21-ota2.bin",
         "sha256": "5cdab1a8034ff7e554227d460fb9612851e28ce6da5c06aaeaf88389c199fd9d",
         "from": "1.1.6.5",
-        "installed": 3,
+        "installed": 5,
         "failed": 0,
-        "good": 3,
+        "good": 5,
         "bad": 0
       },
       {

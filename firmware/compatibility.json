@@ -287,16 +287,16 @@
         "file": "g2-glassly-cfw-80-2.3.0.24.evenota.bin",
         "sha256": "a855f246065ff14244b8faba31a93880fa14a86f09586a1e7fe877821d24c3ee",
         "from": "2.3.0.24",
-        "installed": 2,
+        "installed": 4,
         "failed": 0,
-        "good": 1,
+        "good": 4,
         "bad": 0
       },
       {
         "file": "g2-glassly-cfw-80-2.3.0.24.evenota.bin",
         "sha256": "a855f246065ff14244b8faba31a93880fa14a86f09586a1e7fe877821d24c3ee",
         "from": "2.5.1.12",
-        "installed": 3,
+        "installed": 4,
         "failed": 0,
         "good": 3,
         "bad": 0
@@ -305,9 +305,9 @@
         "file": "g2-glassly-cfw-80-2.3.0.24.evenota.bin",
         "sha256": "a855f246065ff14244b8faba31a93880fa14a86f09586a1e7fe877821d24c3ee",
         "from": "glassly-cfw",
-        "installed": 13,
+        "installed": 14,
         "failed": 0,
-        "good": 6,
+        "good": 7,
         "bad": 0
       },
       {
@@ -332,7 +332,7 @@
         "file": "g2-stock-2.3.0.24.evenota.bin",
         "sha256": "187ccf2bcc5c17a212106e8a376745511e8289c4232b634a7ea94b9bf25a0979",
         "from": "glassly-cfw",
-        "installed": 19,
+        "installed": 20,
         "failed": 1,
         "good": 1,
         "bad": 3
